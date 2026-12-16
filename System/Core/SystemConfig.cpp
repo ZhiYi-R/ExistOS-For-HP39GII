@@ -11,6 +11,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef CONFIG_ENABLE_USB_CHARGING
+#define CONFIG_ENABLE_USB_CHARGING 0
+#endif
+
 // 全局配置实例
 static SystemConfig g_config = {0};
 
@@ -121,7 +125,7 @@ void config_load(void) {
     
     // 解析充电设置
     if (find_json_value(buffer, "enable_charge", value, sizeof(value)) == 0) {
-        g_config.enable_charge = (strcmp(value, "true") == 0);
+        g_config.enable_charge = CONFIG_ENABLE_USB_CHARGING && (strcmp(value, "true") == 0);
     }
     
     // 解析内存交换设置
@@ -152,7 +156,7 @@ void config_save(void) {
         "}",
         g_config.language,
         g_config.power_save,
-        (int)g_config.enable_charge ? "true" : "false",
+        (CONFIG_ENABLE_USB_CHARGING && g_config.enable_charge) ? "true" : "false",
         (int)g_config.enable_mem_swap ? "true" : "false"
     );
     
@@ -202,22 +206,40 @@ void config_set_power_save(char mode) {
 }
 
 bool config_get_enable_charge(void) {
+#if CONFIG_ENABLE_USB_CHARGING
     return g_config.enable_charge;
+#else
+    return false;
+#endif
 }
 
 void config_set_enable_charge(bool enable) {
+#if CONFIG_ENABLE_USB_CHARGING
     g_config.enable_charge = enable;
     config_save();
+#else
+    (void)enable;
+    g_config.enable_charge = false;
+    g_config.charging = false;
+#endif
 }
 
 // 获取/设置充电状态
 bool config_get_charging(void) {
+#if CONFIG_ENABLE_USB_CHARGING
     return g_config.charging;
+#else
+    return false;
+#endif
 }
 
 void config_set_charging(bool charging) {
+#if CONFIG_ENABLE_USB_CHARGING
     g_config.charging = charging;
-    config_save();
+#else
+    (void)charging;
+    g_config.charging = false;
+#endif
 }
 
 bool config_get_enable_mem_swap(void) {

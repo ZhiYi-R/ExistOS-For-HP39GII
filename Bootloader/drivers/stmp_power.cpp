@@ -23,11 +23,16 @@
 
 #include "debug.h"
 
+#ifndef CONFIG_ENABLE_USB_CHARGING
+#define CONFIG_ENABLE_USB_CHARGING 0
+#endif
+
 // Cross-TU data seam (see file banner): must stay a global-scope symbol.
 bool g_chargeEnable = false;
 
 void Power::chargeEnable(bool enable)
 {
+#if CONFIG_ENABLE_USB_CHARGING
     g_chargeEnable = enable;
     if(g_chargeEnable)
     {
@@ -39,6 +44,13 @@ void Power::chargeEnable(bool enable)
         reg::POWER_VDDDCTRL::B().DISABLE_FET = 1;
         reg::POWER_5VCTRL::B().ENABLE_DCDC = 0;
     }
+#else
+    (void)enable;
+    g_chargeEnable = false;
+    reg::POWER_CHARGE::B().PWD_BATTCHRG = 1;
+    reg::POWER_VDDDCTRL::B().DISABLE_FET = 1;
+    reg::POWER_5VCTRL::B().ENABLE_DCDC = 0;
+#endif
 }
 
 void Power::powerOff()
