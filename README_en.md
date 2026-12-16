@@ -1,641 +1,275 @@
- ___This English readme may not be up to date with the [Chinese version](./README.md).___
+# ExistOS-For-HP39GII
 
-# [ExistOS-For-HP39GII](https://github.com/Repeerc/LibreCalc-For-HP39GII)
+[中文 README](./README.md)
 
-An open source HP39GII firmware project
+An open-source firmware project for the HP39GII calculator. This repository is the `ZhiYi-R/ExistOS-For-HP39GII` fork, based on the original ExistOS-Team project at <https://github.com/ExistOS-Team/ExistOS-For-HP39GII>.
 
-## Project Overview
+> **Important**: this is a research/refactoring branch, not a copy of the upstream stable line. Flashing custom firmware carries risk. Make sure you can accept data loss or a bricked device and keep a recovery path available.
 
-[![GPL Licence](https://badges.frapsoft.com/os/gpl/gpl.png?v=103)](https://opensource.org/licenses/GPL-3.0/)
-[![Build Status](../../actions/workflows/build.yml/badge.svg)](../../actions/workflows/build.yml)
+## Current branch status
 
-This firmware project is created by a group of calculator enthusiasts, using libraries such as [FreeRTOS kernel](https://github.com/FreeRTOS/FreeRTOS), [TinyUSB](https://github.com/hathach/tinyusb), [FatFs](http://elm-chan.org/fsw/ff/00index_e.html), [dhara](https://github.com/dlbeer/dhara), [giac](http://www-fourier.ujf-grenoble.fr/~parisse/giac.html), etc. Like-minded friends are more than welcome to try out and improve the code of this project. We'd love to hear your voices!
+This fork currently focuses on:
 
-Refer to the [Install Guide](#only-installing) for installing procedures.
+- migrating the Bootloader/HAL towards C++20, type-safe generated registers, and static driver interfaces;
+- a zero-overhead C++ LLAPI facade on the System side;
+- building the KhiCAS GUI from source, including Chinese menu/help text;
+- generating a compact CJK glyph table from GNU Unifont at build time instead of shipping the old complete HZK font blob;
+- removal of the old standalone MicroPython app, Emu48, LittleFS, QuickLZ, and other legacy modules;
+- KhiCAS as the main user application;
+- the giac/GMP/libtommath CAS core is still linked from prebuilt binary libraries, so the firmware is not yet fully reproducible from source.
 
-# Note: The following features mainly applies to Build 70 and older versions.
+This document describes the **current tree only**. Old documentation about the standalone MicroPython app, Emu48, old build paths, and `sys_signer` no longer applies.
 
-## Contents
+## Feature overview
 
-| | User Guide | |
-| :---: | :---: | :---: |
-| [Current Development Status](#current-developing-status) | | [Experimental Features](#experimental-features) |
-| | **[Install Guide](#only-installing)** | |
-| For Windows 10/11 | [ExistOS Updater](#for-windows-10--11-existos-updater) | Automated tools for beginners |
-| Win/Linux | [OS Loader & EDB](#for-windows--linux) | |
-| Windows | [Emulator](#emulator) | |
-| | **[Usage](#basic-usage-of-the-firmware)** | |
-| [Setup](#booting-for-the-first-time) | [Shortcuts](#shortcuts) | [Accessing Internal Storage](#accessing-internal-storage) |
-| **[Basic Usage of KhiCAS](#basic-usage-of-khicas)** | [Basic Calculations](#basic-calculations) | [Example 1: Plotting](#example-1-plotting) |
-| | [Example 2: Indefinite Integrals](#example-2-indefinite-integrals) | [Example 3: Definite Integrals](#example-3-definite-integrals) | 
-| | [Example 4: Programming to draw Feigenbaum bifurcation diagrams mapped with Logistic equations](#example-4-programming-to-draw-feigenbaum-bifurcation-diagrams-mapped-with-logistic-equations) | |
-| **[Experimental Features](#about-experimental-features) | [Charging](#charging-not-fully-tested) | [Emu48 39/48 Emulator](#emu48-3948-saturn-emulator) |
-| **[Uninstalling and Flashing Back](#uninstalling-existos-and-flashing-back-to-the-hp-firmware)** | **[Contributors](#contributors)** | **[License](#license)** |
+Implemented low-level functionality includes:
 
-| | Developer Guide | |
-| :---: | :---: | :---: |
-| [Current Development Status](#current-developing-status) | | [Experimental Features](#experimental-features) |
-| | **[Compiling and Installing](#compiling-and-installing)** | |
-| [Prerequisites](#prerequisites) | [Compiling ExistOS](#compiling-existos) | [Flash firmware](#installing) |
-| | **Code contribution** | |
-| Documents (To do) | [Third-party App developing](#third-party-app-developing) | [Code submission standard](#code-submission-standard) |
-| **[Uninstalling and Flashing Back](#uninstalling-existos-and-flashing-back-to-the-hp-firmware)** | **[Contributors](#contributors)** | **[License](#license)** |
+- STMP3770 boot, clocks, interrupts, timers, RTC, and GPIO keyboard;
+- 256-level grayscale LCD driver;
+- NAND/GPMI driver and dhara FTL;
+- FatFs filesystem;
+- FreeRTOS multitasking;
+- MMU virtual memory and ZRAM/compressed swap support;
+- USB MSC/CDC/HID composite functionality;
+- USB mass-storage mode;
+- LLAPI/SWI system service interface;
+- the KhiCAS computer-algebra application.
 
-## Current Developing Status
+Experimental or limited functionality:
 
-- [x] Boot
-- [x] Serial debugging
-- [x] LCD driver supporting 256 shades of grey
-- [x] STMP3770 interrupt controller
-- [x] Keyboard driver (GPIO polling)
-- [x] Timer driver
-- [x] Setting CPU frequency
-- [x] Real-time clock
-- [x] USB mass storage device mode
-- [x] USB serial console
-- [x] USB keyboard & mouse emulation
-- [x] USB functions dynamic configuration
-- [x] Flash driver
-- [x] FATFS implementation
-- [x] Multitasking
-- [x] Virtual memory
-- [x] Loading applications
-- [x] Minimal MicroPython implementation
-- [x] Graphical user interface
-- [x] Basic power management
-- [ ] Complete power management
-- [x] Firmware updating independent of stock tools
+- USB NiMH battery charging: **disabled at compile time by default**; see “USB charging” below;
+- memory swap/compression is still experimental;
+- newer GCC versions can compile the tree, but GCC ARM Embedded 10.3 remains the recommended baseline for on-device OSLoader validation.
 
-### Experimental features
+## Build
 
-- [x] Charging Ni-Mh batteries in the compartment via USB power
-- [x] Running hp39g firmware with Saturn emulator
-- [ ] Running hp48g firmware with Saturn emulator
+### Dependencies
 
-Current development status is as described above. User interface etc. are still under discussion. You may open an issue to give your opinion.
+You need:
 
-## Only Installing
+- CMake 3.16 or newer;
+- make or Ninja;
+- the ARM bare-metal toolchain `arm-none-eabi-gcc` (10.3-2021.10 recommended);
+- a host C/C++ compiler;
+- Python 3.10+;
+- [`uv`](https://docs.astral.sh/uv/) for the glyph-generation scripts;
+- `pkg-config`;
+- libusb 1.0 development files;
+- Crypto++ development files.
 
-### For Windows 10 / 11: ExistOS Updater
+Debian/Ubuntu example:
 
-Requires:
-
-- Firmware: Download from [here](https://github.com/ExistOS-Team/ExistOS-For-HP39GII/releases).
-  - Download `OSLoader.sb` and `ExistOS.sys`.
-- ExistOS Updater: Download from [here](https://github.com/ExistOS-Team/ExistOS_Updater_v2/releases).
-  - Only supports Windows 10 / 11.
-
-Then follow the [instructions](https://github.com/ExistOS-Team/ExistOS_Updater_v2#readme) to flash the firmware.
-
-### For Windows / Linux
-
-Requires:
-
-- Firmware: Download from [here](https://github.com/ExistOS-Team/ExistOS-For-HP39GII/releases).
-  - Download `OSLoader.sb` and `ExistOS.sys`.
-- sb_loader: Used to send OSLoader to the RAM of your calculator if you haven't installed it before.
-  - Windows: Download binary file from [here](../../raw/main/tools/sbtools_win/sb_loader.exe).
-  - Linux: Download zip file from [here](../../archive/refs/heads/main.zip) and extract it. Then run the following commands:
-    - Install `crypto++` library. Following the "Install dependencies" section [here](#Prerequisites)
-    - `cd tools/sbtools/`
-    - `make`
-    - Then you will get the executable file `sb_loader`
-- EDB (ExistOS Debug Bridge): Used to flash firmwares.
-  - Windows: Download binary file from [here](../../raw/main/tools/edb.exe).
-  - Linux: Download zip file from [here](https://github.com/ExistOS-Team/edb-unix/archive/refs/heads/master.zip) and extract it. Then run the following commands:
-    - `mkdir build`
-    - `cmake -B build`
-    - `cmake --build build`
-    - Then you will get the executable file `edb`
-
-Put the mentioned files to a directory.
-
-If you haven't installed ExistOS on your calculator, please go through this to-do list first:
-1. Remove all batteries from your calculator.
-2. Hold `ON/C` key and connect your calculator to computer via USB cable.
-3. Run command `sbloader OSLoader.sb`
-  - Normally your calculator will boot into the OSLoader, and then a message will show up on the screen. There is no need to unplug the USB cable now. Just continue to do the following steps.
-  - ![OSL Boot](Image/1.png)
-
-If ExistOS has already been installed on your device:
-1. Connect your calculator to computer via USB cable.
-2. Run command `edb -r -f OSLoader.sb 1408 b` to flash the OSLoader.
-  - Your calculator will reboot automatically.
-3. Run command `edb -r -f ExistOS.sys 1984` to flash the System.
-  - Your calculatr will reboot automatically.
-1. Enjoy ExistOS!
-  - If you are in trouble with the installation or anything else, open an issue or join our Discord server to seek for help.
-
-## Compiling and Installing
-
-### Prerequisites
-
-Clone the git repo first:
 ```bash
-git clone https://github.com/ExistOS-Team/ExistOS-For-HP39GII.git # https
-git clone git@github.com:ExistOS-Team/ExistOS-For-HP39GII.git # ssh
+sudo apt-get update
+sudo apt-get install -y cmake make g++ gcc-arm-none-eabi pkg-config \
+  libusb-1.0-0-dev libcrypto++-dev python3 python3-pip wget bzip2
+python3 -m pip install --user uv
 ```
-Then enter the directory:
+
+Fedora example (package names may vary slightly by release):
+
 ```bash
+sudo dnf install cmake make gcc-c++ arm-none-eabi-gcc pkgconf-pkg-config \
+  libusb1-devel crypto++-devel python3 uv
+```
+
+On Windows, install ARM GCC, CMake, Ninja, and uv, and make sure they are on `PATH`. Windows builds use the prebuilt `edb.exe`, `elftosb.exe`, and `sb_loader.exe` in this repository. On non-Windows hosts, CMake builds the host-side `edb` and `sbtools` inside the build tree automatically.
+
+Recommended GCC ARM Embedded 10.3 download:
+
+```text
+https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2
+```
+
+Add its `bin` directory to `PATH`. Newer `arm-none-eabi-gcc` releases usually compile the tree, but boot/MMU/bare-metal linking behavior on hardware should still be validated against the 10.3 build.
+
+### Get the source
+
+```bash
+git clone --recursive https://github.com/ZhiYi-R/ExistOS-For-HP39GII.git
 cd ExistOS-For-HP39GII
 ```
-Switch to the root directory of this project first.
 
-Note:
-- `gcc-arm-none-eabi` v10.3 is tested OK. Download binary executable files from [here](https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2).
-  - Using other versions of GCC may cause OSLoader to not run.
+If the repository was cloned without submodules:
 
-|System|Install|
-|----|----|
-|Windows|Download from [here](https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-win32.exe?rev=29bb46cfa0434fbda93abb33c1d480e6&hash=B2C5AAE07841929A0D0BF460896D6E52) and install `gcc-arm-none-eabi`|
-||Do not forget to add directory to the PATH environment variable|
-|Debian & Ubuntu|`apt-get install gcc-arm-none-eabi`|
-|Arch Linux|`pacman -Syu arm-none-eabi-gcc`|
-|Other|Lookup if there are binary packages provided. Or you can build from [source code](https://developer.arm.com/tools-and-software/open-source-software/developer-tools/gnu-toolchain/downloads)|
-||The link above is the new version. You can download the old version (V10.3) from [here](https://developer.arm.com/downloads/-/gnu-rm#panel1a)|
-
-Add `udev` rule:
-|System|Install|
-|----|----|
-|Windows|N/A|
-|Linux|`sudo cp 99-hp39gii.rules /etc/udev/rules.d/`|
-||Then restart `udev` to load the new rule:|
-||`sudo service udev restart`|
-||If commands above didn't work:|
-||`sudo udevadm control --reload-rules`|
-||`sudo udevadm trigger`|
-|Other distros using `udev`|Copy `99-hp39gii.rules` in the project to the directory containing `udev` rules, then restart `udev`|
-
-Install compiler:
-|System|Install|
-|----|----|
-|Windows|Download binary executable of [Ninja](https://github.com/ninja-build/ninja/releases), extract it to a directory and add it your PATH|
-|Debian & Ubuntu|`apt-get install cmake make`|
-|Arch Linux|`pacman -Syu cmake make`|
-
-Install dependencies:
-|System|Install|
-|----|----|
-|Windows|N/A|
-|Debian|`apt-get install libcrypto++-dev libusb-1.0.0-dev`|
-|Ubuntu|`apt-get install libcrypto++6 libcrypto++-dev libusb-1.0.0-dev`|
-|Arch Linux|`pacman -Syu libusb crypto++`|
-|Others|Install libusb 1.0, [libcrypto++](https://cryptopp.com/wiki/Linux#Distribution_Package)|
-||Check installation with `pkg-config`|
-
-_Tips: `pkg-config` will search for libraries according to `/usr/lib/pkgconfig/*.pc`. If you would like to manually add libraries, please modify `CMakeLists.txt` to correct paths._
-
-Build `sbtool`:
-|System|Install|
-|----|----|
-|Windows|Pre-compiled executable in `tools/`|
-|Linux|`cd tools/sbtools/ && make`|
-||`cp sb_loader ../`|
-||`cp elftosb ../`|
-||`cd ../../`|
-||`cd Libs/src/micropython-master/ports/eoslib/ && make`|
-||`cd ../../../../../`|
-
-Build `EDB`:
-|System|Install|
-|----|----|
-|Windows|Pre-compiled executable in `tools/`|
-|Linux|`cd tools/`|
-||`git clone https://github.com/ExistOS-Team/edb-unix.git`|
-||`cd edb-unix/`|
-||`mkdir build`|
-||`cmake -B build/`|
-||`cmake --build build/`|
-||`cp build/edb ../`|
-||`cd ../../`|
-
-Build sys_signer:
-|System|Install|
-|----|----|
-|Windows|Pre-compiled executable in `tools/`|
-|Linux|`cd tools/sys_signer/`|
-||`mkdir build`|
-||`cmake -B build/`|
-||`cmake --build build/`|
-||`cp build/sys_signer ../`
-||`cd ../../`|
-
-### Compiling ExistOS
-
-Create a new directory to store binary files and caches:
 ```bash
-mkdir build
-cd build
+git submodule update --init --recursive
 ```
 
-Preparing to compile:
-|System|Install|Note|
-|----|----|----|
-|Windows|`cmake .. -G Ninja`|Specifies `Ninja` as compiler|
-|Linux|`cmake ..`||
+### Compile
 
-Compiling:
-|System|Install|
-|----|----|
-|Windows|`ninja`|
-|Linux|`make`|
+Linux/macOS:
 
-### Installing
+```bash
+cmake -S . -B build -DEXISTOS_ENABLE_USB_CHARGING=OFF
+cmake --build build --parallel
+```
 
-#### OSLoader in RAM (temporarily)
+Windows/Ninja:
 
-Note: Please install drivers for HP39GII on your own.
+```powershell
+cmake -S . -B build -G Ninja -DEXISTOS_ENABLE_USB_CHARGING=OFF
+cmake --build build
+```
 
-You can skip this step if the OSLoader has been installed on your device (unless it's bricked.)
+Main output files:
 
-OSLoader boots ExistOS and provides low-level APIs and virtual memory service. Run commands below to load the OSLoader temporarily.
+```text
+build/Bootloader/OSLoader.sb   # bootloader / low-level service image
+build/System/ExistOS.sys       # main ExistOS image
+build/Bootloader/rom.elf       # debug ELF
+build/System/sys.elf           # debug ELF
+```
 
-Before flashing, power off your calculator completely by removing the batteries, and then plug in USB cable while holding down the `ON/C` key. Then your calculator will enter the flashing mode.
+### Build-time checks
 
-An HID device named "USB Input Device" with the ID of 066F:3770 will show up in the Device Manager under Windows.
+Run these additional checks:
 
-![USBID](Image/0.png)
+```bash
+cmake --build build --target reg_verify
+cmake --build build --target check-memory-layout
+cmake --build build --target check-mmu-asm
+```
 
-|System|Install|
-|---|---|
-|Windows|`ninja sb_flash`|
-|Linux|`make sb_flash`|
+Where:
 
-#### OSLoader
+- `reg_verify` compiles the static assertions for the typed register model;
+- `check-memory-layout` verifies that `sys.elf` `.data/.bss` does not overlap the fixed KhiCAS memory range `0x02000000..0x02007FFF`, and that the System ELF has no RWX LOAD segment;
+- `check-mmu-asm` verifies that the OSLoader CP15 c1/c2 read-modify-write sequence and the ARM926EJ-S required-one bits do not regress.
 
-|System|Install|
-|----|----|
-|Windows|`ninja edb_flash_loader`|
-|Linux|`make edb_flash_loader`|
+On non-Windows hosts you can also validate the host flashing tool:
 
-This will flash OSLoader to the calculator.
+```bash
+cmake --build build --target edb-host
+```
 
-Your calculator will reboot automatically.
+## Flashing/installation
 
-#### ExistOS
+The following operations modify calculator Flash memory. Back up important data first.
 
-|System|Install|
-|----|----|
-|Windows|`ninja edb_flash_sys`|
-|Linux|`make edb_flash_sys`|
+### Linux permissions
 
-This will install ExistOS on your calculator.
+Most Linux systems need the udev rule:
 
-Your calculator will reboot automatically.
+```bash
+sudo cp 99-hp39gii.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules
+sudo udevadm trigger
+```
 
-## Emulator
+### ExistOS is already installed
 
-Experience ExistOS first with ExistOS Emulator for Windows.
+Connect the calculator, then run:
 
-![Emulator](Image/46.png)
+```bash
+cmake --build build --target edb_flash_loader
+cmake --build build --target edb_flash_sys
+```
 
-Download from [here](https://github.com/ExistOS-Team/ExistOS-Emulator/releases/tag/Latest).
+These targets flash the new OSLoader and the main ExistOS image respectively.
 
-### File transfer
+### No working ExistOS on the calculator
 
-After system finishes booting, drag & drop files onto the emulator window to transfer them.
+1. Remove all batteries so the calculator is fully powered off;
+2. hold `ON/C` while connecting USB;
+3. the host should detect a HID device with VID:PID `066F:3770`;
+4. run:
 
-### Updating system
+   ```bash
+   cmake --build build --target flash
+   ```
 
-Replace ExistOS.sys directly.
+   This uses `sbloader` to download `OSLoader.sb` into RAM and run it;
+5. after OSLoader starts, use `edb_flash_loader` and `edb_flash_sys` as above to write Flash.
 
-## Basic Usage of the Firmware
+## Basic use
 
-### Booting for the first time
+### First boot
 
-During the first boot after the installation you will see the following dialog, prompting you to format the data section of the flash as FAT16. Press `ENTER` to confirm the operation, which usually takes around 30 seconds.
+On the first boot, the system asks to format the Flash data area. Confirming the format erases ExistOS user data and then enters the main UI.
 
-![Sys1](Image/2.png)
+### System shortcuts
 
-This screen indicates a successful formatting attempt. Select OK to enter the main menu.
+These shortcuts are available in most screens:
 
-![Sys1](Image/3.png)
-
-This system only comes with a KhiCAS application for now. Press `←` `→` `↑` `↓` to navigate and `ENTER` to confirm.
-
-![Sys1](Image/4.png)
-
-The Files tab is the file explorer that is capable of viewing jpg pictures, playing mjpeg encoded avi videos and executing .exp ExistOS applications. No other file managing functions are implemented now.
-
-![Sys1](Image/4-1.png)
-
-The Status tab shows system status and related settings.
-
-![Sys1](Image/5.png)
-
-![Sys1](Image/5-1.png)
-
-### Shortcuts
-
-`ON` + `F5`: Enter the maintenance menu
-
-`ON` + `[+]` / `[-]`: Adjust the contrast
+```text
+ON + F5    erase data / format / recovery menu
+ON + +     increase LCD contrast
+ON + -     decrease LCD contrast
+```
 
 ### Accessing internal storage
 
-Holding down the `F2` key while booting (or immediately after pressing the `ON/C` key) will bring up the following interface:
+Hold `F2` before or immediately after power-on to enter USB MSC mode, then connect the calculator to a computer over USB. The internal storage appears as a USB drive. Always safely eject it before disconnecting to avoid filesystem corruption.
 
-![Sys1](Image/38.png)
+### KhiCAS
 
-An 80 MB USB drive, the data section of the onboard flash, will show up on your computer. The `System` directory stores the assets, for example, fonts and pictures (Unused right now). The `xcas` directory stores KhiCAS user scripts, sessions (history) and other data.
+Select `KhiCAS` in the main UI and press `ENTER`. KhiCAS supports Xcas/Python-style syntax, symbolic computation, plotting, and script editing.
 
-![Sys1](Image/39.png)
+Examples:
 
-![Sys1](Image/40.png)
-
-### Basic usage of KhiCAS
-
-Press `↓` to select the KhiCAS app under the Application tab in the main menu, and press `ENTER` to launch it. A dialog will show up on the first launch, which is for you to choose between Xcas mode `F1` and Python mode `F6`.
-
-![Sys1](Image/6.png)
-
-After the configurations, the current status is shown on the status bar below. The first item is the current time, the second is the mode (Xcas or Python), the third is the filename of the current session.
-
-Use `time(hh, mm)` to set the time.
-
-![Sys1](Image/7.png)
-
-Calculations can be performed after initialization.
-
-Long press the `ON/C` key to clear the history.
-
-Press `SHIFT` + `ON/C` to save the session and quit KhiCAS.
-
-#### Basic calculations
-
-General expressions can be entered in KhiCAS to perform calculations. Calculation of large integers is supported. However for floating point calculation, only single-precision floating point numbers calculation is supported.
-
-![Sys1](Image/8.png)
-
-For an expression entered in linear mode, select View (`F3`) to edit it in the natural textbook editor.
-
-![Sys1](Image/9.png)
-
-![Sys1](Image/10.png)
-
-Press `F1` and `F2` to bring up *could-be* commonly-used commands menu.
-
-![Sys1](Image/11.png)
-
-![Sys1](Image/12.png)
-
-The `cmds` menu (`F4`) lists all available commands in KhiCAS as nested entries, including algebraic, complex, polynomial, probability, plotting, etc., where you can search commands needed. After selecting the command, press `Input` to copy them to the main menu, `ex1` `ex2` to copy built-in examples or `help` to show built-in help.
-
-![Sys1](Image/13.png)
-
-![Sys1](Image/14.png)
-
-#### Example 1: Plotting
-
-Use `plot` command to plot functions. In the plot interface: Press `↑` `↓` `←` `→` to move the canvas, `+``-` to zoom, `*` to auto-zoom and fill the screen, `/` to auto-zoom and keep the scale of the axes equal.
-
-```
-  plot(expression, x)
-  plot(expression, x=[start...end], xstep=step)
+```text
+plot(sin(x),x)
+plot(x^2-2x+1,x=-2..4)
+integrate(x^2,x)
+integrate(sin(x),x,0,pi)
 ```
 
-![Sys1](Image/15.png)
-![Sys1](Image/16.png)
+In KhiCAS:
 
-`plotpolar` command plots in polar coordinate system.
+- `ON/C`: clear history;
+- `SHIFT + ON/C`: save the session and exit;
+- `F1`/`F2`: common command menus;
+- `F4`: full command catalog;
+- `F6`: file/script menu.
 
-![Sys1](Image/17.png)
+## USB charging
 
-![Sys1](Image/18.png)
+> **Danger: this feature is only for rechargeable NiMH AAAA cells. Never enable it with alkaline cells, non-rechargeable lithium cells, or any other non-rechargeable battery. Incorrect use can cause leakage, overheating, fire, or device damage.**
 
-`plotfield` command draws vector fields.
+USB charging is now disabled at compile time by default:
 
-![Sys1](Image/19.png)
-
-![Sys1](Image/22.png)
-
-![Sys1](Image/20.png)
-
-![Sys1](Image/21.png)
-
-#### Example 2: Indefinite integrals
-
-![Sys1](Image/23.png)
-
-![Sys1](Image/24.png)
-
-![Sys1](Image/25.png)
-
-![Sys1](Image/26.png)
-
-#### Example 3: Definite integrals
-
-![Sys1](Image/36.png)
-
-![Sys1](Image/37.png)
-
-#### Example 4: Programming to draw Feigenbaum bifurcation diagrams mapped with Logistic equations
-
-Two input syntax modes are present in KhiCAS, namely Xcas and Python. With the ability to execute scripts, new functions can be defined via programming. Here we use Python syntax to implement the following bifurcation diagram.
-
-![Sys1](Image/27.png)
-
-Press `File` (F6) in the main menu and select the 6th item to open the script editor.
-
-![Sys1](Image/28.png)
-
-In the editor, the top left corner shows current time, syntax mode, filename and current line/total lines. `F1`~`F3` stores shortcut commands such as symbolic conditionals, loop bodies, function definitions, etc.
-
-![Sys1](Image/29.png)
-
-The script we are using is as follows. First we define two global vectors `r` and `p`, where the result of function `f` iteration will be stored. Then we can plot by calling KhiCAS command `point(r,p)` externally.
-
-```python
-r = []
-p = []
-def f():
-  for u in range(0, 40):
-    x = 0.132456
-    for n in range(1,50):
-      x1 = (u/10)*x*(1-x)
-      x = x1
-      if n > 25:
-        r.append(u/100)
-        p.append(x)
-  return
+```bash
+-DEXISTOS_ENABLE_USB_CHARGING=OFF
 ```
 
-After editing, the script can be checked and compiled using the Check syntax option in the File menu, and the result will be output to the console.
+When disabled:
 
-![Sys1](Image/30.png)
+- the settings UI does not show `Enable Charge`;
+- a stale `enable_charge: true` in the configuration file is forced to false while loading;
+- saving the configuration never writes `enable_charge: true`;
+- the Bootloader charging-control API keeps the hardware in the safe charging-disabled state.
 
-The following figure shows the result of compiling a script with a symbolic error, with a specific indication of the line number. (Compiling Python scripts in Xcas mode also causes error.)
+If you fully understand the risk, have confirmed that suitable NiMH cells are installed, and accept responsibility for the experiment, you can explicitly build a charging-enabled firmware:
 
-![Sys1](Image/31.png)
+```bash
+cmake -S . -B build-charging -DEXISTOS_ENABLE_USB_CHARGING=ON
+cmake --build build-charging --parallel
+```
 
-The result of a successful compilation is shown below.
+Do not distribute charging-enabled builds to users who may not understand this risk.
 
-![Sys1](Image/32.png)
+## Uninstalling and restoring the stock firmware
 
-The function name in the script is called to execute the function written above, and the `point` command is then called to draw the scattered data to the canvas.
+Before restoring the official firmware, the whole Flash usually needs to be erased; otherwise the vendor flashing tool may stop during formatting.
 
-![Sys1](Image/33.png)
+Enter the `ON + F5` menu in OSLoader or ExistOS and choose full-chip erase. **This operation is irreversible and erases all data in Flash.** Afterwards power the device on again and restore the official firmware with the vendor tool.
 
-Final output:
+## Developer notes
 
-![Sys1](Image/34.png)
-
-![Sys1](Image/35.png)
-
-## About Experimental Features
-
-### Charging (Not fully tested)
-
-ExistOS supports controlling the DC-DC and linear regulators inside the SoC to step-down 5V USB voltage, feeding 1.4V to the battery compartment. Make sure you're using rechargeable batteries when using this feature to avoid possible danger.
-
-Usage: Plug in USB cable and switch to the `Status` tab. Scroll to the bottom and tick `Enable Charge` to start charging. The core temperature shown above may rise up to 50℃, since the voltage regulators are integrated in the same chip along with the CPU.
-
-![Sys1](Image/41.png)
-
-The following system status graph was drawn charging one AAAA battery rated 400mAh 1.2V for 6 hours.
-
-![Sys1](Image/42.png)
-
-The following system status graph was drawn discharging one AAAA battery rated 400mAh 1.2V for 2 hours.
-
-![Sys1](Image/43.png)
-
-### Emu48 39/48 Saturn Emulator
-
-This application runs the firmware of HP39/48 calculators by running a Saturn emulator. Right now it only supports loading the HP 39g firmware, leaving quitting the emulator and saving user data unfinished. Optimizations are also not applied yet, so expect a slow speed.
-
-Usage: Put `rom.g39` (1MB) to the root directory of the calculator's internal storage, then start `Emu48` from the main menu.
-
-Reboot: `ON + F6`
-
-Shut down: `ON + F3`
-
-![Sys1](Image/44.png)
-
-![Sys1](Image/45.png)
-
-## Uninstalling ExistOS and Flashing Back to the HP Firmware
-
-You need to erase the whole flash before flashing back to the HP Firmware, otherwise you'll get stuck at the formatting progress when using the official update tool.
-
-How to erase the whole flash:  
-After flashing OSLoader or while ExistOS is running, press `ON`+`F5` to enter the maintenance menu, and then press `F2` to erase the flash. ___This operation cannot be undone.___ When the screen shows "Flash Cleared", connect the calculator to a computer and launch the official update tool under 7 / XP to flash your calculator back to the HP firmware.
-
-## Third-party App Developing
-
-ExistOS APP Demo Repo:
-
-https://github.com/ExistOS-Team/ExistOS-App-demo
-
-## Code Submission Standard
-
-**If you want to contribute to this project, please follow the standards below**
-
-1. Variable
-
-    * Variables are named using lower camel case. For example, `windowHeight`
-    * Function parameter naming is the same as variable.
-    * Don't name using a single letter except for temporary or loop variable. 
-    * It is preferred to add some meaningful prefix. For example, `p` means pointer.
-    * Don't define variable and pointer at the same time on one line, such as `char *p, q;`
-
-2. Function
-
-    * Functions are named using underline. For example, `get_window_width`。
-    * Function names should follow the Verb - object relationship.
-    * It is preferred to add some meaningful prefix. For example, `is` means the type of return value is bool.
-    * Short function can be defined as inline, function parameters and return values should be pointer instead of variable.
-    * Avoid using recursion, consider refactoring to cycling.
-
-3. Constant, macro and hardware-related
-
-    * Constants and macros are named using underline to divide upper-case letters. For example, `MAX_WIDTH`。
-
-4. Custom type
-
-    * Custom type names are named using underline (tentative).
-    * Must use typedef to define a custom type before using struct to define non-single-instance object.
-
-5. Operator and other symbol
-
-    * Unary operators should appress the variable, such as `c++`, `*p`.
-    * Binary operators should have spaces on both sides, such as `i == 1`, `a += 3`, except for `->`
-    * Ternary are the same as binary, such as `isLeft ? 1 : 0`.
-    * commas should be followed by a space.
-    * Parentheses should be added appropriately where it is not easy to understand.
-
-6. Pseudo-class
-
-    If object-oriented is necessary, you can consider using `typedef struct` as pseudo-class.
-
-    * Pseudo classes should be named by the upper camel case (Pascal) name.
-
-    * For properties inside the class, its name is the same as the general variable.
-
-    * Pseudo-class methods are not saved in pseudo-classes, but are global functions. Methods should be named using underline.
-
-      * Normal method should be named as `ClassName_method_name`, the first parameter should always be a pointer to the instance and be named `this` (even unnecessary).
-
-      * Static method should be named as`ClassName_static_method_name`。
-      * General method named `ClassName_initializer` should be called right after an instance is defined.
-
-7. Coding
-
-    7.1
-
-    ```c
-    if (a == 1) {                          // There should be spaces between keywords and brackets, and spaces between brackets and curly brackets
-        // code here
-    }else{                                 // Use Java style
-        // code here
-    }
-    if (b == 1) return;                    // When there is only one sentence of code in the block, you can leave a blank space without curly braces
-    ```
-
-    7.2
-
-    ```c
-    while (true)
-        ;                                  // When using empty loops, you should wrap the semicolon and indent it
-    ```
-    7.3
-
-    ​	(a) The loop variable of a general for loop is defined in the for loop:
-
-    ```c
-        for (int i = 0; i < l; i++) {
-            // code here
-        }
-    ```
-
-    ​	(b) In cases where circular variables are used externally, an initial value should also be given here:
-
-    ```c
-        int i;
-        for (i = 0; i < l; i++) {
-                // code here
-        }
-        return i;
-    ```
-
-    ​	(c) Do not leave any of the three of for loops empty: ` for ( ; ; ) `, otherwise use the while loop.
-
-    7.4 Don't use assignment where a sentence needs to be judged, such as `if (a = 1), (a = 1) ? a : 0 `.
-
-    7.5 The goto statement should be avoided as much as possible.
-
-    7.6 Switch should be used more than else if.In a switch statement, it is best to have a break/return statement in each case, except when multiple cases share exactly the same piece of code.Care should be taken when using switch traversal and it is best to comment on it.
-
-For VSCode users, `clang-format` extension is available to format the code conveniently.
+- The fixed memory layout is part of the System/KhiCAS ABI: `0x02000000..0x02007FFF` is reserved for the KhiCAS 1bpp screen buffer and giac `tab16/tab24/tab48`; System `.data/.bss` currently starts at `0x02008000`. Do not move these ranges without updating the linker script and checks together.
+- `Scripts/check_memory_layout.py` is the host-side regression check for that layout.
+- The KhiCAS CAS core still uses prebuilt libraries: `External/KhiCAS/libcas.libcpp`, `External/GMP/libgmp.libcpp`, and `External/LibTomMath/libtommath.libcpp`.
+- `Tests/host` still contains test sources written for the old directory layout and does not represent the current effective test coverage. Treat the CMake build, `reg_verify`, `check-memory-layout`, and `check-mmu-asm` as the minimum quality gate.
+- `default.nix`/`shell.nix` have been statically updated for the current dependencies, but they have no Nix CI or local validation coverage yet; verify them separately before relying on them.
 
 ## Contributors
 
-<a href = "https://github.com/ExistOS-Team/ExistOS-For-HP39GII/graphs/contributors">
-  <img src = "https://contrib.rocks/image?repo=ExistOS-Team/ExistOS-For-HP39GII"/>
-</a>
+Original and upstream contributors:
 
-Special thanks to:
-- [parisseb](https://github.com/parisseb)
+<https://github.com/ExistOS-Team/ExistOS-For-HP39GII/graphs/contributors>
+
+Special thanks to giac/Xcas author [parisseb](https://github.com/parisseb).
 
 ## License
 
