@@ -283,7 +283,7 @@ static void bus_reset(uint8_t rhport);
 // leaves hold no shared state, so (like board.cpp's nsToCycles / portDelay*) they
 // stay at file scope; folding them into a HAL facade is left to the merge phase.
 class UsbDcd {
-    CFG_TUSB_MEM_SECTION TU_ATTR_ALIGNED(2048) static inline dcd_data_t _dcd_data;
+    CFG_TUSB_MEM_SECTION TU_ATTR_ALIGNED(2048) static dcd_data_t _dcd_data;
 
     friend void ::bus_reset(uint8_t rhport);
     friend void ::dcd_init(uint8_t rhport);
@@ -291,6 +291,12 @@ class UsbDcd {
     friend bool ::dcd_edpt_open(uint8_t rhport, tusb_desc_endpoint_t const* p_endpoint_desc);
     friend bool ::dcd_edpt_xfer(uint8_t rhport, uint8_t ep_addr, uint8_t* buffer, uint16_t total_bytes);
 };
+
+// Keep the DMA state zero-initialized in .bss. GCC 10 emits a spurious inline-
+// variable initialization guard (and hence a forbidden .init_array entry) for
+// static inline aggregates here, while the bootloader intentionally has no
+// global-constructor runtime.
+CFG_TUSB_MEM_SECTION TU_ATTR_ALIGNED(2048) dcd_data_t UsbDcd::_dcd_data;
 
 
 //--------------------------------------------------------------------+
@@ -350,9 +356,12 @@ static void bus_reset(uint8_t rhport) {
     //------------- Queue Head & Queue TD -------------//
     tu_memclr(&UsbDcd::_dcd_data, sizeof(dcd_data_t));
     //------------- Set up Control Endpoints (0 OUT, 1 IN) -------------//
-    UsbDcd::_dcd_data.qhd[0].zero_length_termination = UsbDcd::_dcd_data.qhd[1].zero_length_termination = 1;
-    UsbDcd::_dcd_data.qhd[0].max_package_size = UsbDcd::_dcd_data.qhd[1].max_package_size = CFG_TUD_ENDPOINT0_SIZE;
-    UsbDcd::_dcd_data.qhd[0].qtd_overlay.next = UsbDcd::_dcd_data.qhd[1].qtd_overlay.next = QTD_NEXT_INVALID;
+    UsbDcd::_dcd_data.qhd[0].zero_length_termination = 1;
+    UsbDcd::_dcd_data.qhd[1].zero_length_termination = 1;
+    UsbDcd::_dcd_data.qhd[0].max_package_size = CFG_TUD_ENDPOINT0_SIZE;
+    UsbDcd::_dcd_data.qhd[1].max_package_size = CFG_TUD_ENDPOINT0_SIZE;
+    UsbDcd::_dcd_data.qhd[0].qtd_overlay.next = QTD_NEXT_INVALID;
+    UsbDcd::_dcd_data.qhd[1].qtd_overlay.next = QTD_NEXT_INVALID;
 
     UsbDcd::_dcd_data.qhd[0].int_on_setup = 1; // OUT only
 }
@@ -509,7 +518,7 @@ void dcd_init (uint8_t rhport)
     
     //usb_drv_reset();
 
-    dcd_reg->USBCMD |= USBCMD_RESET;
+    dcd_reg->USBCMD = dcd_reg->USBCMD | USBCMD_RESET;
     while (dcd_reg->USBCMD & USBCMD_RESET) {
     }
     //REG_USBMODE = USBMODE_CTRL_MODE_DEVICE;
@@ -524,8 +533,8 @@ void dcd_init (uint8_t rhport)
     dcd_reg->USBSTS = dcd_reg->USBSTS;
     dcd_reg->USBINTR = INTR_USB | INTR_ERROR | INTR_PORT_CHANGE | INTR_RESET | INTR_SUSPEND /*| INTR_SOF*/;
 
-    dcd_reg->USBCMD &= ~0x00FF0000;     // Interrupt Threshold Interval = 0
-    dcd_reg->USBCMD |= USBCMD_RUN_STOP; // Connect
+    dcd_reg->USBCMD = dcd_reg->USBCMD & ~0x00FF0000U; // Interrupt Threshold Interval = 0
+    dcd_reg->USBCMD = dcd_reg->USBCMD | USBCMD_RUN_STOP; // Connect
 }
 
 // Enable device interrupt
@@ -559,14 +568,14 @@ void dcd_remote_wakeup (uint8_t rhport)
 void dcd_connect(uint8_t rhport)
 {
     dcd_registers_t *dcd_reg = _dcd_controller[rhport].regs;
-    dcd_reg->USBCMD |= USBCMD_RUN_STOP;
+    dcd_reg->USBCMD = dcd_reg->USBCMD | USBCMD_RUN_STOP;
 }
 
 // Disconnect by disabling internal pull-up resistor on D+/D-
 void dcd_disconnect(uint8_t rhport)
 {
     dcd_registers_t *dcd_reg = _dcd_controller[rhport].regs;
-    dcd_reg->USBCMD &= ~USBCMD_RUN_STOP;
+    dcd_reg->USBCMD = dcd_reg->USBCMD & ~USBCMD_RUN_STOP;
 }
 
 void dcd_sof_enable(uint8_t rhport, bool en)
@@ -611,7 +620,7 @@ bool dcd_edpt_open (uint8_t rhport, tusb_desc_endpoint_t const * p_endpoint_desc
     //CleanInvalidateDCache_by_Addr((uint32_t*) &UsbDcd::_dcd_data, sizeof(dcd_data_t));
     // Enable EP Control
     dcd_registers_t *dcd_reg = _dcd_controller[rhport].regs;
-    dcd_reg->ENDPTCTRL[epnum] |= ((p_endpoint_desc->bmAttributes.xfer << 2) | ENDPTCTRL_ENABLE | ENDPTCTRL_TOGGLE_RESET) << (dir ? 16 : 0);
+    dcd_reg->ENDPTCTRL[epnum] = dcd_reg->ENDPTCTRL[epnum] | (((p_endpoint_desc->bmAttributes.xfer << 2) | ENDPTCTRL_ENABLE | ENDPTCTRL_TOGGLE_RESET) << (dir ? 16 : 0));
 
     //printf("p_endpoint_desc %08x\n",p_endpoint_desc->bmAttributes.xfer );
     return true;
@@ -664,7 +673,7 @@ void dcd_edpt_stall (uint8_t rhport, uint8_t ep_addr)
     uint8_t const dir = tu_edpt_dir(ep_addr);
 
     dcd_registers_t *dcd_reg = _dcd_controller[rhport].regs;
-    dcd_reg->ENDPTCTRL[epnum] |= ENDPTCTRL_STALL << (dir ? 16 : 0);
+    dcd_reg->ENDPTCTRL[epnum] = dcd_reg->ENDPTCTRL[epnum] | (ENDPTCTRL_STALL << (dir ? 16 : 0));
 }
 
 // clear stall, data toggle is also reset to DATA0
@@ -675,7 +684,7 @@ void dcd_edpt_clear_stall (uint8_t rhport, uint8_t ep_addr)
 
     // data toggle also need to be reset
     dcd_registers_t *dcd_reg = _dcd_controller[rhport].regs;
-    dcd_reg->ENDPTCTRL[epnum] |= ENDPTCTRL_TOGGLE_RESET << (dir ? 16 : 0);
-    dcd_reg->ENDPTCTRL[epnum] &= ~(ENDPTCTRL_STALL << (dir ? 16 : 0));
+    dcd_reg->ENDPTCTRL[epnum] = dcd_reg->ENDPTCTRL[epnum] | (ENDPTCTRL_TOGGLE_RESET << (dir ? 16 : 0));
+    dcd_reg->ENDPTCTRL[epnum] = dcd_reg->ENDPTCTRL[epnum] & ~(ENDPTCTRL_STALL << (dir ? 16 : 0));
 }
 

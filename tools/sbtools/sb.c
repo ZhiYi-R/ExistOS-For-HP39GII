@@ -161,11 +161,12 @@ static uint16_t swap16(uint16_t t)
     return (t << 8) | (t >> 8);
 }
 
-static void fix_version(struct sb_version_t *ver)
+static struct sb_version_t fix_version(struct sb_version_t ver)
 {
-    ver->major = swap16(ver->major);
-    ver->minor = swap16(ver->minor);
-    ver->revision = swap16(ver->revision);
+    ver.major = swap16(ver.major);
+    ver.minor = swap16(ver.minor);
+    ver.revision = swap16(ver.revision);
+    return ver;
 }
 
 static void produce_sb_header(struct sb_file_t *sb, struct sb_header_t *sb_hdr)
@@ -196,10 +197,8 @@ static void produce_sb_header(struct sb_file_t *sb, struct sb_header_t *sb_hdr)
         memcpy(&sb_hdr->rand_pad0[2], "sgtl", 4);
 
     sb_hdr->timestamp = sb->timestamp;
-    sb_hdr->product_ver = sb->product_ver;
-    fix_version(&sb_hdr->product_ver);
-    sb_hdr->component_ver = sb->component_ver;
-    fix_version(&sb_hdr->component_ver);
+    sb_hdr->product_ver = fix_version(sb->product_ver);
+    sb_hdr->component_ver = fix_version(sb->component_ver);
     sb_hdr->drive_tag = sb->drive_tag;
 
     sha_1_init(&sha_1_params);
@@ -489,11 +488,11 @@ enum sb_error_t sb_write_file(struct sb_file_t *sb, const char *filename, void *
 
     if(buf_p - buf != sb_hdr.image_size * BLOCK_SIZE)
     {
-        free(buf);
         printf(GREY, "Internal error: SB image buffer was not entirely filled !\n");
         printf(GREY, "Internal error: expected %u blocks, got %u\n",
-            (buf_p - buf) / BLOCK_SIZE, sb_hdr.image_size);
+            sb_hdr.image_size, (buf_p - buf) / BLOCK_SIZE);
         cprintf(u, true, GREY, "Internal error\n");
+        free(buf);
         return SB_ERROR;
     }
 
@@ -841,9 +840,9 @@ struct sb_file_t *sb_read_memory(void *_buf, size_t filesize, unsigned flags, vo
     sb_file->timestamp = sb_header->timestamp;
 
     struct sb_version_t product_ver = sb_header->product_ver;
-    fix_version(&product_ver);
+    product_ver = fix_version(product_ver);
     struct sb_version_t component_ver = sb_header->component_ver;
-    fix_version(&component_ver);
+    component_ver = fix_version(component_ver);
 
     memcpy(&sb_file->product_ver, &product_ver, sizeof(product_ver));
     memcpy(&sb_file->component_ver, &component_ver, sizeof(component_ver));

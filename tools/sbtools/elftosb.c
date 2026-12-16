@@ -113,7 +113,11 @@ static void load_bin_by_id(struct cmd_file_t *cmd_file, const char *id)
     src->bin.size = ftell(fd);
     fseek(fd, 0, SEEK_SET);
     src->bin.data = xmalloc(src->bin.size);
-    fread(src->bin.data, 1, src->bin.size, fd);
+    if(fread(src->bin.data, 1, src->bin.size, fd) != (size_t)src->bin.size)
+    {
+        fclose(fd);
+        bug("cannot read '%s' (id '%s')\n", src->filename, id);
+    }
     fclose(fd);
     src->loaded = true;
 }

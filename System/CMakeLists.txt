@@ -45,6 +45,8 @@ add_subdirectory(Apps/user/khicas)
 
 add_executable(sys.elf ${SYS_SRCS})
 
+set(BUILD_STAMP "Development build" CACHE STRING "Build stamp shown in the system UI")
+
 # --- Generate the compact CJK glyph table from UI_Chinese.h at build time -----
 # draw_text decodes UTF-8 per character and looks each code point up in a
 # compile-time hash table built over this generated header. gen_cjk_font.py scans
@@ -113,9 +115,9 @@ $<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-enum-enum-conversion>
 $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti;-fno-use-cxa-atexit;-fno-threadsafe-statics>
 )
 
-# Build sys.elf's own C++ at C++23 (target-scoped so khicas_lib/tjpgd, which carry their
+# Build sys.elf's own C++ at C++20 (target-scoped so khicas_lib/tjpgd, which carry their
 # own per-file -std, are untouched; the root default stays CMAKE_CXX_STANDARD 20).
-set_property(TARGET sys.elf PROPERTY CXX_STANDARD 23)
+set_property(TARGET sys.elf PROPERTY CXX_STANDARD 20)
 set_property(TARGET sys.elf PROPERTY CXX_STANDARD_REQUIRED ON)
 
 target_link_libraries(sys.elf -lm -lc -lrdimon -lgcc -lstdc++ -nostartfiles
@@ -133,13 +135,15 @@ khicas_lib
 )
 
 # build time in UTC ISO 8601
+string(REPLACE "\\" "\\\\" BUILD_STAMP_ESCAPED "${BUILD_STAMP}")
+string(REPLACE "\"" "\\\"" BUILD_STAMP_ESCAPED "${BUILD_STAMP_ESCAPED}")
 FILE (WRITE ${CMAKE_BINARY_DIR}/timestamp.cmake "STRING(TIMESTAMP TIMEZ UTC)\n")
 FILE (APPEND ${CMAKE_BINARY_DIR}/timestamp.cmake "FILE(WRITE timestamp.h \"#ifndef TIMESTAMP_H\\n\")\n")
 FILE (APPEND ${CMAKE_BINARY_DIR}/timestamp.cmake "FILE(APPEND timestamp.h \"#define TIMESTAMP_H\\n\\n\")\n")
 FILE (APPEND ${CMAKE_BINARY_DIR}/timestamp.cmake "FILE(APPEND timestamp.h \"#define _TIMEZ_ \\\"\${TIMEZ}\\\"\\n\\n\")\n")
 FILE (APPEND ${CMAKE_BINARY_DIR}/timestamp.cmake "FILE(APPEND timestamp.h \"#endif // TIMESTAMP_H\\n\")\n")
 FILE (APPEND ${CMAKE_BINARY_DIR}/timestamp.cmake "FILE(WRITE UI_build_stamp.h \"#pragma once\\n\")\n")
-FILE (APPEND ${CMAKE_BINARY_DIR}/timestamp.cmake "FILE(APPEND UI_build_stamp.h \"#define BUILD_STAMP \\\"Development build\\\"\\n\")\n")
+FILE (APPEND ${CMAKE_BINARY_DIR}/timestamp.cmake "FILE(APPEND UI_build_stamp.h \"#define BUILD_STAMP \\\"${BUILD_STAMP_ESCAPED}\\\"\\n\")\n")
 
 ADD_CUSTOM_TARGET (
     timestamp
@@ -159,10 +163,19 @@ add_custom_target(
   DEPENDS sys.elf
   )
 
+find_program(PYTHON3_EXECUTABLE NAMES python3 python)
+if(PYTHON3_EXECUTABLE)
+  add_custom_target(
+    check-memory-layout
+    COMMAND ${PYTHON3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Scripts/check_memory_layout.py ${CMAKE_CURRENT_BINARY_DIR}/sys.elf
+    DEPENDS sys.elf
+    )
+endif()
+
   add_custom_target(
     edb_flash_sys 
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/edb -r -s -f ${CMAKE_CURRENT_BINARY_DIR}/ExistOS.sys 1984
-    DEPENDS ExistOS.sys
+    COMMAND ${EDB_EXECUTABLE} -r -s -f ${CMAKE_CURRENT_BINARY_DIR}/ExistOS.sys 1984
+    DEPENDS ExistOS.sys ${EDB_HOST_DEP}
     )
 
 add_dependencies(edb_flash_sys timestamp)

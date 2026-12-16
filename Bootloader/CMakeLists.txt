@@ -76,7 +76,7 @@ target_compile_options(rom.elf PRIVATE -mtune=arm926ej-s -mcpu=arm926ej-s -mlitt
 -pipe 
 -fdata-sections 
 -ffunction-sections
--fdelete-null-pointer-checks 
+-fno-delete-null-pointer-checks
 -fcommon 
 -finline-functions
 -finline-small-functions
@@ -84,7 +84,7 @@ target_compile_options(rom.elf PRIVATE -mtune=arm926ej-s -mcpu=arm926ej-s -mlitt
 )
 
 # C++ native migration: first-party Bootloader targets compile as zero-overhead
-# C++23. Flags are CXX-only generator expressions so the remaining .c units (and
+# C++20. Flags are CXX-only generator expressions so the remaining .c units (and
 # vendored libs) are untouched -- mirrors the System-side migration.
 # -fno-exceptions/-fno-rtti drop landing pads and RTTI; -fno-use-cxa-atexit/
 # -fno-threadsafe-statics avoid runtime hooks the bootloader has no scaffolding
@@ -93,12 +93,12 @@ set(LOADER_CXX_FLAGS
     $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti;-fno-use-cxa-atexit;-fno-threadsafe-statics>)
 foreach(_loader_tgt rom.elf hal drivers display input timer vmmgr vmmgr_mmu)
     target_compile_options(${_loader_tgt} PRIVATE ${LOADER_CXX_FLAGS})
-    set_target_properties(${_loader_tgt} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+    set_target_properties(${_loader_tgt} PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 endforeach()
 
 
 # ---- Typed register model: bit-exact parity gate + regen convenience -------
-# generated/reg_verify.cpp is ~6.5k static_assert comparing the typed C++23
+# generated/reg_verify.cpp is ~6.5k static_assert comparing the typed C++20
 # register model (generated/reg_model.hpp) against the legacy BM_/BP_/_ADDR
 # macros it replaces. Compile-only OBJECT target, EXCLUDE_FROM_ALL: built on
 # demand (`cmake --build build --target reg_verify`), never linked into rom.elf.
@@ -107,7 +107,7 @@ add_library(reg_verify OBJECT EXCLUDE_FROM_ALL
 target_compile_options(reg_verify PRIVATE
     -mtune=arm926ej-s -mcpu=arm926ej-s -mlittle-endian -mfloat-abi=soft -mthumb -Os
     ${LOADER_CXX_FLAGS})
-set_target_properties(reg_verify PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+set_target_properties(reg_verify PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 
 # regmodel-regen re-runs the generator (generated artifacts are committed to the
 # repo, like the consteval glyph tables). Best-effort: defined only when a
@@ -131,46 +131,39 @@ add_custom_target(
   DEPENDS rom.elf 
   )
 
-if (${CMAKE_HOST_SYSTEM_NAME} STREQUAL "Windows")
-add_custom_target(
-  OSLoader.sb ALL
-  COMMAND ${CMAKE_SOURCE_DIR}/tools/sbtools_win/elftosb -z -c ${CMAKE_SOURCE_DIR}/Script/build_fw.bd -o ${CMAKE_CURRENT_BINARY_DIR}/OSLoader.sb ${CMAKE_CURRENT_BINARY_DIR}/rom.bin
-  DEPENDS rom.bin
-  )
-add_custom_target(
-  flash 
-  COMMAND ${CMAKE_SOURCE_DIR}/tools/sbtools_win/sb_loader -f ${CMAKE_CURRENT_BINARY_DIR}/OSLoader.sb 
-  DEPENDS OSLoader.sb
-  )
-else()
-if(EXISTS ${CMAKE_SOURCE_DIR}/tools/sbtools/  )
-add_custom_target(
-  OSLoader.sb ALL
-  COMMAND ${CMAKE_SOURCE_DIR}/tools/sbtools/elftosb -z -c ${CMAKE_SOURCE_DIR}/Script/build_fw.bd -o ${CMAKE_CURRENT_BINARY_DIR}/OSLoader.sb ${CMAKE_CURRENT_BINARY_DIR}/rom.bin
-  DEPENDS rom.bin
-  )
-add_custom_target(
-  flash 
-  COMMAND ${CMAKE_SOURCE_DIR}/tools/sbtools/sbloader ${CMAKE_CURRENT_BINARY_DIR}/OSLoader.sb -d
-  DEPENDS OSLoader.sb
-  )
-else(EXISTS ${CMAKE_SOURCE_DIR}/tools/sbtools/elftosb)
-message(FATAL_ERROR "Please build tools/sbtools first")
-endif(EXISTS ${CMAKE_SOURCE_DIR}/tools/sbtools/elftosb)
+if(PYTHON3_EXECUTABLE)
+  add_custom_target(
+    check-mmu-asm
+    COMMAND ${PYTHON3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Scripts/check_mmu_asm.py ${CMAKE_CURRENT_BINARY_DIR}/rom.elf
+    DEPENDS rom.elf
+    )
 endif()
 
 add_custom_target(
-    edb_flash_loader 
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/edb -r -s -f ${CMAKE_CURRENT_BINARY_DIR}/OSLoader.sb 1408 b
-    DEPENDS OSLoader.sb
+  OSLoader.sb ALL
+  COMMAND ${ELFTOSB_EXECUTABLE} -z -c ${CMAKE_SOURCE_DIR}/Script/build_fw.bd -o ${CMAKE_CURRENT_BINARY_DIR}/OSLoader.sb ${CMAKE_CURRENT_BINARY_DIR}/rom.bin
+  DEPENDS rom.bin ${SBTOOLS_HOST_DEP}
+  )
+add_custom_target(
+  flash
+  COMMAND ${SBLOADER_EXECUTABLE} -d ${CMAKE_CURRENT_BINARY_DIR}/OSLoader.sb
+  DEPENDS OSLoader.sb ${SBTOOLS_HOST_DEP}
+  )
+
+add_custom_target(
+    edb_flash_loader
+    COMMAND ${EDB_EXECUTABLE} -r -s -f ${CMAKE_CURRENT_BINARY_DIR}/OSLoader.sb 1408 b
+    DEPENDS OSLoader.sb ${EDB_HOST_DEP}
     )
 
 add_custom_target(
-      mscmode 
-      COMMAND ${CMAKE_SOURCE_DIR}/tools/edb -m
+      mscmode
+      COMMAND ${EDB_EXECUTABLE} -m
+      DEPENDS ${EDB_HOST_DEP}
       )
 
 add_custom_target(
-    reboot 
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/edb -r
+    reboot
+    COMMAND ${EDB_EXECUTABLE} -r
+    DEPENDS ${EDB_HOST_DEP}
     )
