@@ -1,92 +1,89 @@
 name: Build
 
-on: 
+on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
 
-env:
-  ACTIONS_ALLOW_UNSECURE_COMMANDS: true
-  
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v3
-    - name: Initialize submodules
-      run: |
-        git submodule update --init
-    - name: Install gcc-arm-none-eabi-10.3
-      run: |
-        wget -q "https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2"
-        sudo tar -xf gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2 -C /opt
-        echo '/opt/gcc-arm-none-eabi-10.3-2021.10/bin' >> $GITHUB_PATH
-    - name: Install packages build sbtools required
-      run: |
-        sudo apt-get update
-        sudo apt-get install libcrypto++-dev libusb-1.0-0-dev -y
-    - uses: actions/cache@v3
-      id: sbtools-cache
-      with:
-        path: tools/sbtools
-        key: ${{ runner.os }}-${{ hashFiles('tools/sbtools/*') }}
-    - name: Build sbtools
-      if: steps.sbtools-cache.outputs.cache-hit != 'true'
-      run: |
-        cd tools/sbtools
-        make
-        cd ../..
-    - uses: actions/cache@v3
-      id: mpy-cache
-      with:
-        path: Libs/src/micropython-master/ports/eoslib
-        key: ${{ runner.os }}-${{ hashFiles('Libs/src/micropython-master/ports/eoslib/**/*') }}
-    - name: Build micropython
-      if: steps.mpy-cache.outputs.cache-hit != 'true'
-      run: |
-        cd Libs/src/micropython-master/ports/eoslib
-        make
-        cd ../../../../..
-    - uses: actions/cache@v3
-      id: khicas-cache
-      with:
-        path: |
-          Libs/libcas.libcpp
-          Libs/libcasgui.libcpp
-        key: ${{ runner.os }}-${{ hashFiles('Libs/src/khicas/*') }}
-    - name: Build KhiCAS
-      if: steps.khicas-cache.outputs.cache-hit != 'true'
-      run: |
-        cd Libs/src/khicas/
-        make clean
-        make
-        cd ../../..
-    - name: CMake configure
-      run: |
-        echo "#pragma once" >  System/graphics/UI_build_stamp.h
-        echo "#define BUILD_STAMP \"Release build ${{ github.run_number }}\"" >> System/graphics/UI_build_stamp.h
-        mkdir build
-        cmake -S . -B build
-    - name : CMake build
-      run: |
-        cmake --build build
-    - name: Create GitHub release
-      if: github.ref_name == 'main'
-      uses: marvinpinto/action-automatic-releases@latest
-      with:
-        repo_token: "${{ secrets.GITHUB_TOKEN }}"
-        automatic_release_tag:  build-${{ github.run_number }}
-        title: build ${{ github.run_number }}
-        prerelease: false
-        files: |
-          build/System/ExistOS.sys
-          build/OSLoader/OSLoader.sb
-    - name: Upload Build outputs
-      if: github.ref_name != 'main'
-      uses: actions/upload-artifact@v4
-      with:
-        name: Build-outputs
-        path: |
-          build/System/ExistOS.sys
-          build/OSLoader/OSLoader.sb
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bzip2 \
+            ca-certificates \
+            cmake \
+            g++ \
+            libcrypto++-dev \
+            libusb-1.0-0-dev \
+            make \
+            pkg-config \
+            python3 \
+            wget
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install gcc-arm-none-eabi-10.3
+        run: |
+          wget -q "https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2" -O /tmp/gcc-arm-none-eabi.tar.bz2
+          sudo tar -xf /tmp/gcc-arm-none-eabi.tar.bz2 -C /opt
+          echo '/opt/gcc-arm-none-eabi-10.3-2021.10/bin' >> "$GITHUB_PATH"
+
+      - name: Verify tool versions
+        run: |
+          arm-none-eabi-gcc --version | head -1
+          cmake --version | head -1
+          uv --version
+
+      - name: CMake configure
+        run: |
+          cmake -S . -B build \
+            -DEXISTOS_ENABLE_USB_CHARGING=OFF \
+            -DBUILD_STAMP="CI build ${{ github.run_number }}"
+
+      - name: Build firmware and host packing tools
+        run: cmake --build build --parallel
+
+      - name: Run build-time checks
+        run: |
+          cmake --build build --target reg_verify
+          cmake --build build --target edb-host
+          cmake --build build --target check-memory-layout
+          cmake --build build --target check-mmu-asm
+
+      - name: Upload build outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExistOS-build-${{ github.run_number }}
+          if-no-files-found: error
+          path: |
+            build/System/ExistOS.sys
+            build/Bootloader/OSLoader.sb
+            build/System/sys.elf
+            build/Bootloader/rom.elf
+
+      - name: Create GitHub release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: build ${{ github.run_number }}
+          prerelease: false
+          files: |
+            build/System/ExistOS.sys
+            build/Bootloader/OSLoader.sb
