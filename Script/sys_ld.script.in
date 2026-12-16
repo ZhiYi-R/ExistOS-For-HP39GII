@@ -1,7 +1,25 @@
+/* Reserve 0x02000000..0x02007FFF (32 KiB) for KhiCAS/Giac fixed storage:
+ *   0x02000000..0x02000FFF (4 KiB)  : screen_1bpp
+ *   0x02001000..0x02001FFF (4 KiB)  : giac::tab16  (ALLOC16=256 * 16B)
+ *   0x02002000..0x02004FFF (12 KiB) : giac::tab24  (ALLOC24=512 * 24B)
+ *   0x02005000..0x02007FFF (12 KiB) : giac::tab48  (ALLOC48=256 * 48B)
+ * System .data/.bss must start after this range; placing them at the old
+ * 0x02004000 origin overlapped tab24/tab48 and corrupted the running system.
+ */
 MEMORY
 {
-  vmRAM    (rwx) : ORIGIN = 0x02004000, LENGTH = 200K
+  vmRAM    (rwx) : ORIGIN = 0x02008000, LENGTH = 200K
   vmROM    (rx ) : ORIGIN = 0x00100000, LENGTH = 6M
+}
+
+/* Raw images use section load addresses. Device access is set by the MMU;
+ * keeping ELF LOAD permissions split prevents accidental RWX host/toolchain warnings.
+ */
+PHDRS
+{
+  code PT_LOAD FLAGS(5);
+  ram  PT_LOAD FLAGS(6);
+  zero PT_LOAD FLAGS(6);
 }
 
 OUTPUT_ARCH(arm)
@@ -14,13 +32,13 @@ SECTIONS
 	{ 
 		*(.init)
 
-	} >vmROM
+	} >vmROM :code
 
 	.sysinfo.data :
-	{ 
-		*(.sysinfo.data)
+	{
+		*(.sysinfo .sysinfo.data)
 
-	} >vmROM
+	} >vmROM :code
 
 /*
   	.dtors          :
@@ -32,7 +50,7 @@ SECTIONS
 	.init.data :
 	{
 		*(.init.data)
-	} >vmROM
+	} >vmROM :code
 	
  	.fini_array    :
  	{
@@ -40,7 +58,7 @@ SECTIONS
  	  KEEP (*(SORT_BY_INIT_PRIORITY(.fini_array.*) SORT_BY_INIT_PRIORITY(.dtors.*)))
  	  KEEP (*(.fini_array EXCLUDE_FILE (*crtbegin.o *crtbegin?.o *crtend.o *crtend?.o ) .dtors))
  	  PROVIDE (__fini_array_end = .);
- 	} >vmROM
+	} >vmROM :code
 
   	.ctors          :
   	{
@@ -50,33 +68,32 @@ SECTIONS
 		KEEP (*(.init_array))
 		PROVIDE(__ctors_end__ = .);	
 		  
-  	} >vmROM
+	} >vmROM :code
 
 	. = ALIGN(4);
 	.text :	
 	{
 		*(.text)
-	} >vmROM
+	} >vmROM :code
 
 	. = ALIGN(8);
 	.rodata :
 	{
 		. = ALIGN(4);
 		*(.rodata)
-	} >vmROM
+	} >vmROM :code
 
 	.ARM.extab :
     {
         *(.ARM.extab* .gnu.linkonce.armextab.*)
-    } >vmROM
+	} >vmROM :code
 
 	.ARM.exidx : {
 	    __exidx_start = .;
 	    *(.ARM.exidx* .gnu.linkonce.armexidx.*)
 	    __exidx_end = .;
-	} >vmROM
+	} >vmROM :code
 
-	__init_data = .;
 	.data : 
 	{
 		. = ALIGN(4);
@@ -86,9 +103,10 @@ SECTIONS
 		CONSTRUCTORS
 		. = ALIGN(4);
 		__data_end = .;
-	} >vmRAM AT >vmROM
+	} >vmRAM AT >vmROM :ram
+	__init_data = LOADADDR(.data);
 	. = ALIGN(8);
-    .bss : {
+    .bss (NOLOAD) : AT(ADDR(.bss)) {
 		. = ALIGN(8);
         _sbss = .;
         *(.bss .bss.*)
@@ -96,17 +114,30 @@ SECTIONS
         *(COMMON)
         . = ALIGN(8);
         _ebss = .;
-    } > vmRAM
-	. = ALIGN(4);
-	.sys_stack : {
+    } > vmRAM :zero
+	. = ALIGN(8);
+	.sys_stack (NOLOAD) : AT(ADDR(.sys_stack)) {
 		. = . + 0x1000;
-		. = ALIGN(4);
+		. = ALIGN(8);
 		SYSTEM_STACK = .;
-	} > vmRAM
-	.heap : {
-		. = ALIGN(16);
-		__HEAP_START = .;
-	} > vmRAM
-	
+	} > vmRAM :zero
 
+	/* Reserve the panic/OOM frame buffer as a virtual-memory hole.  It is
+	 * deliberately NOLOAD and outside .bss: boot must neither zero it nor
+	 * demand-allocate its backing pages, while the heap must never reuse it.
+	 * The UI uses 32 KiB for one 8-bpp frame; the extra 1 KiB preserves the
+	 * historical guard/margin from the fixed-address implementation. */
+	.emergency_fb (NOLOAD) : AT(ADDR(.emergency_fb)) {
+		. = ALIGN(1024);
+		__emergency_fb_start = .;
+		. = . + 33 * 1024;
+		__emergency_fb_end = .;
+	} > vmRAM :zero
+	.heap (NOLOAD) : AT(ADDR(.heap)) {
+		. = ALIGN(16);
+	} > vmRAM :zero
+	__HEAP_START = .;
+
+	ASSERT(ORIGIN(vmRAM) >= 0x02008000,
+	       "vmRAM overlaps the fixed KhiCAS/Giac storage at 0x02000000..0x02007FFF")
 }

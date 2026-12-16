@@ -12,6 +12,9 @@
 
 #ifdef __cplusplus
 
+extern "C" uint8_t __emergency_fb_start[];
+extern "C" uint8_t __emergency_fb_end[];
+
 typedef struct UI_Rect {
     uint32_t x;
     uint32_t y;
@@ -22,6 +25,7 @@ typedef struct UI_Rect {
 class UI_Display {
 private:
     uint8_t *disp_buf;
+    bool disp_buf_owned;
     int disp_w, disp_h;
     void (*drawf)(uint8_t *buf, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1);
     inline void buf_set(uint32_t x, uint32_t y, uint8_t c) {
@@ -35,27 +39,33 @@ public:
     UI_Display(int display_width, int display_height, void (*drawf)(uint8_t *buf, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)) {
         printf("Create UI Display.\n");
         this->disp_buf = (uint8_t *)pvPortMalloc(display_width * display_height);
+        this->disp_buf_owned = (this->disp_buf != nullptr);
         this->drawf = drawf;
         this->disp_w = display_width;
         this->disp_h = display_height;
-        memset(this->disp_buf, 0xff, display_width * display_height);
-        this->drawf(this->disp_buf, 0, 0, this->disp_w - 1, this->disp_h - 1);
+        if (this->disp_buf != nullptr) {
+            memset(this->disp_buf, 0xff, display_width * display_height);
+            this->drawf(this->disp_buf, 0, 0, this->disp_w - 1, this->disp_h - 1);
+        }
     }
 
     void emergencyBuffer() {
-        disp_buf = (uint8_t *)(RAM_BASE + BASIC_RAM_SIZE - 33 * 1024);
+        disp_buf = __emergency_fb_start;
+        disp_buf_owned = false;
     }
 
     void releaseBuffer() {
-        if (disp_buf != nullptr) {
+        if ((disp_buf != nullptr) && disp_buf_owned) {
             vPortFree(disp_buf);
-            disp_buf = NULL;
         }
+        disp_buf = NULL;
+        disp_buf_owned = false;
     }
 
     void restoreBuffer() {
         if (disp_buf == nullptr) {
             this->disp_buf = (uint8_t *)pvPortMalloc(disp_w * disp_h);
+            this->disp_buf_owned = (this->disp_buf != nullptr);
         }
     }
 
@@ -388,7 +398,7 @@ public:
         int j = 0;
         int ind = 0;
         memset(this->funcKey, 0, sizeof(this->funcKey));
-        while (list[i] != 0u) {
+        while ((list[i] != 0u) && (ind < 6)) {
             if (list[i] != '|') {
                 this->funcKey[ind][j++] = list[i++];
                 if (j >= FUNCKEY_ITEM_MAX_CHAR) {
@@ -402,10 +412,6 @@ public:
                 ind++;
                 j = 0;
                 i++;
-            }
-
-            if (ind >= 6) {
-                break;
             }
         }
         refreshFuncKeyBar();
@@ -448,12 +454,21 @@ public:
         this->width = _width;
         this->height = _height;
 
-        this->title = (char *)calloc(strlen(_title) + 1, sizeof(char));
-        strcpy(this->title, _title);
-        this->text = (char *)calloc(strlen(_text) + 1, sizeof(char));
-        strcpy(this->text, _text);
+        const char *safe_title = (_title != nullptr) ? _title : "";
+        const char *safe_text = (_text != nullptr) ? _text : "";
+        size_t title_len = strlen(safe_title) + 1;
+        size_t text_len = strlen(safe_text) + 1;
+        this->title = (char *)calloc(title_len, sizeof(char));
+        if (this->title != nullptr) {
+            memcpy(this->title, safe_title, title_len);
+        }
+        this->text = (char *)calloc(text_len, sizeof(char));
+        if (this->text != nullptr) {
+            memcpy(this->text, safe_text, text_len);
+        }
 
-        this->text_x0 = this->x0 + (this->width - (strlen(this->text) * 8)) / 2;
+        const uint32_t initial_text_width = strlen(safe_text) * 8;
+        this->text_x0 = this->x0 + ((initial_text_width < this->width) ? ((this->width - initial_text_width) / 2) : 0);
         this->text_y0 = this->y0 + this->height / 2;
     }
 
@@ -465,8 +480,8 @@ public:
     void refresh() {
         disp->draw_box(this->x0, this->y0, this->x0 + this->width, this->y0 + this->height, 0, 224);
         disp->draw_line(this->x0, this->y0 + 16, this->x0 + this->width, this->y0 + 16, 0);
-        disp->draw_text(this->x0 + 4, this->y0 + 4, 12, 0, 224, this->title);
-        disp->draw_text(this->text_x0, this->text_y0, 12, 0, 224, this->text);
+        disp->draw_text(this->x0 + 4, this->y0 + 4, 12, 0, 224, (this->title != nullptr) ? this->title : "");
+        disp->draw_text(this->text_x0, this->text_y0, 12, 0, 224, (this->text != nullptr) ? this->text : "");
     }
 
     bool show() {
@@ -489,13 +504,16 @@ public:
     }
 
     void setText(const char *_text) {
-        size_t text_len = strlen(_text) + 1;
+        const char *safe_text = (_text != nullptr) ? _text : "";
+        size_t text_len = strlen(safe_text) + 1;
         char *new_text = (char *)pvPortRealloc(this->text, text_len);
         if (new_text != nullptr) {
             this->text = new_text;
-            memcpy(this->text, _text, text_len);
+            memcpy(this->text, safe_text, text_len);
         }
-        this->text_x0 = this->x0 + (this->width - (strlen(this->text) * 8)) / 2;
+        const char *current_text = (this->text != nullptr) ? this->text : "";
+        const uint32_t current_text_width = strlen(current_text) * 8;
+        this->text_x0 = this->x0 + ((current_text_width < this->width) ? ((this->width - current_text_width) / 2) : 0);
         this->text_y0 = this->y0 + this->height / 2;
     }
 };

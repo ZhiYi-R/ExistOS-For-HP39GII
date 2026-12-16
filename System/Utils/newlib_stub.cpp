@@ -39,65 +39,54 @@ static char *heap = NULL;
 extern uint32_t SwapMemorySize;
 extern bool MemorySwapEnable;
 extern uint32_t OnChipMemorySize;
-static int cur_heap_loc = 0;
-caddr_t _sbrk(uint32_t incr) {
 
-    char *prev_heap;
+caddr_t _sbrk(int incr) {
     if (heap == NULL) {
         heap = &__HEAP_START;
     }
-    prev_heap = heap;
 
-    if (cur_heap_loc == 0) {
-        if (((uint32_t)heap + incr) > RAM_BASE + OnChipMemorySize) {
-            if (MemorySwapEnable) {
-                heap = (char *)(RAM_BASE + OnChipMemorySize);
-                cur_heap_loc = 1;
-                prev_heap = heap;
-                heap += incr;
-                ll_put_str("EXT HEAP 2\n");
-                goto success;
-            } else {
+    char *prev_heap = heap;
+    const uint32_t heap_start = (uint32_t)&__HEAP_START;
+    const uint32_t heap_end =
+        RAM_BASE + OnChipMemorySize + (MemorySwapEnable ? SwapMemorySize : 0);
 
-                ll_put_str("EXT HEAP NOMEM !\n");
-                errno = ENOMEM;
-                goto fail;
-            }
-        } else {
-            heap += incr;
-        }
-    } else if (cur_heap_loc == 1) {
-
-        if (((uint32_t)heap + incr) > RAM_BASE + OnChipMemorySize + SwapMemorySize) {
-            ll_put_str("SWAP HEAP NOMEM !\n");
+    if (incr >= 0) {
+        if ((uint32_t)heap > heap_end || (uint32_t)incr > heap_end - (uint32_t)heap) {
+            ll_put_str(MemorySwapEnable ? "SWAP HEAP NOMEM !\n" : "EXT HEAP NOMEM !\n");
             errno = ENOMEM;
-            goto fail;
-        } else {
-            heap += incr;
+            return (caddr_t)-1;
         }
+        heap += incr;
+    } else {
+        const uint32_t decrement = (uint32_t)(-(incr + 1)) + 1;
+        if ((uint32_t)heap < heap_start || decrement > (uint32_t)heap - heap_start) {
+            errno = ENOMEM;
+            return (caddr_t)-1;
+        }
+        heap -= decrement;
     }
-success:
-    return (caddr_t)prev_heap;
-fail:
 
-    return (caddr_t)-1;
+    return (caddr_t)prev_heap;
 }
 
 size_t getOnChipHeapAllocated() {
-    if ((uint32_t)heap > RAM_BASE + OnChipMemorySize) {
-        return OnChipMemorySize;
-    } else {
-        return (uint32_t)heap - ((uint32_t)&__HEAP_START);
+    const uint32_t heap_start = (uint32_t)&__HEAP_START;
+    const uint32_t onchip_end = RAM_BASE + OnChipMemorySize;
+    if ((heap == NULL) || ((uint32_t)heap <= heap_start)) {
+        return 0;
     }
+    if ((uint32_t)heap >= onchip_end) {
+        return onchip_end - heap_start;
+    }
+    return (uint32_t)heap - heap_start;
 }
 
 size_t getSwapMemHeapAllocated() {
-    if ((uint32_t)heap > RAM_BASE + OnChipMemorySize) {
-        return (uint32_t)heap - RAM_BASE - OnChipMemorySize;
-
-    } else {
-        return 0;
+    const uint32_t onchip_end = RAM_BASE + OnChipMemorySize;
+    if ((heap != NULL) && ((uint32_t)heap > onchip_end)) {
+        return (uint32_t)heap - onchip_end;
     }
+    return 0;
 }
 
 uint32_t getHeapAllocateSize() {

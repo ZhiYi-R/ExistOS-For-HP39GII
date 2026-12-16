@@ -39,6 +39,10 @@ void enableMemSwap(bool enable);
 
 #include "timestamp.h"
 
+#ifndef CONFIG_ENABLE_USB_CHARGING
+#define CONFIG_ENABLE_USB_CHARGING 0
+#endif
+
 #define CONF_SUBPAGES (4)
 
 #include "../../Apps/user/khicas/khicas_ico.c"
@@ -61,6 +65,40 @@ bool isMsgBoxShow = false;
 static const size_t SUFFIX_CAPACITY = 64;
 static const size_t PATH_NOW_CAPACITY = 2048;
 static const size_t DIR_ITEM_NAME_CAPACITY = 255;
+
+static void copy_bounded(TCHAR *dst, size_t capacity, const TCHAR *src) {
+    if ((dst == nullptr) || (capacity == 0)) {
+        return;
+    }
+    if (src == nullptr) {
+        dst[0] = '\0';
+        return;
+    }
+    size_t len = strlen(src);
+    if (len >= capacity) {
+        len = capacity - 1;
+    }
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
+static bool append_bounded(TCHAR *dst, size_t capacity, const TCHAR *src) {
+    if ((dst == nullptr) || (src == nullptr) || (capacity == 0)) {
+        return false;
+    }
+
+    size_t used = 0;
+    while ((used < capacity) && (dst[used] != '\0')) {
+        used++;
+    }
+    const size_t len = strlen(src);
+    if ((used == capacity) || (len >= capacity - used)) {
+        return false;
+    }
+
+    memcpy(dst + used, src, len + 1);
+    return true;
+}
 
 static int curPage = 0;
 static int page3Subpage = 0;
@@ -111,9 +149,109 @@ uint32_t getHeapAllocateSize();
 void UI_keyScanner(void *_);
 void drawPage(int page);
 
+static void cleanupFileManagerState() {
+    if ((dirItemNames != nullptr) && (filesCount != nullptr)) {
+        for (unsigned long i = 0; i < *filesCount; i++) {
+            free(dirItemNames[i]);
+        }
+    }
+    free(dirItemNames);
+    dirItemNames = nullptr;
+    free(dirItemInfos);
+    dirItemInfos = nullptr;
+    free(filesCount);
+    filesCount = nullptr;
+    free(pageNow);
+    pageNow = nullptr;
+    free(pageAll);
+    pageAll = nullptr;
+    free(selectedItem);
+    selectedItem = nullptr;
+    free(pathNow);
+    pathNow = nullptr;
+    free(suffix);
+    suffix = nullptr;
+
+    struct strNode *node = (pathList_firstNode != nullptr) ? pathList_firstNode : pathList;
+    while (node != nullptr) {
+        struct strNode *next = node->next;
+        free(node->str);
+        free(node);
+        node = next;
+    }
+    pathList = nullptr;
+    pathList_firstNode = nullptr;
+}
+
+static bool initFileManager() {
+    cleanupFileManagerState();
+
+    suffix = (TCHAR *)calloc(SUFFIX_CAPACITY, sizeof(TCHAR));
+    filesCount = (unsigned long *)calloc(1, sizeof(unsigned long));
+    pageNow = (unsigned int *)calloc(1, sizeof(unsigned int));
+    pageAll = (unsigned int *)calloc(1, sizeof(unsigned int));
+    selectedItem = (unsigned char *)calloc(1, sizeof(unsigned char)); // 1 to 5
+    pathNow = (TCHAR *)calloc(PATH_NOW_CAPACITY, sizeof(TCHAR));
+
+    struct strNode *root_node = (struct strNode *)calloc(1, sizeof(struct strNode));
+    TCHAR *root_path = (TCHAR *)calloc(2, sizeof(TCHAR));
+    const bool allocations_ready =
+        (suffix != nullptr) && (filesCount != nullptr) && (pageNow != nullptr) &&
+        (pageAll != nullptr) && (selectedItem != nullptr) && (pathNow != nullptr) &&
+        (root_node != nullptr) && (root_path != nullptr);
+
+    if (!allocations_ready) {
+        free(root_path);
+        free(root_node);
+        cleanupFileManagerState();
+        return false;
+    }
+
+    root_path[0] = '/';
+    root_path[1] = '\0';
+    root_node->str = root_path;
+    pathList = root_node;
+    pathList_firstNode = root_node;
+
+    getWholePath(pathNow);
+
+    if (f_opendir(&fileManagerDir, pathNow) != FR_OK) {
+        cleanupFileManagerState();
+        return false;
+    }
+    if (f_readdir(&fileManagerDir, &fileInfo) != FR_OK) {
+        f_closedir(&fileManagerDir);
+        cleanupFileManagerState();
+        return false;
+    }
+    f_closedir(&fileManagerDir);
+
+    *filesCount = getFileCounts(pathNow);
+    *pageNow = 1;
+    *selectedItem = 1;
+
+    dirItemNames = (TCHAR **)calloc(*filesCount, sizeof(TCHAR *));
+    dirItemInfos = (bool *)calloc(*filesCount, sizeof(bool));
+    unsigned long allocated_items = 0;
+    if ((dirItemNames != nullptr) && (dirItemInfos != nullptr)) {
+        for (unsigned long i = 0; i < *filesCount; i++) {
+            dirItemNames[i] = (TCHAR *)calloc(DIR_ITEM_NAME_CAPACITY + 1, sizeof(TCHAR));
+            if (dirItemNames[i] == nullptr) {
+                break;
+            }
+            allocated_items++;
+        }
+    }
+    *filesCount = allocated_items;
+    *pageAll = *filesCount / 5 + (*filesCount % 5 == 0 ? 0 : 1);
+
+    refreshFileNames(pathNow, dirItemNames, dirItemInfos, filesCount);
+    return true;
+}
+
 void getTimeStr(char *s) {
     uint32_t rtc_time_sec = ll_rtc_get_sec();
-    sprintf(s, "%02d:%02d:%02d", (rtc_time_sec / (60 * 60)) % 24, (rtc_time_sec / 60) % 60, rtc_time_sec % 60);
+    sprintf(s, "%02lu:%02lu:%02lu", (unsigned long)((rtc_time_sec / (60 * 60)) % 24), (unsigned long)((rtc_time_sec / 60) % 60), (unsigned long)(rtc_time_sec % 60));
 }
 
 static void timeChange(int hh, int mm, int ss) {
@@ -243,26 +381,27 @@ void pageUpdate() {
 
             uint32_t cur_cpu_div = clk_div[0];
             uint32_t cur_cpu_frac = clk_div[1];
-            uint32_t cur_hclk_div = clk_div[2];
 
             uint32_t Charging = ll_get_charge_status();
 
-            snprintf(buf, sizeof(buf), "CPU:%3d/%d MHz, %s:%d `C", ll_get_cur_freq(), 480 * 18 / cur_cpu_div / cur_cpu_frac, UI_TEMPERRATURE, ll_get_core_temp());
+            snprintf(buf, sizeof(buf), "CPU:%3lu/%lu MHz, %s:%lu `C", (unsigned long)ll_get_cur_freq(), (unsigned long)(480 * 18 / cur_cpu_div / cur_cpu_frac), UI_TEMPERRATURE, (unsigned long)ll_get_core_temp());
             uidisp->draw_text(DISPX, DISPY + 16 * line++, 16, 0, 255, buf);
-            snprintf(buf, sizeof(buf), "%s: %d/%d KB", UI_MEMUSE, getHeapAllocateSize() / 1024, TotalAllocatableSize / 1024);
+            snprintf(buf, sizeof(buf), "%s: %lu/%lu KB", UI_MEMUSE, (unsigned long)(getHeapAllocateSize() / 1024), (unsigned long)(TotalAllocatableSize / 1024));
             uidisp->draw_text(DISPX, DISPY + 16 * line++, 16, 0, 255, buf);
-            snprintf(buf, sizeof(buf), "%s: %d mv, %s: %s  ", UI_BATTERY, ll_get_bat_voltage(), UI_CHARGING, (Charging != 0u) ? UI_Yes : UI_No);
+            snprintf(buf, sizeof(buf), "%s: %lu mv, %s: %s  ", UI_BATTERY, (unsigned long)ll_get_bat_voltage(), UI_CHARGING, (Charging != 0u) ? UI_Yes : UI_No);
             uidisp->draw_text(DISPX, DISPY + 16 * line++, 16, 0, 255, buf);
             snprintf(buf, sizeof(buf), "%s: %s", UI_TIME, timeStr);
             uidisp->draw_text(DISPX, DISPY + 16 * line++, 16, 0, 255, buf);
 
             snprintf(buf, sizeof(buf), "[%c]%s (1)", config_get_power_save(), UI_Power_Save_Mode);
             uidisp->draw_text(DISPX, DISPY + 16 * line++, 16, 0, 255, buf);
+#if CONFIG_ENABLE_USB_CHARGING
             snprintf(buf, sizeof(buf), "[%c]%s (2)", config_get_enable_charge() ? 'X' : ' ', UI_Enable_Charge);
             uidisp->draw_text(DISPX, DISPY + 16 * line++, 16, 0, 255, buf);
+#endif
         } else if (page3Subpage == 1) {
 
-            // sprintf(s, "%02d:%02d:%02d", (rtc_time_sec / (60 * 60)) % 24, (rtc_time_sec / 60) % 60, rtc_time_sec % 60);
+            // sprintf(s, "%02lu:%02lu:%02lu", (unsigned long)((rtc_time_sec / (60 * 60)) % 24), (unsigned long)((rtc_time_sec / 60) % 60), (unsigned long)(rtc_time_sec % 60));
 
             snprintf(buf, sizeof(buf), "%s:[1]%s [2]%s", UI_LANGUAGE, UI_LANGUAGE_ENGLISH_EN, UI_LANGUAGE_CHINESE_CN);
             uidisp->draw_text(DISPX, DISPY + 16 * line++, 16, 0, 255, buf);
@@ -276,7 +415,7 @@ void pageUpdate() {
             uint32_t free = 0;
             exf_getfree((uint8_t *)"0:", &total, &free);
 
-            snprintf(buf, sizeof(buf), "%s: %d/%d KB", UI_Storage_Space, total - free, total);
+            snprintf(buf, sizeof(buf), "%s: %lu/%lu KB", UI_Storage_Space, (unsigned long)(total - free), (unsigned long)total);
             uidisp->draw_text(DISPX, DISPY + 16 * line++, 16, 0, 255, buf);
             uidisp->draw_text(DISPX, DISPY + 16 * line++, 16, 0, 255, UI_ONF5Format);
         } else if (page3Subpage == 2) {
@@ -285,9 +424,9 @@ void pageUpdate() {
             total_phy_mem /= 1024;
             free /= 1024;
             total /= 1024;
-            snprintf(buf, sizeof(buf), "%s:%d/%d KB   ", UI_Allocate_Mem, getHeapAllocateSize() / 1024, TotalAllocatableSize / 1024);
+            snprintf(buf, sizeof(buf), "%s:%lu/%lu KB   ", UI_Allocate_Mem, (unsigned long)(getHeapAllocateSize() / 1024), (unsigned long)(TotalAllocatableSize / 1024));
             uidisp->draw_text(DISPX, DISPY + 16 * line++, 16, 0, 255, buf);
-            snprintf(buf, sizeof(buf), "%s:%d/%d KB   ", UI_PhyMem, total - free, total);
+            snprintf(buf, sizeof(buf), "%s:%lu/%lu KB   ", UI_PhyMem, (unsigned long)(total - free), (unsigned long)total);
             uidisp->draw_text(DISPX, DISPY + 16 * line++, 16, 0, 255, buf);
             snprintf(buf, sizeof(buf), "%s:%.2f", UI_Compression_rate, mem_cmpr);
             uidisp->draw_text(DISPX, DISPY + 16 * line++, 16, 0, 255, buf);
@@ -347,7 +486,7 @@ void drawPage(int page) {
 
     case 2:
         uidisp->draw_box(DISPX, DISPY + 16, 255, DISPY + 16, -1, 0);
-        snprintf(buf, sizeof(buf), "%d item(s) [%s] (%d/%d)", *filesCount, pathNow, (*filesCount == 0 ? 0 : *pageNow), *pageAll);
+        snprintf(buf, sizeof(buf), "%lu item(s) [%s] (%lu/%lu)", *filesCount, pathNow, (unsigned long)(*filesCount == 0 ? 0 : *pageNow), (unsigned long)*pageAll);
         uidisp->draw_text(DISPX, DISPY, 16, 0, 255, buf);
         for (int i = 1; i <= 5 && ((*pageNow - 1) * 5 + i) <= *filesCount; i++) {
             snprintf(buf, sizeof(buf), "%s%s", (dirItemInfos[(*pageNow - 1) * 5 + i - 1] == false ? "/" : ""), dirItemNames[(*pageNow - 1) * 5 + i - 1]);
@@ -479,35 +618,7 @@ void keyMsg(uint32_t key, int state) {
     if (state == KEY_TRIG) {
         if (curPage == 2 && (key == KEY_F1 || key == KEY_F2 || key == KEY_F6)) {
             f_closedir(&fileManagerDir);
-
-            for (int i = 0; i < *filesCount; i++) {
-                free(dirItemNames[i]);
-            }
-            free(dirItemNames);
-
-            free(dirItemInfos);
-            free(filesCount);
-            free(pageNow);
-            free(pageAll);
-            free(selectedItem);
-            free(pathNow);
-            free(suffix);
-
-            while (pathList != pathList_firstNode) {
-                pathList = pathList->prev; // switch to prev node.
-
-                free(pathList->next->str);
-                pathList->next->str = nullptr;
-                free(pathList->next);
-                pathList->next = nullptr;
-            }
-
-            free(pathList->str);
-            pathList->str = nullptr;
-            free(pathList);
-            pathList = nullptr;
-
-            pathList_firstNode = nullptr;
+            cleanupFileManagerState();
         }
 
         switch (key) {
@@ -559,16 +670,16 @@ void keyMsg(uint32_t key, int state) {
                             msgbox->setText("Please wait...");
                             drawPage(curPage);
 
-                            strcat(pathNow, dirItemNames[(*pageNow - 1) * 5 + *selectedItem - 1]);
+                            if (append_bounded(pathNow, PATH_NOW_CAPACITY, dirItemNames[(*pageNow - 1) * 5 + *selectedItem - 1])) {
+                                // if (dirItemInfos[(*pageNow - 1) * 5 + *selectedItem - 1]) {
+                                //     f_unlink(pathNow);
+                                // } else {
+                                //     // strcat(pathNow, "/");
+                                //     deleteFiles(pathNow);
+                                // }
 
-                            // if (dirItemInfos[(*pageNow - 1) * 5 + *selectedItem - 1]) {
-                            //     f_unlink(pathNow);
-                            // } else {
-                            //     // strcat(pathNow, "/");
-                            //     deleteFiles(pathNow);
-                            // }
-
-                            FS_DeleteFolderOrFile(pathNow);
+                                FS_DeleteFolderOrFile(pathNow);
+                            }
 
                             getWholePath(pathNow);
                             refreshDir();
@@ -580,46 +691,10 @@ void keyMsg(uint32_t key, int state) {
                 }
 
             } else {
-
-                suffix = (TCHAR *)calloc(SUFFIX_CAPACITY, sizeof(TCHAR));
-                filesCount = (unsigned long *)malloc(sizeof(unsigned long));
-                pageNow = (unsigned int *)malloc(sizeof(unsigned int));
-                pageAll = (unsigned int *)malloc(sizeof(unsigned int));
-                selectedItem = (unsigned char *)malloc(sizeof(unsigned char)); // 1 to 5
-
-                pathList = (struct strNode *)malloc(sizeof(struct strNode)); // head node.
-                pathList->str = (TCHAR *)calloc(2, sizeof(TCHAR));
-                pathNow = (TCHAR *)calloc(PATH_NOW_CAPACITY, sizeof(TCHAR));
-                pathList->next = nullptr;
-                pathList->prev = nullptr;
-                pathList_firstNode = pathList; // record head node.
-
-                strcpy(pathList->str, "/"); // set to root path.
-
-                getWholePath(pathNow);
-
-                if (f_opendir(&fileManagerDir, pathNow) == FR_OK) {
-                    if (f_readdir(&fileManagerDir, &fileInfo) == FR_OK) {
-                        f_closedir(&fileManagerDir);
-
-                        *filesCount = getFileCounts(pathNow);
-                        *pageNow = 1;
-                        *selectedItem = 1;
-                        *pageAll = *filesCount / 5 + (*filesCount % 5 == 0 ? 0 : 1);
-
-                        dirItemNames = (TCHAR **)calloc(*filesCount, sizeof(TCHAR *));
-                        dirItemInfos = (bool *)calloc(*filesCount, sizeof(bool));
-                        for (int i = 0; i < *filesCount; i++) {
-                            dirItemNames[i] = (TCHAR *)calloc(DIR_ITEM_NAME_CAPACITY, sizeof(TCHAR));
-                        }
-
-                        refreshFileNames(pathNow, dirItemNames, dirItemInfos, filesCount);
-                        if (dirItemNames != NULL) {
-                            curPage = 2;
-                            drawPage(curPage);
-                            mainw->setFuncKeys(MAIN_WIN_FKEY_BARFILE);
-                        }
-                    }
+                if (initFileManager()) {
+                    curPage = 2;
+                    drawPage(curPage);
+                    mainw->setFuncKeys(MAIN_WIN_FKEY_BARFILE);
                 }
             }
 
@@ -743,21 +818,28 @@ void keyMsg(uint32_t key, int state) {
                     if (dirItemInfos[(*pageNow - 1) * 5 + *selectedItem - 1] == false) {
                         // open a folder
 
-                        pathList->next = (struct strNode *)malloc(sizeof(struct strNode)); // new node.
-                        (pathList->next)->prev = pathList;                                 // set prev node.
-                        (pathList->next)->next = nullptr;
+                        const TCHAR *dir_name = dirItemNames[(*pageNow - 1) * 5 + *selectedItem - 1];
+                        const size_t dir_name_len = (dir_name != nullptr) ? strlen(dir_name) : 0;
+                        struct strNode *new_node = (struct strNode *)calloc(1, sizeof(struct strNode));
+                        TCHAR *new_path_part = (TCHAR *)calloc(dir_name_len + 2, sizeof(TCHAR));
 
-                        pathList = pathList->next; // switch to next node.
+                        if ((new_node != nullptr) && (new_path_part != nullptr) && (dir_name != nullptr)) {
+                            memcpy(new_path_part, dir_name, dir_name_len);
+                            new_path_part[dir_name_len] = '/';
+                            new_path_part[dir_name_len + 1] = '\0';
 
-                        pathList->str = (TCHAR *)calloc(strlen(dirItemNames[(*pageNow - 1) * 5 + *selectedItem - 1]) + 2, sizeof(TCHAR)); // new str.
+                            new_node->str = new_path_part;
+                            new_node->prev = pathList;
+                            pathList->next = new_node;
+                            pathList = new_node; // switch to next node.
 
-                        strcpy(pathList->str, dirItemNames[(*pageNow - 1) * 5 + *selectedItem - 1]);
-                        strcat(pathList->str, "/");
-
-                        getWholePath(pathNow);
-
-                        refreshDir();
-                        drawPage(curPage);
+                            getWholePath(pathNow);
+                            refreshDir();
+                            drawPage(curPage);
+                        } else {
+                            free(new_path_part);
+                            free(new_node);
+                        }
                     } else {
                         // do something with the file here...
                         // strcat(pathNow, dirItemNames[(*pageNow - 1) * 5 + *selectedItem - 1]);
@@ -850,6 +932,7 @@ void keyMsg(uint32_t key, int state) {
             if (curPage == 3) {
                 switch (page3Subpage) {
                 case 0:
+#if CONFIG_ENABLE_USB_CHARGING
                     if (config_get_enable_charge()) {
                         config_set_enable_charge(false);
                         ll_charge_enable(false);
@@ -861,6 +944,7 @@ void keyMsg(uint32_t key, int state) {
                         config_set_enable_charge(true);
                         ll_charge_enable(true);
                     }
+#endif
                     break;
                 case 1: {
                     UI_SetLang(UI_LANG_CN);
@@ -1040,7 +1124,9 @@ unsigned long getFileCounts(TCHAR *path) {
     unsigned long count = 0;
     DIR dir;
     FILINFO fno;
-    f_opendir(&dir, path);
+    if (f_opendir(&dir, path) != FR_OK) {
+        return 0;
+    }
     for (;;) {
         if (f_readdir(&dir, &fno) == FR_OK) {
             if (fno.fname[0] != 0) {
@@ -1057,12 +1143,21 @@ unsigned long getFileCounts(TCHAR *path) {
 }
 
 void refreshFileNames(TCHAR *path, TCHAR **names, bool *info, unsigned long *counts) {
+    if ((path == nullptr) || (names == nullptr) || (info == nullptr) || (counts == nullptr)) {
+        return;
+    }
+
     DIR dir;
     FILINFO fno;
-    f_opendir(&dir, path);
-    for (int i = 0; i < *counts; i++) {
+    if (f_opendir(&dir, path) != FR_OK) {
+        return;
+    }
+    for (unsigned long i = 0; i < *counts; i++) {
+        if (names[i] == nullptr) {
+            break;
+        }
         if (f_readdir(&dir, &fno) == FR_OK) {
-            strcat(names[i], fno.fname);
+            copy_bounded(names[i], DIR_ITEM_NAME_CAPACITY + 1, fno.fname);
             if ((fno.fattrib & AM_DIR) != 0) {
                 info[i] = false;
             } else {
@@ -1076,11 +1171,20 @@ void refreshFileNames(TCHAR *path, TCHAR **names, bool *info, unsigned long *cou
 }
 
 void refreshDir() {
-    for (int i = 0; i < *filesCount; i++) {
-        free(dirItemNames[i]);
+    if ((filesCount == nullptr) || (pageNow == nullptr) || (pageAll == nullptr) ||
+        (selectedItem == nullptr) || (pathNow == nullptr) || (pathNow[0] == '\0')) {
+        return;
+    }
+
+    if (dirItemNames != nullptr) {
+        for (unsigned long i = 0; i < *filesCount; i++) {
+            free(dirItemNames[i]);
+        }
     }
     free(dirItemNames);
+    dirItemNames = nullptr;
     free(dirItemInfos);
+    dirItemInfos = nullptr;
 
     if (f_opendir(&fileManagerDir, pathNow) == FR_OK) {
         if (f_readdir(&fileManagerDir, &fileInfo) == FR_OK) {
@@ -1089,13 +1193,21 @@ void refreshDir() {
             *filesCount = getFileCounts(pathNow);
             *pageNow = 1;
             *selectedItem = 1;
-            *pageAll = *filesCount / 5 + (*filesCount % 5 == 0 ? 0 : 1);
 
             dirItemNames = (TCHAR **)calloc(*filesCount, sizeof(TCHAR *));
             dirItemInfos = (bool *)calloc(*filesCount, sizeof(bool));
-            for (int i = 0; i < *filesCount; i++) {
-                dirItemNames[i] = (TCHAR *)calloc(DIR_ITEM_NAME_CAPACITY, sizeof(TCHAR));
+            unsigned long allocated_items = 0;
+            if ((dirItemNames != nullptr) && (dirItemInfos != nullptr)) {
+                for (unsigned long i = 0; i < *filesCount; i++) {
+                    dirItemNames[i] = (TCHAR *)calloc(DIR_ITEM_NAME_CAPACITY + 1, sizeof(TCHAR));
+                    if (dirItemNames[i] == nullptr) {
+                        break;
+                    }
+                    allocated_items++;
+                }
             }
+            *filesCount = allocated_items;
+            *pageAll = *filesCount / 5 + (*filesCount % 5 == 0 ? 0 : 1);
 
             refreshFileNames(pathNow, dirItemNames, dirItemInfos, filesCount);
         }
@@ -1103,32 +1215,33 @@ void refreshDir() {
 }
 
 void getWholePath(TCHAR *ans) {
+    if (ans == nullptr) {
+        return;
+    }
     memset(ans, 0, PATH_NOW_CAPACITY);
     struct strNode *nodeNow = pathList_firstNode;
+    bool overflow = (nodeNow == nullptr);
 
-    for (;;) {
-        strcat(ans, nodeNow->str);
-        if (nodeNow->next == nullptr) {
-            break;
-        } else {
-            nodeNow = nodeNow->next;
-        }
+    while ((nodeNow != nullptr) && !overflow) {
+        overflow = !append_bounded(ans, PATH_NOW_CAPACITY, nodeNow->str);
+        nodeNow = nodeNow->next;
+    }
+
+    if (overflow) {
+        ans[0] = '\0';
     }
 }
 
 void getSuffix(TCHAR *ret, TCHAR *filename) {
-    uint16_t dot = 0;
-    uint16_t len = strlen(filename);
-    if (filename != nullptr && len != 0) {
-        for (uint16_t i = 0; i < strlen(filename); i++) {
-            if (filename[i] == '.')
-                dot = i;
+    if ((ret == nullptr) || (filename == nullptr) || (filename[0] == '\0')) {
+        if (ret != nullptr) {
+            ret[0] = '\0';
         }
-        dot++;
-        strncpy(ret, filename + dot, len - dot);
-    } else {
-        strcpy(ret, "");
+        return;
     }
+
+    const TCHAR *dot = strrchr(filename, '.');
+    copy_bounded(ret, SUFFIX_CAPACITY, (dot != nullptr) ? dot + 1 : "");
 }
 
 void UI_Task(void *) {
@@ -1219,8 +1332,8 @@ void UI_Task(void *) {
 }
 
 void UI_keyScanner(void *_) {
+    (void)_;
     uint32_t key = 0;
-    uint32_t keyVal = 0;
 
     uint32_t delay = 0;
     uint32_t delayRel = 0;

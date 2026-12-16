@@ -218,8 +218,8 @@ extern "C" void vApplicationGetTimerTaskMemory(StaticTask_t **ppxTimerTaskTCBBuf
                                     StackType_t **ppxTimerTaskStackBuffer,
                                     uint32_t *pulTimerTaskStackSize) {
     *ppxTimerTaskTCBBuffer = (StaticTask_t *)pvPortMalloc(sizeof(StaticTask_t));
-    *ppxTimerTaskStackBuffer = (StackType_t *)pvPortMalloc(configMINIMAL_STACK_SIZE * 4);
-    *pulTimerTaskStackSize = configMINIMAL_STACK_SIZE * 4;
+    *ppxTimerTaskStackBuffer = (StackType_t *)pvPortMalloc(configMINIMAL_STACK_SIZE * sizeof(StackType_t));
+    *pulTimerTaskStackSize = configMINIMAL_STACK_SIZE;
 }
 
 extern "C" void vApplicationMallocFailedHook() {
