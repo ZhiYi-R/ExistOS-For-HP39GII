@@ -1,11 +1,16 @@
-let pkgs = import <nixpkgs> {};
-in with pkgs;
-pkgs.mkShell {
-    buildInputs = [
-        gcc-arm-embedded
-        newlib-nano
-        cmake
-        (import ./tools/sys_signer/default.nix {})
-        (import ./tools/sbtools/default.nix {})
-    ];
+{ pkgs ? import <nixpkgs> {} }:
+
+with pkgs;
+
+mkShell {
+  packages = [
+    cmake
+    gnumake
+    gcc-arm-embedded
+    pkg-config
+    python3
+    uv
+    cryptopp
+    libusb1
+  ];
 }
