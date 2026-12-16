@@ -125,13 +125,22 @@ void Display::putChar(uint32_t x, uint32_t y, char c, uint8_t fg, uint8_t bg, ui
     xQueueSend(opaQueue, &opa, portMAX_DELAY);
 }
 
-bool Display::putStr(uint32_t x, uint32_t y, char *s, uint8_t fg, uint8_t bg, uint8_t fontSize) {
+bool Display::putStr(uint32_t x, uint32_t y, const char *s, uint8_t fg, uint8_t bg, uint8_t fontSize) {
+    if (!s)
+        return false;
+
     DisplayOpaQueue_t opa;
     uint32_t *pars = (uint32_t *)pvPortMalloc(6 * sizeof(uint32_t));
-    char *str = (char *)pvPortMalloc(strlen(s));
-    strcpy(str, s);
     if (!pars)
         return false;
+
+    const size_t len = strlen(s) + 1;
+    char *str = (char *)pvPortMalloc(len);
+    if (!str) {
+        vPortFree(pars);
+        return false;
+    }
+    memcpy(str, s, len);
 
     pars[0] = x;
     pars[1] = y;
@@ -319,17 +328,25 @@ void Display::task() {
                 uint8_t fg = curOpa.pars[3];
                 uint8_t bg = curOpa.pars[4];
                 uint8_t fontSize = curOpa.pars[5];
+                if ((fontSize == 0) || (fontSize > 16)) {
+                    fontSize = 16;
+                }
+                if ((c < ' ') || (c > '~')) {
+                    c = '?';
+                }
 
                 uint32_t n = c - ' ';
                 const uint8_t *p = &VGA_Ascii_8x16[16 * n];
                 uint8_t *buf = (uint8_t *)pvPortMalloc(8 * fontSize);
-                for (int y = 0; y < fontSize; y++) {
-                    for (int x = 0; x < 8; x++) {
-                        buf[8 * y + x] = ((p[y] >> (7 - x)) & 1) ? fg : bg;
+                if (buf) {
+                    for (int y = 0; y < fontSize; y++) {
+                        for (int x = 0; x < 8; x++) {
+                            buf[8 * y + x] = ((p[y] >> (7 - x)) & 1) ? fg : bg;
+                        }
                     }
+                    Lcdif::flushAreaBuf(x, y, x + (8 - 1), y + (fontSize - 1), buf);
+                    vPortFree(buf);
                 }
-                Lcdif::flushAreaBuf(x, y, x + (8 - 1), y + (fontSize - 1), buf);
-                vPortFree(buf);
                 vPortFree(curOpa.pars);
             }
 
@@ -344,34 +361,41 @@ void Display::task() {
                 uint8_t fg = curOpa.pars[3];
                 uint8_t bg = curOpa.pars[4];
                 uint8_t fontSize = curOpa.pars[5];
+                if ((fontSize == 0) || (fontSize > 16)) {
+                    fontSize = 16;
+                }
 
                 uint32_t str_len = strlen(s);
-                const uint8_t *font = NULL;
-                uint32_t fontWidth = 0;
-                {
-                    font = VGA_Ascii_8x16;
-                    fontWidth = 8;
-                }
-                {
+                const uint8_t *font = VGA_Ascii_8x16;
+                const uint32_t fontWidth = 8;
+
+                if (str_len == 0) {
+                    vPortFree(curOpa.pars);
+                    vPortFree(s);
+                    break;
                 }
 
-                uint8_t *buf = (uint8_t *)pvPortMalloc(8 * str_len * fontSize);
-                uint32_t x0 = 0;
-                for (int n = 0; n < str_len; n++) {
-                    char c = s[n];
-                    uint32_t ch = c - ' ';
-                    const uint8_t *p = &font[fontSize * ch];
-                    for (int y_ = 0; y_ < fontSize; y_++) {
-                        for (int x_ = x0; x_ < x0 + 8; x_++) {
-                            buf[fontWidth * str_len * y_ + x_] = ((p[y_] >> (7 - (x_ - x0))) & 1) ? fg : bg;
+                uint8_t *buf = (uint8_t *)pvPortMalloc(fontWidth * str_len * fontSize);
+                if (buf) {
+                    uint32_t x0 = 0;
+                    for (uint32_t n = 0; n < str_len; n++) {
+                        char c = s[n];
+                        if ((c < ' ') || (c > '~')) {
+                            c = '?';
                         }
+                        uint32_t ch = c - ' ';
+                        const uint8_t *p = &font[16 * ch];
+                        for (int y_ = 0; y_ < fontSize; y_++) {
+                            for (uint32_t x_ = x0; x_ < x0 + fontWidth; x_++) {
+                                buf[fontWidth * str_len * y_ + x_] = ((p[y_] >> (7 - (x_ - x0))) & 1) ? fg : bg;
+                            }
+                        }
+                        x0 += fontWidth;
                     }
-                    x0 += fontWidth;
+
+                    Lcdif::flushAreaBuf(x, y, x + fontWidth * str_len - 1, y + (fontSize - 1), buf);
+                    vPortFree(buf);
                 }
-
-                Lcdif::flushAreaBuf(x, y, x + fontWidth * str_len - 1, y + (fontSize - 1), buf);
-
-                vPortFree(buf);
                 vPortFree(curOpa.pars);
                 vPortFree(s);
             } break;

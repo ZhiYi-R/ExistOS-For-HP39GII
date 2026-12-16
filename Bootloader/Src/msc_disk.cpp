@@ -347,7 +347,7 @@ int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset, void *buff
             Mtd::readPhyPage(lba, offset, bufsize, buffer);
             #endif
             }else{
-                printf("RD:lba=%u, off:%u, len:%u\n",lba, offset, bufsize);
+                printf("RD:lba=%lu, off:%lu, len:%lu\n",lba, offset, bufsize);
             }
 
         }
@@ -377,10 +377,14 @@ int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset, void *buff
 extern "C" void parseCDCCommand(char *cmd);
 // MscSetCmd is called by name from parseCDCCommand() in start.c (stays C);
 // define it with C linkage so that caller resolves the unmangled symbol.
-extern "C" void MscSetCmd(char *cmd) {
+extern "C" void MscSetCmd(const char *cmd) {
     memset(MscCmdBuf, 0, sizeof(MscCmdBuf));
-    memcpy(MscCmdBuf, cmd, sizeof(MscCmdBuf));
-    //strcpy((char *)MscCmdBuf, cmd);
+    if (!cmd)
+        return;
+    size_t len = strlen(cmd);
+    if (len >= sizeof(MscCmdBuf))
+        len = sizeof(MscCmdBuf) - 1;
+    memcpy(MscCmdBuf, cmd, len);
 }
 
 // Callback invoked when received WRITE10 command.
@@ -433,7 +437,7 @@ int32_t tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset, uint8_t *
             #endif
             
         }else{
-            printf("RD:lba=%u, off:%u, len:%u\n",lba, offset, bufsize);
+            printf("RD:lba=%lu, off:%lu, len:%lu\n",lba, offset, bufsize);
         }
         break;
 

@@ -409,7 +409,7 @@ void __attribute__((target("thumb"))) LLAPI_Task_thumb_entry() {
 
             case LL_SWI_SERIAL_RX_COUNT: {
                 *currentCall.pRet = tud_cdc_available();
-                INFO("get cnt:%u\n", *currentCall.pRet);
+                INFO("get cnt:%lu\n", *currentCall.pRet);
             } break;
 
             case LL_SWI_SERIAL_GETCH: {

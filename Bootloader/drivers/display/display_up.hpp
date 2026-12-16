@@ -36,7 +36,7 @@ public:
     static void readArea(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_t y_end, uint8_t *buf, bool *fin);
     static void flushArea(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_t y_end, uint8_t *buf, bool block);
     static void putChar(uint32_t x, uint32_t y, char c, uint8_t fg, uint8_t bg, uint8_t fontSize);
-    static bool putStr(uint32_t x, uint32_t y, char *s, uint8_t fg, uint8_t bg, uint8_t fontSize);
+    static bool putStr(uint32_t x, uint32_t y, const char *s, uint8_t fg, uint8_t bg, uint8_t fontSize);
     static void box(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c);
     static void boxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c);
     static void hLine(uint32_t x0, uint32_t x1, uint32_t y, uint8_t c);

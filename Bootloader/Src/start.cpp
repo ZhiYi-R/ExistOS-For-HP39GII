@@ -34,6 +34,10 @@
 
 #include "debug.h"
 
+#ifndef CONFIG_ENABLE_USB_CHARGING
+#define CONFIG_ENABLE_USB_CHARGING 0
+#endif
+
 #include "stmp37xxNandConf.h"
 #include "stmp_NandControlBlock.h"
 
@@ -54,7 +58,7 @@
 //   capt_ON_Key                   <- keyboard_up.cpp (extern "C" caller)
 // (tud_cdc_* callbacks already get C linkage from tusb.h's own guards.)
 extern "C" {
-volatile void _startup();
+void _startup();
 void vApplicationIdleHook(void);
 void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName);
 void vApplicationMallocFailedHook(void);
@@ -62,7 +66,7 @@ void vApplicationGetTimerTaskMemory(StaticTask_t **ppxTimerTaskTCBBuffer,
                                     StackType_t **ppxTimerTaskStackBuffer,
                                     uint32_t *pulTimerTaskStackSize);
 void waitIRQ(int r);
-void VM_Unconscious(TaskHandle_t task, char *res, uint32_t address);
+void VM_Unconscious(TaskHandle_t task, const char *res, uint32_t address);
 void parseCDCCommand(char *cmd);
 int capt_ON_Key(int ck, int cp);
 }
@@ -128,18 +132,18 @@ void printTaskList() {
     printf("Free PhyMem:   %d Bytes\n", (unsigned int)xPortGetFreeHeapSize());
 
     printf("=================OS Loader Info==================\r\n");
-    printf("VRAM PageFault:   %u \n", g_page_vram_fault_cnt);
-    printf("VROM PageFault:   %u \n", g_page_vrom_fault_cnt);
-    printf("HCLK Freq:%u MHz\n", HCLK_Freq / 1000000);
-    printf("CPU Freq:%u MHz\n", g_core_cur_freq_mhz);
-    printf("Flash IO_Writes:%u\n", g_mtd_write_cnt);
-    printf("Flash IO_Reads:%u\n", g_mtd_read_cnt);
-    printf("Flash IO_Erases:%u\n", g_mtd_erase_cnt);
-    printf("Flash ECC Count:%u\n", g_mtd_ecc_cnt);
-    printf("Flash ECC FATAL:%u\n", g_mtd_ecc_fatal_cnt);
+    printf("VRAM PageFault:   %lu \n", g_page_vram_fault_cnt);
+    printf("VROM PageFault:   %lu \n", g_page_vrom_fault_cnt);
+    printf("HCLK Freq:%lu MHz\n", HCLK_Freq / 1000000);
+    printf("CPU Freq:%lu MHz\n", g_core_cur_freq_mhz);
+    printf("Flash IO_Writes:%lu\n", g_mtd_write_cnt);
+    printf("Flash IO_Reads:%lu\n", g_mtd_read_cnt);
+    printf("Flash IO_Erases:%lu\n", g_mtd_erase_cnt);
+    printf("Flash ECC Count:%lu\n", g_mtd_ecc_cnt);
+    printf("Flash ECC FATAL:%lu\n", g_mtd_ecc_fatal_cnt);
     printf("Batt Charge:%d\n", reg::POWER_STS::B().CHRGSTS);
     printf("PWD_BATTCHRG:%d\n", reg::POWER_CHARGE::B().PWD_BATTCHRG);
-    printf("RTC:%u\n", rtc_get_seconds());
+    printf("RTC:%lu\n", rtc_get_seconds());
 
     for (int i = 0; i < 16; i++) {
         mem_cr += g_mem_comp_rate[i];
@@ -351,7 +355,7 @@ void VMResume() {
     }
 }
 
-void VM_Unconscious(TaskHandle_t task, char *res, uint32_t address) {
+void VM_Unconscious(TaskHandle_t task, const char *res, uint32_t address) {
     char buf[32];
 
     // if ((task == pSysTask) && g_sysfault_auto_reboot)
@@ -361,8 +365,11 @@ void VM_Unconscious(TaskHandle_t task, char *res, uint32_t address) {
         vTaskSuspend(pLLAPITask);
         LLIRQ_enable(false);
 
-        uint32_t *pRegFrame = (uint32_t *)(((uint32_t *)task)[1]);
-        pRegFrame -= 16;
+        uint32_t *pRegFrame = NULL;
+        if (task != NULL) {
+            pRegFrame = (uint32_t *)(((uint32_t *)task)[1]);
+            pRegFrame -= 16;
+        }
 
         Display::clean();
         Display::fillBox(4, 4, 252, 20, 0);
@@ -386,25 +393,31 @@ void VM_Unconscious(TaskHandle_t task, char *res, uint32_t address) {
                 Display::putStr(56, 96, buf, 0, 208, 16);
         */
 
-        memset(buf, 0, sizeof(buf));
-        sprintf(buf, "R12:%08x  R0:%08x ", pRegFrame[12], pRegFrame[0]);
-        Display::putStr(24, 16 * 3 - 8, buf, 0, 208, 16);
+        if (pRegFrame != NULL) {
+            memset(buf, 0, sizeof(buf));
+            sprintf(buf, "R12:%08lx  R0:%08lx ", pRegFrame[12], pRegFrame[0]);
+            Display::putStr(24, 16 * 3 - 8, buf, 0, 208, 16);
 
-        memset(buf, 0, sizeof(buf));
-        sprintf(buf, "R13:%08x  R1:%08x ", pRegFrame[13], pRegFrame[1]);
-        Display::putStr(24, 16 * 4 - 8, buf, 0, 208, 16);
+            memset(buf, 0, sizeof(buf));
+            sprintf(buf, "R13:%08lx  R1:%08lx ", pRegFrame[13], pRegFrame[1]);
+            Display::putStr(24, 16 * 4 - 8, buf, 0, 208, 16);
 
-        memset(buf, 0, sizeof(buf));
-        sprintf(buf, "R14:%08x  R2:%08x ", pRegFrame[14], pRegFrame[2]);
-        Display::putStr(24, 16 * 5 - 8, buf, 0, 208, 16);
+            memset(buf, 0, sizeof(buf));
+            sprintf(buf, "R14:%08lx  R2:%08lx ", pRegFrame[14], pRegFrame[2]);
+            Display::putStr(24, 16 * 5 - 8, buf, 0, 208, 16);
 
-        memset(buf, 0, sizeof(buf));
-        sprintf(buf, "R15:%08x  R3:%08x ", pRegFrame[15], pRegFrame[3]);
-        Display::putStr(24, 16 * 6 - 8, buf, 0, 208, 16);
+            memset(buf, 0, sizeof(buf));
+            sprintf(buf, "R15:%08lx  R3:%08lx ", pRegFrame[15], pRegFrame[3]);
+            Display::putStr(24, 16 * 6 - 8, buf, 0, 208, 16);
 
-        memset(buf, 0, sizeof(buf));
-        sprintf(buf, "CPSR:%08x FAR:%08x ", pRegFrame[-1], address);
-        Display::putStr(24, 16 * 7 - 8, buf, 0, 208, 16);
+            memset(buf, 0, sizeof(buf));
+            sprintf(buf, "CPSR:%08lx FAR:%08lx ", pRegFrame[-1], address);
+            Display::putStr(24, 16 * 7 - 8, buf, 0, 208, 16);
+        } else {
+            memset(buf, 0, sizeof(buf));
+            sprintf(buf, "FAR:%08lx ", address);
+            Display::putStr(24, 16 * 3 - 8, buf, 0, 208, 16);
+        }
 
         g_vm_status = VM_STATUS_UNCONSCIOUS;
 
@@ -414,7 +427,7 @@ void VM_Unconscious(TaskHandle_t task, char *res, uint32_t address) {
 
 unsigned char blockChksum(char *block, unsigned int blockSize) {
     unsigned char sum = 0x5A;
-    for (int i = 0; i < blockSize; i++) {
+    for (unsigned int i = 0; i < blockSize; i++) {
         sum += block[i];
     }
     return sum;
@@ -426,7 +439,7 @@ char *binBuf = NULL;
 uint32_t cdcBlockCnt;
 // Defined extern "C" in msc_disk.cpp / stmp37xxNandConf.cpp; declare them with C
 // linkage here so this C++ caller resolves the unmangled symbols.
-extern "C" void MscSetCmd(char *cmd);
+extern "C" void MscSetCmd(const char *cmd);
 extern "C" void mkSTMPNandStructure(uint32_t OLStartBlock, uint32_t OLPages);
 void parseCDCCommand(char *cmd) {
     if (strcmp(cmd, "PING") == 0) {
@@ -475,8 +488,8 @@ void parseCDCCommand(char *cmd) {
 
     if (memcmp(cmd, "ERASEB", 6) == 0) {
         uint32_t erase_blk = 30;
-        sscanf(cmd, "ERASEB:%d", &erase_blk);
-        printf("ERASEB:%u\n", erase_blk);
+        sscanf(cmd, "ERASEB:%lu", &erase_blk);
+        printf("ERASEB:%lu\n", erase_blk);
 
         Mtd::erasePhyBlock(erase_blk);
 
@@ -489,8 +502,8 @@ void parseCDCCommand(char *cmd) {
         uint32_t prog_page = 1111;
         uint32_t wrMeta = 0;
         uint8_t mtbuff[32];
-        sscanf(cmd, "PROGP:%d,%d", &prog_page, &wrMeta);
-        printf("PROGP:%u,%u\n", prog_page, wrMeta);
+        sscanf(cmd, "PROGP:%lu,%lu", &prog_page, &wrMeta);
+        printf("PROGP:%lu,%lu\n", prog_page, wrMeta);
 
         if (wrMeta) {
             // mtbuff = pvPortMalloc(19);
@@ -521,11 +534,11 @@ void parseCDCCommand(char *cmd) {
     if (memcmp(cmd, "MKNCB", 5) == 0) {
         uint32_t stblock = 0;
         uint32_t pages = 0;
-        if (sscanf(cmd, "MKNCB:%u,%u", &stblock, &pages) != 2) {
+        if (sscanf(cmd, "MKNCB:%lu,%lu", &stblock, &pages) != 2) {
             MscSetCmd("MKERR\n");
             return;
         }
-        printf("MKNCB:%u,%u\n", stblock, pages);
+        printf("MKNCB:%lu,%lu\n", stblock, pages);
         mkSTMPNandStructure(stblock, pages);
         MscSetCmd("MKOK\n");
 
@@ -618,7 +631,7 @@ void tud_cdc_rx_cb(uint8_t itf) {
 
     if (g_CDC_TransTo == CDC_PATH_LOADER) {
         nRead = tud_cdc_available();
-        if (nRead < sizeof(cdc_path_loader_buffer)) {
+        if (nRead < (int32_t)sizeof(cdc_path_loader_buffer)) {
             tud_cdc_read(cdc_path_loader_buffer, sizeof(cdc_path_loader_buffer));
             cdc_path_loader_buffer[nRead] = 0;
             printf("cmd:%s\n", cdc_path_loader_buffer);
@@ -661,7 +674,7 @@ void __attribute__((target("thumb"))) vMainThread_thumb_entry(void *pvParameters
     //     vTaskDelay(pdMS_TO_TICKS(1000));
     // }
 
-    printf("FTL Code:%u\n", g_FTL_status);
+    printf("FTL Code:%lu\n", g_FTL_status);
 
     Lradc::convCh(7, 1);
 
@@ -918,6 +931,7 @@ void vBatteryMon(void *__n) {
         vdd5v_voltage = (int)(Lradc::convCh(5, 5) * 0.45 * 4);
         coreTemp = (int)((Lradc::convCh(4, 5) - Lradc::convCh(3, 5)) * 1.012 / 4 - 273.15);
 
+#if CONFIG_ENABLE_USB_CHARGING
         extern bool g_chargeEnable;
         if (g_chargeEnable) {
             if (batt_voltage >= 1420) {
@@ -925,12 +939,12 @@ void vBatteryMon(void *__n) {
                 reg::POWER_5VCTRL::B().ENABLE_DCDC = 0;
                 printf("Disable DCDC\n");
 
-                extern bool g_chargeEnable;
                 if (batt_voltage >= 1500) {
                     Power::chargeEnable(false);
                 }; //
             }
         }
+#endif
 
         if (t % 3 == 0) {
 
@@ -943,12 +957,12 @@ void vBatteryMon(void *__n) {
                             printf("Battery = Single AA or AAA\n");
                         }
                         */
-            printf("Batt. voltage:%u mv, adc:%u\n", batt_voltage, vatt_adc);
+            printf("Batt. voltage:%lu mv, adc:%lu\n", batt_voltage, vatt_adc);
             printf("VDDIO: %d mV\n", (int)(Lradc::convCh(6, 5) * 0.9));
-            printf("VDD5V: %u mV\n", vdd5v_voltage);
+            printf("VDD5V: %lu mV\n", vdd5v_voltage);
             // printf("VBG: %d mV\n", (int)(Lradc::convCh(2, 5) * 0.45));
             printf("Core Temp: %d ℃\n", coreTemp);
-            printf("Power Speed:%u\n", Board::getPWRSpeed());
+            printf("Power Speed:%lu\n", Board::getPWRSpeed());
         }
         t++;
 
@@ -990,7 +1004,7 @@ void TaskUSBLog(void *_) {
             if (ava > 0) {
             retest:
                 if (log_j < log_i) {
-                    if (log_i - log_j <= ava) {
+                    if (log_i - log_j <= (uint32_t)ava) {
                         tud_cdc_write(&log_buf[log_j], log_i - log_j);
                         tud_cdc_write_flush();
                         log_j = log_i;
@@ -1001,7 +1015,7 @@ void TaskUSBLog(void *_) {
                     }
 
                 } else if (log_j > log_i) {
-                    if (SYS_LOG_BUFSIZE - log_j <= ava) {
+                    if (SYS_LOG_BUFSIZE - log_j <= (uint32_t)ava) {
                         tud_cdc_write(&log_buf[log_j], SYS_LOG_BUFSIZE - log_j);
                         tud_cdc_write_flush();
                         log_j = 0;
@@ -1040,7 +1054,7 @@ void vApplicationIdleHook(void) {
 }
 
 extern int bootTimes;
-volatile void _startup() {
+void _startup() {
 
     printf("OSLoader starting...\nreboot count: %d\n", bootTimes);
 
@@ -1090,7 +1104,7 @@ void vApplicationGetTimerTaskMemory(StaticTask_t **ppxTimerTaskTCBBuffer,
                                     StackType_t **ppxTimerTaskStackBuffer,
                                     uint32_t *pulTimerTaskStackSize) {
     *ppxTimerTaskTCBBuffer = (StaticTask_t *)pvPortMalloc(sizeof(StaticTask_t));
-    *ppxTimerTaskStackBuffer = (StackType_t *)pvPortMalloc(configMINIMAL_STACK_SIZE * 4);
+    *ppxTimerTaskStackBuffer = (StackType_t *)pvPortMalloc(configMINIMAL_STACK_SIZE * sizeof(StackType_t));
     *pulTimerTaskStackSize = configMINIMAL_STACK_SIZE;
 }
 
