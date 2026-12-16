@@ -64,18 +64,16 @@ struct MPTE_Table_t
 
 void mmu_clean_invalidated_cache_index(uint32_t index)
 {
-    __asm volatile ("mcr p15, 0, %0, c7, c14, 2" :: "r"(index));
+    __asm volatile ("mcr p15, 0, %0, c7, c14, 2" :: "r"(index) : "memory");
 }
 
 void mmu_clean_invalidated_dcache(uint32_t buffer, uint32_t size)
 {
-    register uint32_t ptr = 0;
-
-    ptr = buffer & ~(CACHE_LINE_SIZE - 1);
+    uint32_t ptr = buffer & ~(CACHE_LINE_SIZE - 1);
 
     while (ptr < buffer + size)
     {
-        __asm volatile ( "MCR p15, 0, %0, c7, c14, 1" :: "r"(ptr) );
+        __asm volatile ( "MCR p15, 0, %0, c7, c14, 1" :: "r"(ptr) : "memory");
         ptr += CACHE_LINE_SIZE;
     }
 }
@@ -83,109 +81,110 @@ void mmu_clean_invalidated_dcache(uint32_t buffer, uint32_t size)
 
 void mmu_clean_dcache(uint32_t buffer, uint32_t size)
 {
-    register uint32_t ptr = 0;
-
-    ptr = buffer & ~(CACHE_LINE_SIZE - 1);
+    uint32_t ptr = buffer & ~(CACHE_LINE_SIZE - 1);
 
     while (ptr < buffer + size)
     {
-        __asm volatile ("MCR p15, 0, %0, c7, c10, 1 " :: "r"(ptr) );
+        __asm volatile ("MCR p15, 0, %0, c7, c10, 1 " :: "r"(ptr) : "memory");
         ptr += CACHE_LINE_SIZE;
     }
 }
 
 void mmu_drain_buffer()
 {
-    register uint32_t reg = 0;
-    reg = 0;
-    __asm volatile("mcr p15,0,%0,c7,c10,4" :: "r"(reg));
+    uint32_t value = 0;
+    __asm volatile("mcr p15,0,%0,c7,c10,4" :: "r"(value) : "memory");
 
 
 }
 
 void mmu_invalidate_dcache(uint32_t buffer, uint32_t size)
 {
-    register uint32_t ptr = 0;
-
-    ptr = buffer & ~(CACHE_LINE_SIZE - 1);
+    uint32_t ptr = buffer & ~(CACHE_LINE_SIZE - 1);
 
     while (ptr < buffer + size)
     {
-        __asm volatile ("MCR p15, 0, %0, c7, c6, 1" :: "r"(ptr) );
+        __asm volatile ("MCR p15, 0, %0, c7, c6, 1" :: "r"(ptr) : "memory");
         ptr += CACHE_LINE_SIZE;
     }
 }
 
 void mmu_invalidate_tlb()
 {
-    register uint32_t value asm("r0") = 0;
-
-    value = 0;
-    __asm volatile ("mcr p15, 0, %0, c8, c7, 0" :: "r"(value) );
+    uint32_t value = 0;
+    __asm volatile ("mcr p15, 0, %0, c8, c7, 0" :: "r"(value) : "memory");
 
 }
 
 void mmu_invalidate_icache()
 {
-    register uint32_t value asm("r0") = 0;
+    uint32_t value = 0;
 
-    value = 0;
-
-    __asm volatile ("mcr p15, 0, %0, c7, c5, 0" :: "r"(value) );
+    __asm volatile ("mcr p15, 0, %0, c7, c5, 0" :: "r"(value) : "memory");
 }
 
 
 void mmu_invalidate_dcache_all()
 {
-    register uint32_t value asm("r0") = 0;
+    uint32_t value = 0;
 
-    value = 0;
-
-    __asm volatile (" mcr p15, 0, %0, c7, c6, 0 " :: "r"(value) );
+    __asm volatile (" mcr p15, 0, %0, c7, c6, 0 " :: "r"(value) : "memory");
 }
 
-volatile void mmu_set_rs(uint32_t rs) {                
-    register uint32_t c1_r = 0;                  
-    asm volatile("mrc p15, 0, %0, c1, c0, 0" ::"r"(c1_r)); 
-    c1_r &= 0xFFFFFCFF;
-    c1_r |= (rs & 0x3) << 8;
-    asm volatile("mcr p15, 0, %0, c1, c0, 0" ::"r"(c1_r));
+void mmu_set_rs(uint32_t rs) {
+    uint32_t c1_r;
+    __asm volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(c1_r) :: "memory");
+    c1_r &= ~(0x3U << 8);
+    c1_r |= (rs & 0x3U) << 8;
+    c1_r |= 0x78U; // ARM926EJ-S CP15 c1 SBO bits [6:3]
+    __asm volatile("mcr p15, 0, %0, c1, c0, 0" :: "r"(c1_r) : "memory");
 }
 
 void mmu_SetDomainPermCheck(uint32_t domain, bool check)
 {
-    register uint32_t c3 asm("r2");
-    __asm volatile("mrc p15,0,%0,c3,c0,0" :"=r"(c3));
-
-
-    c3 &= ~(0x3 << (domain * 2));
-    if(check)
-    {
-        c3 |= (0x1 << (domain * 2));
-    }else
-    {
-        c3 |= (0x3 << (domain * 2));
+    if (domain >= 16U) {
+        return;
     }
 
-    __asm volatile("mcr p15,0,%0,c3,c0,0" ::"r"(c3)); 
+    uint32_t c3;
+    __asm volatile("mrc p15,0,%0,c3,c0,0" : "=r"(c3) :: "memory");
+
+
+    c3 &= ~(0x3U << (domain * 2U));
+    if(check)
+    {
+        c3 |= (0x1U << (domain * 2U));
+    }else
+    {
+        c3 |= (0x3U << (domain * 2U));
+    }
+
+    __asm volatile("mcr p15,0,%0,c3,c0,0" :: "r"(c3) : "memory");
 }
 
 void mmu_enable(uint32_t base)
 {
-    __asm volatile("mcr p15, 0, R0, c2, c0, 0");    // Write L1 Trans-table base addr;
+    uint32_t c1;
+
+    __asm volatile("mcr p15, 0, %0, c2, c0, 0" :: "r"(base) : "memory");    // Write L1 Trans-table base addr;
 
     mmu_invalidate_dcache_all();
     mmu_invalidate_icache();
     mmu_invalidate_tlb();
+    mmu_drain_buffer();
 
-    __asm volatile("mrc p15, 0, r0, c1, c0, 0");    // Read MMU c1 Register;
-    __asm volatile("orr r0,r0,#1");                 // Enable MMU;
-    __asm volatile("orr r0,r0,#5");                 // Enable MMU and DATA Cache;
-    __asm volatile("orr r0,r0,#0x1000");            // Enable Instruction Cache;
-    __asm volatile("mcr p15, 0, r0, c1, c0, 0");    // Write back to c1;
-
-    __asm volatile("mov r0,r0"); 
-    __asm volatile("mov r0,r0");
+    __asm volatile(
+        "mrc p15, 0, %0, c1, c0, 0\n\t"     // Read MMU c1 Register;
+        "orr %0, %0, #0x0005\n\t"           // Enable MMU and DATA Cache;
+        "orr %0, %0, #0x1000\n\t"           // Enable Instruction Cache;
+        "orr %0, %0, #0x0078\n\t"           // ARM926EJ-S CP15 c1 SBO bits [6:3]
+        "mcr p15, 0, %0, c1, c0, 0\n\t"     // Write back to c1;
+        "nop\n\t"
+        "nop\n\t"
+        : "=&r"(c1)
+        :
+        : "memory"
+    );
 }
 
 static inline void SetMPTELoc(uint32_t mpte, uint32_t seg)

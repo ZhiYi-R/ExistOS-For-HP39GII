@@ -164,7 +164,8 @@ void volatile arm_do_swi(uint32_t SWINum, uint32_t *pRegFrame) {
 #if SEPARATE_VMM_CACHE
             extern bool mem_swap_enable;
             if (mem_swap_enable) {
-                pRegFrame[0 + 2] = VM_RAM_SIZE;
+                const uint32_t compressed_capacity = (uint32_t)ZRAM_COMPRESSED_SIZE;
+                pRegFrame[0 + 2] = (VM_RAM_SIZE > compressed_capacity) ? (VM_RAM_SIZE - compressed_capacity) : 0;
             } else {
                 pRegFrame[0 + 2] = 0;
             }
@@ -248,7 +249,7 @@ void volatile arm_vector_irq() {
     portRESTORE_CONTEXT();
 }
 
-void VM_Unconscious(TaskHandle_t task, char *res, uint32_t address);
+void VM_Unconscious(TaskHandle_t task, const char *res, uint32_t address);
 
 void volatile arm_vector_und() __attribute__((naked));
 void volatile arm_vector_und() {

@@ -104,6 +104,7 @@ uint8_t *CachePageVRAM = &CachePageTotal[PAGE_SIZE * NUM_CACHEPAGE_VROM];
 uint8_t ZRAM[ZRAM_SIZE];
 
 uint32_t ZRAMAddress_Tab[ZRAM_COMPRESSED_SIZE / 1024];
+uint16_t ZRAMCompressedSize_Tab[ZRAM_COMPRESSED_SIZE / 1024];
 static CachePageInfo_t CachePageInfoVROM[NUM_CACHEPAGE_VROM];
 static CachePageInfo_t CachePageInfoVRAM[NUM_CACHEPAGE_VRAM];
 
@@ -166,9 +167,9 @@ QueueHandle_t PageFaultQueue;
 
 // VM_Unconscious is defined in start.c (stays C until its own phase); keep the
 // forward declaration extern "C" so this call resolves the unmangled symbol.
-extern "C" void VM_Unconscious(TaskHandle_t task, char *res, uint32_t address);
+extern "C" void VM_Unconscious(TaskHandle_t task, const char *res, uint32_t address);
 
-static void taskAccessFaultAddr(pageFaultInfo_t *info, char *res) {
+static void taskAccessFaultAddr(pageFaultInfo_t *info, const char *res) {
     // VM_ERR("Fault Task:%s\n", pcTaskGetTaskName(info->FaultTask));
     VM_ERR("Access Invalid Address:%08lx\n", info->FaultMemAddr);
     VM_ERR("%s\n", res);
@@ -378,11 +379,14 @@ static inline int save_cache_page(CachePageInfo_t *cache_page) {
                 g_mem_comp_rate_ptr = 0;
             }
 
-            ZRAMAddress_Tab[ind] = (uint32_t)tlsf_realloc((void *)ZRAMAddress_Tab[ind], sz);
-            if(ZRAMAddress_Tab[ind])
+            void *compressed_page = tlsf_realloc((void *)ZRAMAddress_Tab[ind], sz);
+            if(compressed_page)
             {
-                memcpy((void *)ZRAMAddress_Tab[ind], (void *)compress_buffer, sz );
+                ZRAMAddress_Tab[ind] = (uint32_t)compressed_page;
+                ZRAMCompressedSize_Tab[ind] = sz;
+                memcpy(compressed_page, (void *)compress_buffer, sz );
             }else{
+                ZRAMCompressedSize_Tab[ind] = 0;
                 printf("ZRAM OOM!\n");
                 return -2;
             }
@@ -770,17 +774,18 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
 // qlz_decompress(compress_buffer, (void *)CachePageVRAMCur->PageOnPhyAddr, &decomp_state);
 // memset(workbuf_comp, 0xFF, sizeof(workbuf_comp));
 #if MEM_COMPRESSION_ALGORITHM == MINILZO
-                                uint32_t sz;
-                                //int ret = lzo1x_decompress(cdmp_get_memblock(ZRAMAddress_Tab[zram_ind]),
-                                //                           cdmp_memblock_size(ZRAMAddress_Tab[zram_ind]),
-                                //                           (void *)CachePageVRAMCur->PageOnPhyAddr, &sz, NULL);
-                                int ret = lzo1x_decompress(((const unsigned char *)ZRAMAddress_Tab[zram_ind]),
-                                                           PAGE_SIZE,
-                                                           (unsigned char *)CachePageVRAMCur->PageOnPhyAddr, &sz, NULL);
-                                if ((ret == LZO_E_OK) || (ret == LZO_E_INPUT_NOT_CONSUMED) || (ret == LZO_E_INPUT_OVERRUN)) {
-
-                                } else {
-                                    printf("DECOMP ERR:%d\n", ret);
+                                uint32_t sz = PAGE_SIZE;
+                                const uint32_t compressed_sz = ZRAMCompressedSize_Tab[zram_ind];
+                                if (compressed_sz == 0) {
+                                    printf("DECOMP ERR: missing compressed size\n");
+                                    while (1)
+                                        ;
+                                }
+                                int ret = lzo1x_decompress_safe(((const unsigned char *)ZRAMAddress_Tab[zram_ind]),
+                                                                compressed_sz,
+                                                                (unsigned char *)CachePageVRAMCur->PageOnPhyAddr, &sz, NULL);
+                                if ((ret != LZO_E_OK) || (sz != PAGE_SIZE)) {
+                                    printf("DECOMP ERR:%d,%lu\n", ret, (unsigned long)sz);
                                     while (1)
                                         ;
                                 }
@@ -1003,6 +1008,7 @@ void vmMgr_init() {
     //tlsf_pool = tlsf_create_with_pool(ZRAM, sizeof(ZRAM));
     init_memory_pool(sizeof(ZRAM), ZRAM);
     memset(ZRAMAddress_Tab, 0, sizeof(ZRAMAddress_Tab));
+    memset(ZRAMCompressedSize_Tab, 0, sizeof(ZRAMCompressedSize_Tab));
 #endif
     mapListInit();
     mmu_init();
