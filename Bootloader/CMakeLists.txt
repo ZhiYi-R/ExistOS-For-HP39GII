@@ -90,6 +90,10 @@ target_compile_options(rom.elf PRIVATE -mtune=arm926ej-s -mcpu=arm926ej-s -mlitt
 # constructors are disallowed (asserted in Script/ldr_ld.script).
 set(LOADER_CXX_FLAGS
     $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti;-fno-use-cxa-atexit;-fno-threadsafe-statics>)
+foreach(_loader_sub hal drivers display input timer tusb dhara vmmgr vmmgr_mmu minilzo tlsf)
+    target_compile_options(${_loader_sub} PRIVATE -ffunction-sections -fdata-sections)
+endforeach()
+
 foreach(_loader_tgt rom.elf hal drivers display input timer vmmgr vmmgr_mmu)
     target_compile_options(${_loader_tgt} PRIVATE ${LOADER_CXX_FLAGS})
     set_target_properties(${_loader_tgt} PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)

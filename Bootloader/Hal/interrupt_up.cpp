@@ -31,7 +31,7 @@ extern "C" {
 void usb_dcd_isr(void);
 
 void portMTD_ISR();
-void portMTD_DMA_ISR();
+bool portMTD_DMA_ISR();
 
 bool portMTD_ECC_ISR();
 void portDISP_ISR();
@@ -59,10 +59,14 @@ void up_isr(void) {
         portMTD_ISR();
         break;
     case HW_IRQ_GPMI_DMA:
-        portMTD_DMA_ISR();
+        if (portMTD_DMA_ISR()) {
+            vTaskSwitchContext();
+        }
         break;
     case HW_IRQ_ECC8_IRQ:
-        portMTD_ECC_ISR();
+        if (portMTD_ECC_ISR()) {
+            vTaskSwitchContext();
+        }
         break;
     case HW_IRQ_LCDIF_DMA:
     case HW_IRQ_LCDIF_ERROR:

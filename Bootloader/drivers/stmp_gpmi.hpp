@@ -45,7 +45,7 @@ typedef enum {
 // Interrupt callbacks dispatched from interrupt_up.cpp.
 extern "C" {
 void portMTD_ISR();
-void portMTD_DMA_ISR();
+bool portMTD_DMA_ISR();
 bool portMTD_ECC_ISR();
 }
 
@@ -59,6 +59,7 @@ public:
     static uint8_t *getMetaData();
     static void eraseBlock(uint32_t block);
     static void copyPage(uint32_t src, uint32_t dst);
+    static void waitDmaIdle(bool isRead);
 
 private:
     static inline GPMI_Timing_t defaultTiming =
@@ -121,6 +122,6 @@ private:
     static void GPMI_GetNANDInfo(mtdInfo_t *mtdinfo);
 
     friend void ::portMTD_ISR();
-    friend void ::portMTD_DMA_ISR();
+    friend bool ::portMTD_DMA_ISR();
     friend bool ::portMTD_ECC_ISR();
 };

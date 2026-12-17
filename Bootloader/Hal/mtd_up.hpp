@@ -49,6 +49,7 @@ public:
     static void deviceInit();
     static void task();
     static bool isDeviceInited();
+    static bool isBusy();
     static mtdInfo_t *getDeviceInfo();
 
     // Completion callback invoked from the GPMI ISRs.
@@ -66,9 +67,11 @@ private:
     // Group co-accessed .bss state into one aggregate for base+offset addressing.
     struct State {
         QueueHandle_t opQueue;
+        TaskHandle_t  taskHandle;
         mtdInfo_t     info;
         MTD_Operates  curOpa;
         bool          deviceInited;
+        volatile bool dmaBusy;
         uint32_t      eccResult;
         volatile bool opaDone;
         uint32_t      retryCnt;
@@ -79,4 +82,5 @@ private:
     // sorted by alignment in the linker script.
     static inline uint8_t pageBuffer[2048] __attribute__((aligned(4)));
     static inline uint32_t lastReadPage = 0xFFFFFFFF;
+    static inline uint32_t lastReadEcc = 0;
 };

@@ -43,17 +43,19 @@
     #define MEM_COMPRESSION_ALGORITHM     (MINILZO) //algorithm
 #endif
 
-#define TOTAL_MEM_PAGE  (292)
+#define TOTAL_MEM_PAGE  (308)
 
 #if VMRAM_USE_FTL
     #if USE_TINY_PAGE
         #if USE_HARDWARE_DFLPT
             #if SEPARATE_VMM_CACHE
                 #if MEM_COMPRESSION_ALGORITHM
-                    #define NUM_CACHEPAGE_VROM             ( 160 )  
-                    #define NUM_CACHEPAGE_VRAM             ( 40 ) 
-                    #define ZRAM_SIZE                      ( (TOTAL_MEM_PAGE - NUM_CACHEPAGE_VROM - NUM_CACHEPAGE_VRAM) * 1024 ) 
-                    #define ZRAM_COMPRESSED_SIZE           (int)( ZRAM_SIZE * 3 ) // (Assume that the compression ratio is 0.33)
+                    #define NUM_CACHEPAGE_VROM             ( 176 )
+                    #define NUM_CACHEPAGE_VRAM             ( 40 )
+                    #define ZRAM_SIZE                      ( (TOTAL_MEM_PAGE - NUM_CACHEPAGE_VROM - NUM_CACHEPAGE_VRAM) * 1024 )
+                    // Observed MiniLZO ratio is ~0.13-0.20; 512 KiB virtual coverage avoids
+                    // premature Flash FTL swap while costing only ~1.4 KiB extra metadata.
+                    #define ZRAM_COMPRESSED_SIZE           ( 512 * 1024 )
                 #else 
                     #define NUM_CACHEPAGE_VROM             ( 64 )  
                     #define NUM_CACHEPAGE_VRAM             ( 64 ) 
@@ -108,7 +110,7 @@
 #define VM_RAM_NUM_SEG          (VM_RAM_SIZE / SEG_SIZE)
 
 #define VM_SYS_ROM_BASE         (0x03000000)
-#define VM_SYS_ROM_SIZE         (1048576 * 4)
+#define VM_SYS_ROM_SIZE         (0)
 #define VM_SYS_ROM_SEG          (VM_SYS_ROM_BASE >> 20)
 #define VM_SYS_ROM_NUM_SEG      (VM_SYS_ROM_SIZE / SEG_SIZE)
 

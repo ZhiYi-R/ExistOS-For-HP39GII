@@ -109,11 +109,28 @@ void mmu_invalidate_dcache(uint32_t buffer, uint32_t size)
     }
 }
 
+void mmu_invalidate_icache_mva(uint32_t buffer, uint32_t size)
+{
+    uint32_t ptr = buffer & ~(CACHE_LINE_SIZE - 1);
+
+    while (ptr < buffer + size)
+    {
+        __asm volatile ("mcr p15, 0, %0, c7, c5, 1" :: "r"(ptr) : "memory");
+        ptr += CACHE_LINE_SIZE;
+    }
+}
+
 void mmu_invalidate_tlb()
 {
     uint32_t value = 0;
     __asm volatile ("mcr p15, 0, %0, c8, c7, 0" :: "r"(value) : "memory");
 
+}
+
+void mmu_invalidate_tlb_mva(uint32_t vaddr)
+{
+    uint32_t mva = vaddr & ~0x3FFu;
+    __asm volatile ("mcr p15, 0, %0, c8, c7, 1" :: "r"(mva) : "memory");
 }
 
 void mmu_invalidate_icache()
@@ -312,125 +329,181 @@ void mmu_dumpMapInfo()
     }
 }
 
+static inline uint32_t *mmu_resolve_l2pte(uint32_t seg, bool *dflpt_rotated)
+{
+    uint32_t *L1PTE_ptr = (uint32_t *)DFLPT_BASE;
+    *dflpt_rotated = false;
+
+#if USE_HARDWARE_DFLPT
+    bool found = false;
+    for (int i = 1; i < 8; i++)
+    {
+        if (GetMPTELoc(i) == seg)
+        {
+            found = true;
+            break;
+        }
+    }
+    if (!found)
+    {
+        for (int i = 0; i < MAX_SEG_SUPPORTED; i++)
+        {
+            if (MPTE_Table[i].seg == seg)
+            {
+                SetMPTELoc(HW_MPTE_Ptr, seg);
+                INC_HW_MPTE_Ptr();
+                L1PTE_ptr[seg] = MPTE_Table[i].val;
+                *dflpt_rotated = true;
+                break;
+            }
+        }
+    }
+#endif
+
+    return (uint32_t *)(L1PTE_ptr[seg] & ~0x3FFu);
+}
+
 void mmu_unmap_page(uint32_t vaddr)
 {
-    
-    uint32_t *L1PTE = (uint32_t *)DFLPT_BASE;
     uint32_t seg = vaddr >> 20;
-    if(seg == 0)
+    if (seg == 0)
     {
         INFO("Can not ummap seg 0!\n");
         return;
     }
 
-    //VM_INFO("unmap_vaddr:%08x, seg:%d\n",vaddr, seg);
+    bool dflpt_rotated = false;
+    uint32_t *l2 = mmu_resolve_l2pte(seg, &dflpt_rotated);
 
-#if USE_HARDWARE_DFLPT
-    bool found = false;
-    for(int i = 1; i < 8; i++)
-    {
-        if(GetMPTELoc(i) == seg)
-        {
-            found = true;
-            break;
-        }
-    }
-    if(!found)
-    {
-        for(int i = 0; i < MAX_SEG_SUPPORTED; i++)
-        {
-            if((MPTE_Table[i].seg == seg))
-            {
-                SetMPTELoc(HW_MPTE_Ptr, seg);
-                INC_HW_MPTE_Ptr();
-                L1PTE[seg] = MPTE_Table[i].val;
-                //mmu_invalidate_tlb();
-                break;
-            }
-        }
-    }
+#if USE_TINY_PAGE
+    l2[(vaddr >> 10) & 0x3FF] = 0;
+#else
+    l2[(vaddr >> 12) & 0xFF] = 0;
 #endif
 
+    if (dflpt_rotated) {
+        mmu_invalidate_tlb();
+    } else {
+        mmu_invalidate_tlb_mva(vaddr);
+    }
+}
 
-    uint32_t *L2PTE = ((uint32_t *)(L1PTE[  seg ] & ~0x3FF));
+void mmu_unmap_page_pair(uint32_t vaddr)
+{
+    uint32_t seg = vaddr >> 20;
+    if (seg == 0)
+    {
+        INFO("Can not ummap seg 0!\n");
+        return;
+    }
 
-    #if USE_TINY_PAGE
-        L2PTE[(vaddr >> 10) & 0x3FF] = 0;
-    #else
-        L2PTE[(vaddr >> 12) & 0xFF] = 0;
-    #endif
+    bool dflpt_rotated = false;
+    uint32_t *l2 = mmu_resolve_l2pte(seg, &dflpt_rotated);
 
-    mmu_invalidate_tlb();
+#if USE_TINY_PAGE
+    uint32_t idx = (vaddr >> 10) & 0x3FEu;
+    l2[idx] = 0;
+    l2[idx + 1] = 0;
+#else
+    l2[(vaddr >> 12) & 0xFF] = 0;
+#endif
+
+    if (dflpt_rotated) {
+        mmu_invalidate_tlb();
+    } else {
+        mmu_invalidate_tlb_mva(vaddr);
+#if USE_TINY_PAGE
+        mmu_invalidate_tlb_mva(vaddr + 1024u);
+#endif
+    }
 }
 
 void mmu_map_page(uint32_t vaddr, uint32_t paddr,
     uint32_t AP, bool cache, bool buffer)
 {
-    
     uint32_t seg = vaddr >> 20;
-    uint32_t *L1PTE = (uint32_t *)DFLPT_BASE;
-    uint32_t *L2PTE = NULL;
 
-    if(seg == 0)
+    if (seg == 0)
     {
         INFO("Can not remap seg 0!\n");
         return;
     }
 
-#if USE_HARDWARE_DFLPT
-    bool found = false;
-    for(int i = 1; i < 8; i++)
-    {
-        if(GetMPTELoc(i) == seg)
-        {
-            found = true;
-            break;
-        }
-    }
-    if(!found)
-    {
-        for(int i = 0; i < MAX_SEG_SUPPORTED; i++)
-        {
-            if((MPTE_Table[i].seg == seg))
-            {
-                SetMPTELoc(HW_MPTE_Ptr, seg);
-                INC_HW_MPTE_Ptr();
-                L1PTE[seg] = MPTE_Table[i].val;
-                //mmu_invalidate_tlb();
-                break;
-            }
-        }
-    }
-#endif
-
-    L2PTE = ((uint32_t *)(L1PTE[ seg  ] & ~0x3FF)); // check which seg (0~4095)
+    bool dflpt_rotated = false;
+    L2PTE = mmu_resolve_l2pte(seg, &dflpt_rotated);
 
     uint32_t val = 0;
 
 #if USE_TINY_PAGE
-    val  = (paddr & (~0x3FF));
-    val |= (AP & 0x3) << 4;
+    val  = (paddr & (~0x3FFu));
+    val |= (AP & 0x3u) << 4;
     val |= (((int)cache & 1) << 3);
     val |= (((int)buffer & 1) << 2);
-    val |= 3;
+    val |= 3u;
     L2PTE[(vaddr >> 10) & 0x3FF] = val;
 #else
-    val  = (paddr & (~0xFFF));
-    val |= (AP & 0x3) << 4;
-    val |= (AP & 0x3) << 6;
-    val |= (AP & 0x3) << 8;
-    val |= (AP & 0x3) << 10;
+    val  = (paddr & (~0xFFFu));
+    val |= (AP & 0x3u) << 4;
+    val |= (AP & 0x3u) << 6;
+    val |= (AP & 0x3u) << 8;
+    val |= (AP & 0x3u) << 10;
 
     val |= ((cache & 1) << 3);
     val |= ((buffer & 1) << 2);
-    val |= 2;
+    val |= 2u;
 
     L2PTE[(vaddr >> 12) & 0xFF] = val;
-
 #endif
     VM_INFO("map page L2PTE:VAL:%08x\n", val);
 
-    mmu_invalidate_tlb();
+    if (dflpt_rotated) {
+        mmu_invalidate_tlb();
+    } else {
+        mmu_invalidate_tlb_mva(vaddr);
+    }
+}
+
+void mmu_map_page_pair(uint32_t vaddr, uint32_t paddr,
+    uint32_t AP, bool cache, bool buffer)
+{
+    uint32_t seg = vaddr >> 20;
+
+    if (seg == 0)
+    {
+        INFO("Can not remap seg 0!\n");
+        return;
+    }
+
+    bool dflpt_rotated = false;
+    L2PTE = mmu_resolve_l2pte(seg, &dflpt_rotated);
+
+#if USE_TINY_PAGE
+    uint32_t flags = ((AP & 0x3u) << 4) |
+                     (((uint32_t)(cache ? 1 : 0)) << 3) |
+                     (((uint32_t)(buffer ? 1 : 0)) << 2) |
+                     3u;
+    uint32_t idx = (vaddr >> 10) & 0x3FEu;
+    uint32_t pbase = paddr & ~0x3FFu;
+    L2PTE[idx]     = pbase | flags;
+    L2PTE[idx + 1] = (pbase + 1024u) | flags;
+#else
+    uint32_t val = (paddr & ~0xFFFu) |
+                   ((AP & 0x3u) << 4) | ((AP & 0x3u) << 6) |
+                   ((AP & 0x3u) << 8) | ((AP & 0x3u) << 10) |
+                   (((uint32_t)(cache ? 1 : 0)) << 3) |
+                   (((uint32_t)(buffer ? 1 : 0)) << 2) |
+                   2u;
+    L2PTE[(vaddr >> 12) & 0xFF] = val;
+#endif
+
+    if (dflpt_rotated) {
+        mmu_invalidate_tlb();
+    } else {
+        mmu_invalidate_tlb_mva(vaddr);
+#if USE_TINY_PAGE
+        mmu_invalidate_tlb_mva(vaddr + 1024u);
+#endif
+    }
 }
 
 void dump_MPTE()

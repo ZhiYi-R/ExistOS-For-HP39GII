@@ -42,11 +42,23 @@ void mmu_map_page(
 
 void mmu_unmap_page(uint32_t vaddr);
 
+void mmu_map_page_pair(
+    uint32_t vaddr,
+    uint32_t paddr,
+    uint32_t AP,
+    bool cache,
+    bool buffer
+    );
+
+void mmu_unmap_page_pair(uint32_t vaddr);
+
 void mmu_clean_invalidated_cache_index(uint32_t index);
 void mmu_clean_invalidated_dcache(uint32_t buffer, uint32_t size);
 void mmu_clean_dcache(uint32_t buffer, uint32_t size);
 void mmu_invalidate_dcache(uint32_t buffer, uint32_t size);
+void mmu_invalidate_icache_mva(uint32_t buffer, uint32_t size);
 void mmu_invalidate_tlb(void);
+void mmu_invalidate_tlb_mva(uint32_t vaddr);
 void mmu_invalidate_icache(void);
 void mmu_invalidate_dcache_all(void);
 void mmu_drain_buffer(void);

@@ -116,6 +116,7 @@ uint32_t HCLK_Freq;
 
 extern uint32_t g_page_vram_fault_cnt;
 extern uint32_t g_page_vrom_fault_cnt;
+extern uint32_t g_page_vrom_soft_fault_cnt;
 
 uint32_t g_core_temp, g_batt_volt;
 uint32_t g_core_cur_freq_mhz = 1;
@@ -148,6 +149,7 @@ void printTaskList() {
     printf("=================OS Loader Info==================\r\n");
     printf("VRAM PageFault:   %lu \n", g_page_vram_fault_cnt);
     printf("VROM PageFault:   %lu \n", g_page_vrom_fault_cnt);
+    printf("VROM SoftFault:   %lu \n", g_page_vrom_soft_fault_cnt);
     printf("HCLK Freq:%lu MHz\n", HCLK_Freq / 1000000);
     printf("CPU Freq:%lu MHz\n", g_core_cur_freq_mhz);
     printf("Flash IO_Writes:%lu\n", g_mtd_write_cnt);
@@ -1050,14 +1052,26 @@ void TaskUSBLog(void *_) {
 }
 extern int g_slowdown_enable;
 void waitIRQ(int r) {
+    (void)r;
+
+    if (Mtd::isBusy()) {
+        // Keep HCLK at full speed while GPMI DMA/ECC8 is in flight; gate only the CPU core.
+        reg::CLKCTRL_CPU::B().INTERRUPT_WAIT = 1;
+        asm volatile("mov r0, #0\n\t"
+                     "mcr p15, 0, r0, c7, c0, 4\n\t"
+                     "nop"
+                     ::: "r0", "memory");
+        return;
+    }
 
     Clk::enterSlow();
     if (g_slowdown_enable) {
         reg::CLKCTRL_CPU::B().INTERRUPT_WAIT = 1;
 
-        asm volatile("mov r0, #0");           // Rd SBZ (should be 0)
-        asm volatile("mcr p15,0,r0,c7,c0,4"); // Drain write buffers, idle CPU clock & processor, and stop processor at this instruction
-        asm volatile("nop");
+        asm volatile("mov r0, #0\n\t"
+                     "mcr p15, 0, r0, c7, c0, 4\n\t"
+                     "nop"
+                     ::: "r0", "memory");
     }
 
     Clk::exitSlow();

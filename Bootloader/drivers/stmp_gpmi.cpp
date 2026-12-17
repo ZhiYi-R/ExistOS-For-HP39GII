@@ -952,22 +952,17 @@ inline void Gpmi::GPMI_ReadPage(uint32_t ColumnAddress, uint32_t RowAddress, uin
 
     MTD_INFO("MTD READ OPA SENT\n");
 
-    if(block){
-        while ((reg::APBH_CHn_SEMA::B(NAND_DMA_Channel).INCREMENT_SEMA) && !st.ECC_FIN)
-            ;
-    }
-
-    MTD_INFO("MTD READ OPA SENT FIN\n");
-
     st.LastReadTime = reg::DIGCTL_MICROSECONDS::rd();
     st.LastOpa = GPMI_OPA_READ;
 
+    if(block){
+        while ((reg::APBH_CHn_SEMA::B(NAND_DMA_Channel).INCREMENT_SEMA) && !st.ECC_FIN)
+            ;
         while(reg::APBH_CHn_DEBUG2::B(NAND_DMA_Channel).AHB_BYTES);
         while(reg::APBH_CHn_DEBUG2::B(NAND_DMA_Channel).APB_BYTES);
-        //portDelayus(100);
-
         while(probe[16] == 0x23)
             ;
+    }
 }
 
 inline void Gpmi::GPMI_EraseBlock(uint32_t blockAddress, bool block)
@@ -986,10 +981,6 @@ inline void Gpmi::GPMI_EraseBlock(uint32_t blockAddress, bool block)
     cmdBuf[4] = NAND_CMD_ERASE2;
     cmdBuf[5] = NAND_CMD_STATUS;
 
-
-
-
-    
     st.LastEraseTime = reg::DIGCTL_MICROSECONDS::rd();
 
     st.GPMI_curOpa = GPMI_OPA_ERASE;
@@ -997,18 +988,15 @@ inline void Gpmi::GPMI_EraseBlock(uint32_t blockAddress, bool block)
     reg::APBH_CHn_NXTCMDAR::B(NAND_DMA_Channel).CMD_ADDR = (uint32_t)&chains_erase[0]; 
     reg::APBH_CHn_SEMA::B(NAND_DMA_Channel).INCREMENT_SEMA = 1; 
 
-    if(block){
-        while ((reg::APBH_CHn_SEMA::B(NAND_DMA_Channel).INCREMENT_SEMA) && !st.ECC_FIN)
-            ;
-    }
-
     st.LastEraseTime = reg::DIGCTL_MICROSECONDS::rd();
     st.LastOpa = GPMI_OPA_ERASE;
 
+    if(block){
+        while ((reg::APBH_CHn_SEMA::B(NAND_DMA_Channel).INCREMENT_SEMA) && !st.ECC_FIN)
+            ;
         while(reg::APBH_CHn_DEBUG2::B(NAND_DMA_Channel).AHB_BYTES);
         while(reg::APBH_CHn_DEBUG2::B(NAND_DMA_Channel).APB_BYTES);
-        
-        //portDelayms(4);
+    }
 }
 
 inline void Gpmi::GPMI_WritePage(uint32_t ColumnAddress, uint32_t RowAddress, uint32_t *data, uint32_t *auxData, bool block)
@@ -1055,19 +1043,15 @@ inline void Gpmi::GPMI_WritePage(uint32_t ColumnAddress, uint32_t RowAddress, ui
     reg::APBH_CHn_SEMA::B(NAND_DMA_Channel).INCREMENT_SEMA = 1; 
 
     st.LastProgTime = reg::DIGCTL_MICROSECONDS::rd();
+    st.LastEraseTime = st.LastProgTime;
+    st.LastOpa = GPMI_OPA_WRITE;
 
     if(block){
         while ((reg::APBH_CHn_SEMA::B(NAND_DMA_Channel).INCREMENT_SEMA))
             ;
-    }
-
-    st.LastEraseTime = reg::DIGCTL_MICROSECONDS::rd();
-    st.LastOpa = GPMI_OPA_WRITE;
-
         while(reg::APBH_CHn_DEBUG2::B(NAND_DMA_Channel).AHB_BYTES);
         while(reg::APBH_CHn_DEBUG2::B(NAND_DMA_Channel).APB_BYTES);
-        
-        //portDelayus(200);
+    }
 }
 
 
@@ -1190,9 +1174,10 @@ extern "C" void portMTD_ISR()
     reg::GPMI_CTRL1::set(reg::GPMI_CTRL1_::TIMEOUT_IRQ::val(0));
 }
 
-extern "C" void portMTD_DMA_ISR()
+extern "C" bool portMTD_DMA_ISR()
 {
     uint32_t error = reg::APBH_CTRL1::B().CH4_AHB_ERROR_IRQ;
+    bool needSwitch = false;
     //INFO("\nportMTD_DMA_ISR\n");
     
     reg::APBH_CTRL1::clr(reg::APBH_CTRL1_::CH4_CMDCMPLT_IRQ::mask);
@@ -1222,17 +1207,17 @@ extern "C" void portMTD_DMA_ISR()
 #endif
         if(reg::APBH_CHn_CURCMDAR::B(NAND_DMA_Channel).CMD_ADDR == (uint32_t)&Gpmi::chains_read[8]){
             INFO("GPMI_OPA_WRITE psense compare ERROR\n");
-            Mtd::upOpaFin(1);
+            needSwitch = Mtd::upOpaFin(1);
         }else{
-            Mtd::upOpaFin(0);
+            needSwitch = Mtd::upOpaFin(0);
         }
         break;
     case GPMI_OPA_ERASE:
         if(reg::APBH_CHn_CURCMDAR::B(NAND_DMA_Channel).CMD_ADDR == (uint32_t)&Gpmi::chains_read[8]){
             INFO("GPMI_OPA_ERASE psense compare ERROR\n");
-            Mtd::upOpaFin(1);
+            needSwitch = Mtd::upOpaFin(1);
         }else{
-            Mtd::upOpaFin(0);
+            needSwitch = Mtd::upOpaFin(0);
         }
         break;  
 
@@ -1242,14 +1227,14 @@ extern "C" void portMTD_DMA_ISR()
             if(reg::APBH_CHn_CURCMDAR::B(NAND_DMA_Channel).CMD_ADDR == (uint32_t)&Gpmi::chains_read[8]){
                 INFO("GPMI_OPA_COPY_READ psense compare ERROR\n");
             }
-            return;
+            return false;
         }
         if(Gpmi::st.GPMI_CopyState == 1){
             if(reg::APBH_CHn_CURCMDAR::B(NAND_DMA_Channel).CMD_ADDR == (uint32_t)&Gpmi::chains_read[8]){
                 INFO("GPMI_OPA_COPY_WRITE psense compare ERROR\n");
-                Mtd::upOpaFin(0x0E0E0E0E);
+                needSwitch = Mtd::upOpaFin(0x0E0E0E0E);
             }else{
-                Mtd::upOpaFin(Gpmi::st.CopyECCResult);
+                needSwitch = Mtd::upOpaFin(Gpmi::st.CopyECCResult);
             }
         }
 
@@ -1260,7 +1245,7 @@ extern "C" void portMTD_DMA_ISR()
     }
     
     Gpmi::st.GPMI_curOpa = GPMI_OPA_NONE;
-    
+    return needSwitch;
 }
 
 extern "C" bool portMTD_ECC_ISR()
@@ -1353,4 +1338,19 @@ void Gpmi::eraseBlock(uint32_t block)
 void Gpmi::copyPage(uint32_t src, uint32_t dst)
 {
     GPMI_CopyPage(src, dst);
+}
+
+void Gpmi::waitDmaIdle(bool isRead)
+{
+    while (reg::APBH_CHn_SEMA::B(NAND_DMA_Channel).INCREMENT_SEMA)
+        ;
+    while (reg::APBH_CHn_DEBUG2::B(NAND_DMA_Channel).AHB_BYTES)
+        ;
+    while (reg::APBH_CHn_DEBUG2::B(NAND_DMA_Channel).APB_BYTES)
+        ;
+    if (isRead) {
+        volatile uint8_t *probe = (volatile uint8_t *)chains_read[4].gpmi_aux_ptr;
+        while (probe[16] == 0x23)
+            ;
+    }
 }

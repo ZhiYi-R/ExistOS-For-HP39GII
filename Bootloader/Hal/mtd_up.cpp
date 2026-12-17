@@ -32,6 +32,11 @@ bool Mtd::isDeviceInited()
     return st.deviceInited;
 }
 
+bool Mtd::isBusy()
+{
+    return st.dmaBusy;
+}
+
 mtdInfo_t *Mtd::getDeviceInfo()
 {
     return &st.info;
@@ -39,29 +44,48 @@ mtdInfo_t *Mtd::getDeviceInfo()
 
 bool Mtd::upOpaFin(uint32_t eccResult)
 {
-    BaseType_t flag = false;
+    BaseType_t higherPriorityTaskWoken = pdFALSE;
     st.eccResult = eccResult;
     st.opaDone = true;
-    //xEventGroupSetBitsFromISR(MTDDriverOpaDone, 1, &flag);
-    return flag != 0;
-
+    if (st.taskHandle != NULL) {
+        vTaskNotifyGiveFromISR(st.taskHandle, &higherPriorityTaskWoken);
+    }
+    return higherPriorityTaskWoken != pdFALSE;
 }
 
 void Mtd::task()
 {
-    //vTaskDelay(pdMS_TO_TICKS(1000));
+    st.taskHandle = xTaskGetCurrentTaskHandle();
+
     while(1){
 
         if(xQueueReceive(st.opQueue, &st.curOpa, portMAX_DELAY) == pdTRUE)
         {
-            Clk::enterSlow();
-
+            // Fast path: partial/unaligned read hitting the page already in pageBuffer.
+            if ((st.curOpa.opa == MTD_PHY_READ) &&
+                st.curOpa.needToMoveData &&
+                (st.curOpa.page == lastReadPage))
+            {
+                st.eccResult = lastReadEcc;
+                if(st.curOpa.len > st.info.PageSize_B - st.curOpa.offset){
+                    st.curOpa.len = st.info.PageSize_B - st.curOpa.offset;
+                }
+                memcpy(st.curOpa.buf, pageBuffer + st.curOpa.offset, st.curOpa.len);
+                if(st.eccResult == 0x0F0F0F0F){
+                    xTaskNotify(st.curOpa.task, 1, eSetValueWithOverwrite);
+                }else{
+                    xTaskNotify(st.curOpa.task, 0, eSetValueWithOverwrite);
+                }
+                continue;
+            }
 
             st.retryCnt = 5;
             retry:
 
             MTD_INFO("MTD REC OPA\n");
             st.opaDone = false;
+            st.dmaBusy = true;
+            xTaskNotifyStateClear(NULL);
 
             switch (st.curOpa.opa)
             {
@@ -70,6 +94,7 @@ void Mtd::task()
 
                 MTD_INFO_READ("QUEUE READ, page:%d, buf:%p, len: %d, needMove:%d\n",st.curOpa.page, st.curOpa.buf, st.curOpa.len, st.curOpa.needToMoveData);
 
+                g_mtd_read_cnt++;
                 if(st.curOpa.needToMoveData)
                 {
                     MTD_INFO_READ("Move Dat Read,page:%d,%p\n",st.curOpa.page,pageBuffer);
@@ -81,19 +106,29 @@ void Mtd::task()
                 break;
             case MTD_PHY_READ_META:
                 MTD_INFO_READ("MTD READ META:page:%d\n", st.curOpa.page);
+                g_mtd_read_cnt++;
                 Gpmi::readPage(st.curOpa.page, NULL);
                 break;
 
 
             case MTD_PHY_ERASE:
                 MTD_INFO_ERASE("MTD ERASE:b %d\n", st.curOpa.page);
+                if ((lastReadPage != 0xFFFFFFFFu) &&
+                    (st.info.PagesPerBlock != 0u) &&
+                    ((lastReadPage / st.info.PagesPerBlock) == st.curOpa.page)) {
+                    lastReadPage = 0xFFFFFFFFu;
+                }
                 Gpmi::eraseBlock(st.curOpa.page);
                 break;
             case MTD_PHY_WRITE:
                 MTD_INFO_WRITE("MTD WRITE, page:%d,data:%08x, move:%d\n", st.curOpa.page, st.curOpa.buf, st.curOpa.needToMoveData);
+                if (st.curOpa.page == lastReadPage) {
+                    lastReadPage = 0xFFFFFFFFu;
+                }
                 if(st.curOpa.needToMoveData)
                 {
                     memcpy(pageBuffer, st.curOpa.buf, st.info.PageSize_B);
+                    lastReadPage = 0xFFFFFFFFu;
                     Gpmi::writePage(st.curOpa.page, pageBuffer);
 
                 }else{
@@ -103,12 +138,16 @@ void Mtd::task()
                 break;
             case MTD_PHY_WRITE_META:
                 MTD_INFO_WRITE("MTD WRITE META, page:%d,data:%08x, len:%d\n", st.curOpa.page, st.curOpa.metaDat, st.curOpa.len);
+                if (st.curOpa.page == lastReadPage) {
+                    lastReadPage = 0xFFFFFFFFu;
+                }
                 memset(Gpmi::getMetaData(), 0xFF, st.info.MetaSize_B);
                 memcpy(Gpmi::getMetaData(), st.curOpa.metaDat, st.curOpa.len);
 
                 if(st.curOpa.needToMoveData)
                 {
                     memcpy(pageBuffer, st.curOpa.buf, st.info.PageSize_B);
+                    lastReadPage = 0xFFFFFFFFu;
                     Gpmi::writePageMeta(st.curOpa.page, pageBuffer, Gpmi::getMetaData());
 
                 }else{
@@ -119,17 +158,23 @@ void Mtd::task()
                 break;
 
             case MTD_PHY_COPY:
+                if (st.curOpa.copyDstPage == lastReadPage) {
+                    lastReadPage = 0xFFFFFFFFu;
+                }
                 Gpmi::copyPage(st.curOpa.page, st.curOpa.copyDstPage);
                 break;
 
             default:
                 MTD_WARN("UNEXPECTED MTD REC OPA!\n");
+                st.opaDone = true;
                 break;
             }
+
             uint32_t start_tick = xTaskGetTickCount();
-            while((int)st.opaDone == false)
+            while(!st.opaDone)
             {
-                if(xTaskGetTickCount() - start_tick > pdMS_TO_TICKS(2000)){
+                uint32_t elapsed = xTaskGetTickCount() - start_tick;
+                if(elapsed > pdMS_TO_TICKS(2000)){
                     INFO("MTD Waiting Timeout! %u\n", st.retryCnt);
                     INFO("Cur opa:%d\n", st.curOpa.opa);
                     INFO("Cur opa.page:%u\n", st.curOpa.page);
@@ -144,16 +189,19 @@ void Mtd::task()
                         st.opaDone = true;
                         st.eccResult = 0x0E0E0E0E;
                     }
-
-                    //while(1);
-
-
+                } else {
+                    TickType_t wait_ticks = pdMS_TO_TICKS(2000) - elapsed;
+                    if (wait_ticks == 0) {
+                        wait_ticks = 1;
+                    }
+                    ulTaskNotifyTake(pdTRUE, wait_ticks);
                 }
-
-
             }
-            //xEventGroupWaitBits(MTDDriverOpaDone, 1, pdTRUE, pdFALSE, portMAX_DELAY);
 
+            if (st.eccResult != 0x0E0E0E0Eu) {
+                Gpmi::waitDmaIdle((st.curOpa.opa == MTD_PHY_READ) || (st.curOpa.opa == MTD_PHY_READ_META));
+            }
+            st.dmaBusy = false;
 
             switch (st.curOpa.opa)
             {
@@ -177,24 +225,28 @@ void Mtd::task()
                     (((st.eccResult >> 24) & 0xF) == 0xE)
                 ){
                     MTD_WARN("BAD BLOCK:%u\n", st.curOpa.page);
-                    //*st.curOpa.StatusBuf =  -1;
+                    if (st.curOpa.needToMoveData) {
+                        lastReadPage = 0xFFFFFFFFu;
+                    }
                     xTaskNotify(st.curOpa.task, -1, eSetValueWithOverwrite);
                 }else if(st.eccResult == 0x0F0F0F0F){
+                    if ((st.curOpa.opa == MTD_PHY_READ) && st.curOpa.needToMoveData) {
+                        lastReadPage = st.curOpa.page;
+                        lastReadEcc = st.eccResult;
+                    }
                     xTaskNotify(st.curOpa.task, 1, eSetValueWithOverwrite);
                     MTD_INFO_READ("EMPTY PAGE\n");
-                    //*st.curOpa.StatusBuf = 1;          //EMPTY
                 }else {
+                    if ((st.curOpa.opa == MTD_PHY_READ) && st.curOpa.needToMoveData) {
+                        lastReadPage = st.curOpa.page;
+                        lastReadEcc = st.eccResult;
+                    }
                     xTaskNotify(st.curOpa.task, 0, eSetValueWithOverwrite);
-                    //*st.curOpa.StatusBuf = 0;
                 }
 
                 if((st.eccResult > 1) && (st.eccResult < 0x0F0F0F0F)){
-                //if((st.eccResult != 0))
-                    //printf("ECC Err found:%08lX, PhySector:%ld\n",st.eccResult, st.curOpa.page);
                     g_mtd_ecc_cnt++;
-
                 }
-                lastReadPage = st.curOpa.page;
 
                 break;
 
@@ -235,10 +287,6 @@ void Mtd::task()
             default:
                 break;
             }
-
-            //xEventGroupSetBits(MTDLockEventGroup , (1 << st.curOpa.BLock));
-            Clk::exitSlow();
-
         }
 
     }
@@ -333,7 +381,6 @@ int Mtd::readPhyPage(uint32_t page, uint32_t offset, uint32_t len, uint8_t *buff
     }
     MTD_INFO("POST READ CMD, queue num:%lx\n",uxQueueGetQueueNumber(st.opQueue));
 
-    g_mtd_read_cnt++;
     xTaskNotifyStateClear(NULL);
 
     xQueueSend(st.opQueue, &newOpa, portMAX_DELAY);
@@ -458,7 +505,6 @@ int Mtd::readPhyPageMeta(uint32_t page, uint32_t len, uint8_t *buffer)
     newOpa.needToMoveData = false;
     newOpa.task = xTaskGetCurrentTaskHandle();
 
-    g_mtd_read_cnt++;
     while (!st.deviceInited)
     {
         vTaskDelay(2);
