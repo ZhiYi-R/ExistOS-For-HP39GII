@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Vm/mapList.c
+ * @file Bootloader/Vm/mapList.cpp
  * @brief Memory map list management
  */
 

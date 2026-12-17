@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Hal/board_up.c
- * @brief board_up module
+ * @file Bootloader/Hal/board_up.cpp
+ * @brief Board initialization and polling wait helpers
  */
 
 

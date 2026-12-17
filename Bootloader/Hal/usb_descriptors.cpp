@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Hal/usb_descriptors.c
- * @brief usb_descriptors module
+ * @file Bootloader/Hal/usb_descriptors.cpp
+ * @brief TinyUSB device and configuration descriptors
  */
 
 /* 

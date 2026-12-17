@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Hal/interrupt_up.c
- * @brief interrupt_up module
+ * @file Bootloader/Hal/interrupt_up.cpp
+ * @brief IRQ dispatch and controller interface
  */
 
 
@@ -26,8 +26,7 @@ void up_register_ISR(IRQNumber ISRNum, IRQTypes IRQType, IRQCallback cb)
 }
 */
 
-// These ISR callbacks are defined extern "C" in the (now C++) drivers; the
-// up_isr() dispatcher calls them by name, so declare them with C linkage too.
+// ISR callbacks defined with C linkage in the peripheral drivers.
 extern "C" {
 void usb_dcd_isr(void);
 
@@ -46,10 +45,7 @@ void up_isr(void) {
     switch (CurrentIRQNumber)
     {
     case HW_IRQ_TIMER0:
-        // TIMER0 is the FreeRTOS tick source: clear the timer IRQ and drive the
-        // scheduler tick inline (hot ISR path). Deliberately not routed through
-        // Timer::ackIRQ()/up_TimerTick() -- that would emit an extra bl and is not
-        // bit-identical, so the dead parallel ack chain was removed, not wired.
+        // Acknowledge TIMER0 and advance the FreeRTOS tick inline on the hot ISR path.
         reg::TIMROT_TIMCTRLn::clr(0, reg::TIMROT_TIMCTRLn_::IRQ::mask);
         if( xTaskIncrementTick() != pdFALSE )
 	    {	

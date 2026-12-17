@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/boot/services/key_service.c
+ * @file Bootloader/boot/services/key_service.cpp
  * @brief key_service module
  */
 

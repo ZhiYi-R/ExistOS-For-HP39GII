@@ -1,26 +1,6 @@
 /**
  * @file Bootloader/drivers/stmp_board.cpp
- * @brief Board bring-up / timing / identity driver — pure-static @c Board singleton.
- *
- * Phase 3.B of the HAL C++23 migration. The @c Board class is now declared in
- * stmp_board.hpp; this file carries its out-of-line method definitions and the one
- * piece of board state, @c boardTick (a @c private @c static @c inline member with
- * no cross-TU reference). The eight one-shot sub-block init helpers stay @c private
- * @c always_inline so -Os folds them into @c Board::init, and @c init itself stays
- * @c always_inline folded into the @c portBoardInit bring-up seam.
- *
- * Three stateless cross-cutting leaf primitives stay free @c extern @c "C"
- * functions: @c nsToCycles (a pure units helper used by name from lcdif/gpmi),
- * and @c portDelayus / @c portDelayms (hot busy-wait primitives called from five
- * other TUs). They hold no board state, so encapsulating them buys nothing.
- *
- * The surviving @c extern @c "C" shims are the hard seams only: @c portBoardGetTime_us
- * / @c portBoardGetTime_ms (SWI reads from vectors.c), @c portBoardReset (stub.c),
- * @c portBoardGetTick / @c portBoardResetTick (FreeRTOSConfig.h run-time-stats
- * macros), and @c portBoardInit (bring-up). Their tiny accessors are @c inline so
- * -Os folds each into its shim bit-for-bit. The migratable @c portBoardGetTime_s /
- * @c portGetBatterVoltage_mv / @c portGetBatteryMode / @c portGetPWRSpeed shims are
- * gone: their C++ callers now invoke @c Board:: directly.
+ * @brief STMP3770 board initialization, timing, and power/reset implementation.
  */
 
 #include "stmp_board.hpp"
@@ -29,8 +9,6 @@
 #include "reg_model.hpp"
 #include "reg_values.hpp"
 
-// Stateless cross-cutting leaf utility (see file banner): used by name from
-// lcdif/gpmi, holds no board state, so it stays a free extern "C" function.
 uint64_t nsToCycles(uint64_t nstime, uint64_t period, uint64_t min)
 {
     uint64_t k = 0;
@@ -38,16 +16,6 @@ uint64_t nsToCycles(uint64_t nstime, uint64_t period, uint64_t min)
     return (k > min) ? k : min;
 }
 
-// ---------------------------------------------------------------------------
-// Board timing / identity accessors (class declared in stmp_board.hpp).
-//
-// getTime_us/ms, getTick, resetTick and reset are reached only through their
-// kept extern "C" shims in this TU, so they are `inline` here: -Os folds each
-// into its shim bit-for-bit (getTime_ms also into getTick/resetTick), leaving no
-// standalone symbol, exactly as the in-class inline defs did. getTime_s /
-// getBatteryVoltage_mv / getBatteryMode are now called directly via Board:: from
-// other TUs, so they are ordinary out-of-line external methods.
-// ---------------------------------------------------------------------------
 inline uint32_t Board::getTime_us() { return reg::DIGCTL_MICROSECONDS::rd(); }
 inline uint32_t Board::getTime_ms() { return reg::RTC_MILLISECONDS::rd(); }
 inline uint32_t Board::getTick()    { return getTime_ms() - boardTick; }
@@ -319,8 +287,6 @@ inline void Board::init()
 
 }
 
-// Stateless cross-cutting leaf busy-wait primitives (see file banner): hot, used
-// by name from five other TUs, no board state -> stay free extern "C" functions.
 void portDelayus(uint32_t us)
 {
     uint32_t start;
@@ -341,14 +307,7 @@ void portDelayms(uint32_t ms)
     }
 }
 
-// ---------------------------------------------------------------------------
-// Surviving extern "C" seams — hard C / config / bring-up boundaries only.
-// portBoardGetTime_us/ms are SWI reads from vectors.c; portBoardReset from stub.c;
-// portBoardGetTick / portBoardResetTick are FreeRTOSConfig.h run-time-stats macros;
-// portBoardInit is the bring-up entry. Each accessor folds into its shim
-// bit-for-bit. The portBoardGetTime_s / portGetBatterVoltage_mv / portGetBatteryMode
-// / portGetPWRSpeed shims are gone — their C++ callers now invoke Board:: directly.
-// ---------------------------------------------------------------------------
+// C entry points referenced from vectors.c, stub.c, FreeRTOSConfig.h, and board_up.cpp.
 extern "C" uint32_t portBoardGetTime_us()       { return Board::getTime_us(); }
 extern "C" uint32_t portBoardGetTime_ms()       { return Board::getTime_ms(); }
 extern "C" uint32_t portBoardGetTick()          { return Board::getTick(); }

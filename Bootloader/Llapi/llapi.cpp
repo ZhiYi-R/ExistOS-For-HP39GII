@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Llapi/llapi.c
+ * @file Bootloader/Llapi/llapi.cpp
  * @brief Low-level API SWI handler implementation
  */
 

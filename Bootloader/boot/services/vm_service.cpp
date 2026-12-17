@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/boot/services/vm_service.c
+ * @file Bootloader/boot/services/vm_service.cpp
  * @brief vm_service module
  */
 

@@ -43,9 +43,7 @@ typedef struct pageFaultInfo_t
     uint32_t FaultPC;
 }pageFaultInfo_t;
 
-// The VM manager API is called by name from still-C TUs (start.c, llapi.c,
-// vm_service.c, vectors.c). Keep C linkage so those callers resolve the
-// unmangled symbols now that vmMgr is compiled as C++.
+// Called from vectors.c (C) and Bootloader C++ TUs.
 #ifdef __cplusplus
 extern "C" {
 #endif

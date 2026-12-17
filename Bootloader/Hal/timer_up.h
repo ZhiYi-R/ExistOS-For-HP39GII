@@ -9,12 +9,7 @@
 #include <stdbool.h>
 #include "interrupt_up.h"
 
-// The timer driver is the (now C++) Timer class (drivers/timer/stmp_timer.hpp).
-// The only seam still reached by name is up_TimerSetup, called from the FreeRTOS
-// port layer (External/.../port.c xPortStartScheduler) to start the tick timer;
-// it keeps C linkage. The tick itself is acknowledged and serviced inline in the
-// up_isr dispatcher (Hal/interrupt_up.cpp), so the former portAckTimerIRQ /
-// up_TimerTick ack helpers are gone.
+// up_TimerSetup is called from FreeRTOS port.c (xPortStartScheduler).
 #ifdef __cplusplus
 extern "C" {
 #endif

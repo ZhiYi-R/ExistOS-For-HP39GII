@@ -1,18 +1,6 @@
 /**
  * @file Bootloader/Hal/FTL_up.hpp
- * @brief Flash Translation Layer — pure-static singleton class over Dhara + Mtd.
- *
- * Phase 3.5c of the HAL C++23 migration folds the former free `FTL_*()` API and
- * its file-scope state into the pure-static @c Ftl class. The layer sits on top
- * of the @c Mtd NAND service (mtd_up.hpp) and the vendored Dhara map/journal.
- *
- * Dhara seam: Dhara is a vendored C library with no @c extern "C" guards of its
- * own, and its map/journal layers call the seven @c dhara_nand_* page primitives
- * @e by @e name. Those callbacks therefore stay free @c extern "C" functions
- * (declared via map.h under C linkage below) and are granted @c friend access so
- * they can reach @c Ftl's private NAND geometry / scratch state directly — the
- * same hard-seam treatment the GPMI ISRs get in stmp_gpmi.hpp. The FTL stays
- * Dhara-native; no custom remap layer (see the rejected spare-block experiment).
+ * @brief Flash Translation Layer over Dhara and Mtd.
  */
 #pragma once
 
@@ -28,11 +16,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "mtd_up.hpp"   // mtdInfo_t + Mtd::*
+#include "mtd_up.hpp"
 
-// Dhara has no extern "C" guards of its own. Pull its headers under C linkage so
-// this (C++) TU both calls dhara_map_*/dhara_strerror with the right names and
-// exports its dhara_nand_* callbacks unmangled for Dhara to dispatch by name.
+// Dhara headers have no extern "C" guards; wrap so calls and callbacks use C linkage.
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -74,13 +60,6 @@ typedef struct PartitionInfo_t
   uint32_t Sectors[4];
 }PartitionInfo_t;
 
-// ---------------------------------------------------------------------------
-// Dhara NAND callbacks: dispatched by name from the vendored Dhara map/journal
-// (C, no extern "C" guard of its own), so they keep C linkage and unmangled
-// names. They are declared by the wrapped map.h include above; Ftl friends them
-// below and they are defined out-of-line in FTL_up.cpp where they reach Ftl::st.
-// ---------------------------------------------------------------------------
-
 class Ftl {
 public:
     static int  init();
@@ -101,35 +80,27 @@ public:
     static PartitionInfo_t *getPartitionInfo();
 
 private:
-    // ---- shared state (was file-scope statics) --------------------------
-    // Grouped into one object so this originally-contiguous .bss block keeps its
-    // section-anchor base+offset codegen: separate `static inline` members are
-    // distinct COMDAT symbols the compiler cannot prove adjacent, so each co-
-    // accessed scalar would otherwise cost its own address load. Every field is
-    // zero-initialised, so the aggregate lands in .bss with no global ctor. The
-    // dhara_nand_* friends reach these as Ftl::st.* .
+    // Group co-accessed .bss state into one aggregate for base+offset addressing.
     struct State {
-        QueueHandle_t      opQueue;       // was FTL_Operates_Queue
-        mtdInfo_t         *mtdinfo;       // was pMtdinfo
+        QueueHandle_t      opQueue;
+        mtdInfo_t         *mtdinfo;
         struct dhara_nand  nandDevice;
-        struct dhara_map   ftlMap;        // was FTLmap
-        PartitionInfo_t   *partitionInfo; // was PartitionInfo
+        struct dhara_map   ftlMap;
+        PartitionInfo_t   *partitionInfo;
         FTL_Operates       curOpa;
-        uint32_t           maxFtlPages;   // was max_ftl_pages
-        uint32_t           meta;          // dhara_nand_is_bad/mark_bad scratch
+        uint32_t           maxFtlPages;
+        uint32_t           meta;
         bool               inited;
 #ifdef PR_FTL_TIMING_STATUS
-        uint32_t           rdt;           // was ftl_rdt
-        uint32_t           wrt;           // was ftl_wrt
+        uint32_t           rdt;
+        uint32_t           wrt;
 #endif
     };
     static inline State st{};
 
-    // Dhara map's page-scratch buffer (kept as its own aligned symbol, matching
-    // the baseline file-scope static it replaces).
     static inline uint8_t PageBuffer[2048] __attribute__((aligned(4)));
 
-    // ---- Dhara seam friends: the seven page primitives reach Ftl::st ----
+    // Dhara NAND callbacks (declared in map.h).
     friend int  ::dhara_nand_is_bad(const struct dhara_nand *n, dhara_block_t b);
     friend void ::dhara_nand_mark_bad(const struct dhara_nand *n, dhara_block_t b);
     friend int  ::dhara_nand_erase(const struct dhara_nand *n, dhara_block_t b, dhara_error_t *err);

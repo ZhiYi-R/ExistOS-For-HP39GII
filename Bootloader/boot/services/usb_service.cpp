@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/boot/services/usb_service.c
+ * @file Bootloader/boot/services/usb_service.cpp
  * @brief usb_service module
  */
 

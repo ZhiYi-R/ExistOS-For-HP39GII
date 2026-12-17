@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_gpmi.c
+ * @file Bootloader/drivers/stmp_gpmi.cpp
  * @brief GPMI NAND flash controller driver
  */
 
@@ -38,12 +38,7 @@
 #define NAND_CMD_STATUS 0x70
 
 
-// Write-only reserved-block scratch: filled with 0xFF by interfaceInit() and
-// never read. As a file-scope `static` it keeps internal linkage, so -Os proves
-// the fill dead and eliminates it exactly as the pre-class code did. Promoting
-// it to a `static inline` class member would give it vague (COMDAT) linkage, on
-// which the compiler can no longer prove deadness -- materialising a spurious
-// 128-byte memset. It holds no live state the class needs, so it stays here.
+// File-scope internal linkage lets -Os eliminate the write-only 0xFF fill.
 static uint32_t ReserveBlock[32];
 
 
@@ -1181,8 +1176,6 @@ void Gpmi::GPMI_GetNANDInfo(mtdInfo_t *mtdinfo)
 
 }
 
-// portMTD_ISR / portMTD_DMA_ISR / portMTD_ECC_ISR are dispatched by name from
-// interrupt_up.c (stays C until its phase); keep C linkage on the definitions.
 extern "C" void portMTD_ISR()
 {
 
@@ -1361,9 +1354,3 @@ void Gpmi::copyPage(uint32_t src, uint32_t dst)
 {
     GPMI_CopyPage(src, dst);
 }
-
-// The eight public methods above are plain out-of-line definitions (not
-// `inline`): the MTD service layer (Mtd, Hal/mtd_up.cpp) links against their
-// real symbols and drives the NAND through Gpmi:: directly, so the former
-// portMTD* extern "C" forwarding shims were removed in the Phase 3.5b layer
-// merge.

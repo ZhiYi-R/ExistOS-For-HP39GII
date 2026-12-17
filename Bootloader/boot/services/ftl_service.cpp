@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/boot/services/ftl_service.c
+ * @file Bootloader/boot/services/ftl_service.cpp
  * @brief ftl_service module
  */
 

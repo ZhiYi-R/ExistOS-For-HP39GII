@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Src/msc_disk.c
+ * @file Bootloader/Src/msc_disk.cpp
  * @brief USB mass storage disk implementation
  */
 
@@ -372,11 +372,7 @@ int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset, void *buff
     return bufsize;
 }
 
-// parseCDCCommand is defined in start.c (stays C until its own phase); keep the
-// forward declaration extern "C" so this call resolves the unmangled symbol.
 extern "C" void parseCDCCommand(char *cmd);
-// MscSetCmd is called by name from parseCDCCommand() in start.c (stays C);
-// define it with C linkage so that caller resolves the unmangled symbol.
 extern "C" void MscSetCmd(const char *cmd) {
     memset(MscCmdBuf, 0, sizeof(MscCmdBuf));
     if (!cmd)

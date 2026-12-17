@@ -1,26 +1,6 @@
 /**
  * @file Bootloader/drivers/display/display_up.hpp
- * @brief Display graphics / operation-queue layer — pure-static @c Display singleton.
- *
- * Phase 3.5a of the HAL C++23 migration folds the former free @c DisplayXxx()
- * API (formerly declared @c extern "C" in the now-removed Hal/display_up.h) onto
- * this class. @c Display
- * is the graphics + operation-queue layer; it sits over the @c Lcdif hardware
- * class (drivers/display/stmp_lcdif.hpp) and is reached only from C++ translation
- * units, so no @c extern "C" seam is needed — every former @c DisplayXxx caller
- * now calls @c Display::xxx by name.
- *
- * The driver's file-scope state (the FreeRTOS operation queue and the indicator
- * latch bits) is encapsulated as private @c static @c inline members: it lands
- * in @c .bss with no global constructor, matching the previous globals bit for
- * bit. The two inner span helpers and the @c DispOpa / @c DisplayOpaQueue_t
- * queue-message types stay file-scope in display_up.cpp — they are pure
- * implementation detail the public API does not expose, and keeping the helpers
- * internal preserves the compiler's inline-and-discard of them.
- *
- * @c g_lcd_contrast is deliberately NOT a member: it is a cross-cutting global
- * shared by start.cpp (the contrast hot-key writer) and stmp_lcdif.cpp (the
- * @c Lcdif reader), so it stays a free global to avoid a Display<->Lcdif cycle.
+ * @brief Display graphics and operation-queue service over Lcdif.
  */
 #pragma once
 
@@ -44,24 +24,16 @@ public:
     static void fillBox(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c);
     static void setIndicate(int Indicate, int batInd);
 
-    // ---- lifecycle ----------------------------------------------------------
-    static void interfaceInit();   // bring up the Lcdif interface (boardInit)
-    static void init();            // create the queue + device-init the panel
-    static void task();            // the display task: drains the queue forever
+    static void interfaceInit();
+    static void init();
+    static void task();
 
 private:
-    // Retained (declared-nowhere, caller-less) legacy entry; kept so the fold is
-    // a pure structural rename rather than a dead-code prune.
     static void fillBoxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c);
 
-    // ---- encapsulated file-scope state (zero-init .bss, no global ctor) ------
     static inline QueueHandle_t opaQueue;
 
-    // The four indicator latches are read/written together in setIndicate() and
-    // the task loop. Grouped into one object so this co-accessed block keeps its
-    // single base-register + offset codegen: as separate `static inline` members
-    // they are distinct COMDAT symbols the compiler cannot prove adjacent, so
-    // each costs its own address load (the same trap documented on AudioOut::st).
+    // Group co-accessed indicator latches into one aggregate for base+offset addressing.
     struct IndicatorState {
         uint32_t indicator;
         uint32_t battery;

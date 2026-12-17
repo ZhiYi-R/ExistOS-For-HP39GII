@@ -1,15 +1,6 @@
 /**
  * @file Bootloader/drivers/stmp_lradc.cpp
- * @brief LRADC driver — pure-static @c Lradc singleton.
- *
- * The LRADC driver is the @c Lradc pure-static singleton (declared in
- * stmp_lradc.hpp). Its three operations are ordinary out-of-line static methods,
- * called directly by their C++ consumers as @c Lradc::init / @c Lradc::enable /
- * @c Lradc::convCh.
- *
- * @c port_LRADC_IRQ is dispatched by name from the C interrupt unit and touches
- * no class state, so it stays a plain @c extern @c "C" free function holding its
- * own logic.
+ * @brief STMP3770 LRADC driver implementation.
  */
 
 
@@ -85,10 +76,6 @@ uint32_t Lradc::convCh(uint32_t ch, uint32_t samples)
 
 }
 
-// ---------------------------------------------------------------------------
-// port_LRADC_IRQ is dispatched by name from interrupt_up.c (stays C); it touches
-// no Lradc state, so it stays a free extern "C" function holding its logic.
-// ---------------------------------------------------------------------------
 extern "C" void port_LRADC_IRQ(uint32_t ch)
 {
 

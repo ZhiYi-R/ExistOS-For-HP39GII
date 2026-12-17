@@ -1,30 +1,14 @@
 /**
  * @file Bootloader/drivers/stmp_gpmi.hpp
- * @brief GPMI NAND flash controller — pure-static singleton class.
- *
- * Phase 2 of the HAL C++23 migration: the file-scope shared state of the GPMI
- * driver (operation/copy/ECC flags, DMA descriptor chains, scratch buffers) is
- * encapsulated as @c Gpmi private @c static @c inline members. The three GPMI
- * interrupt seams are dispatched by name from up_isr() and therefore keep C
- * linkage; they are declared just below and granted @c friend access so they can
- * operate on that private state directly.
- *
- * Phase 3.5b merged the MTD service layer (Hal/mtd_up) onto this driver: the
- * @c Mtd class (mtd_up.hpp) calls these public methods directly, so the former
- * @c portMTD* extern "C" forwarding shims are gone. The three ISRs below call
- * @c Mtd::upOpaFin() to latch the ECC result and wake the blocked MTD task.
+ * @brief STMP3770 GPMI NAND flash controller driver.
  */
 #pragma once
 
 #include <stdint.h>
 #include <stdbool.h>
 
-#include "mtd_up.hpp"   // mtdInfo_t + Mtd::upOpaFin
+#include "mtd_up.hpp"
 
-// ---------------------------------------------------------------------------
-// Hardware-description types (namespace scope so the extern "C" ISR seams can
-// name the GPMI_Operation enumerators without qualification).
-// ---------------------------------------------------------------------------
 typedef struct GPMI_DMA_Desc
 {
     // DMA related fields
@@ -58,10 +42,7 @@ typedef enum {
     GPMI_OPA_COPY
 } GPMI_Operation;
 
-// ---------------------------------------------------------------------------
-// Interrupt seams: up_isr() in interrupt_up.cpp dispatches these by name, so
-// they keep C linkage. Declared before Gpmi so the class can friend them.
-// ---------------------------------------------------------------------------
+// Interrupt callbacks dispatched from interrupt_up.cpp.
 extern "C" {
 void portMTD_ISR();
 void portMTD_DMA_ISR();
@@ -80,7 +61,6 @@ public:
     static void copyPage(uint32_t src, uint32_t dst);
 
 private:
-    // ---- shared state (was file-scope statics) --------------------------
     static inline GPMI_Timing_t defaultTiming =
     {
             .tPROG_us = 15,
@@ -107,12 +87,7 @@ private:
     static inline uint32_t GPMI_DataBuffer[ 2048 / 4 ] __attribute__((aligned(4)));
     static inline uint32_t GPMI_AuxiliaryBuffer[ 512 / 4 ] __attribute__((aligned(4)));
 
-    // ---- shared scalar runtime state -----------------------------------
-    // Touched by the three GPMI ISRs *and* the operation methods. Grouped into
-    // one object so this originally-contiguous .bss block keeps its section-
-    // anchor base+offset codegen: separate `static inline` members are distinct
-    // COMDAT symbols the compiler cannot prove adjacent, so each would cost its
-    // own address load. The ISRs reach these through friendship as Gpmi::st.* .
+    // Group co-accessed .bss state into one aggregate for base+offset addressing.
     struct SharedState {
         volatile bool           ECC_FIN;
         volatile GPMI_Operation GPMI_curOpa;
@@ -130,7 +105,6 @@ private:
     };
     static inline SharedState st{};
 
-    // ---- internal helpers (were file-scope static functions) -----------
     static void GPMI_EnableDMAChannel(bool enable);
     static void GPMI_ResetDMAChannel();
     static void GPMI_SetAccessTiming(GPMI_Timing_t timing);
@@ -146,8 +120,6 @@ private:
     static void NAND_Reset();
     static void GPMI_GetNANDInfo(mtdInfo_t *mtdinfo);
 
-    // ---- interrupt friends: the three GPMI ISRs operate on the private
-    //      shared state above ------------------------------------------------
     friend void ::portMTD_ISR();
     friend void ::portMTD_DMA_ISR();
     friend bool ::portMTD_ECC_ISR();

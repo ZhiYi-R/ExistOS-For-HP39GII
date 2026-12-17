@@ -1,20 +1,12 @@
 /**
  * @file Bootloader/drivers/display/stmp_lcdif.cpp
- * @brief LCDIF display controller driver
- *
- * Migrated to the typed register model. APBH_CTRL0/CTRL1, LCDIF_CTRL1 and the
- * PINCTRL_MUXSEL* registers carry MMIO atomic SET/CLR -> reg::*::set/clr; the
- * multi-field BF_CSk forms keep a single clr(|masks)+set(|vals) shape over them.
- * LCDIF_TIMING and CLKCTRL_PIX have only software-RMW SET/CLR, so their BF_CSk /
- * BF_CLR expand to wr(rd()&~..) / wr(rd()|..). APBH_CHn_NXTCMDAR/SEMA field
- * writes are plain bitfield stores. DMA-descriptor command words are pure value
- * synthesis (BV_FLD -> reg::APBH_CHn_CMD_::COMMAND::val(... _sym ...)), never MMIO.
+ * @brief STMP3770 LCDIF display controller driver implementation.
  */
 
 #include "stmp_lcdif.hpp"
 #include "stmp_board.hpp"
 
-#include <string.h>   // memset/memcpy -- were pulled in transitively via the old display_up.h
+#include <string.h>
 
 #include "reg_model.hpp"
 #include "reg_values.hpp"
@@ -83,19 +75,8 @@ static struct LCDIF_Timing_t defaultTiming =
         .minOpaTime_us = 10,
         .minReadBackTime_us = 30};
 
-// DMA-descriptor scratch chains driven by the LCDIF_Write*/Read* transfer
-// primitives below: per-transfer command scratchpads, not observable driver
-// state, so -- like the LCDIF_check*/Enable/Reset register leaves -- they stay
-// file-scope statics rather than private members.
 static LCDIF_DMADesc chains_wr;
 static LCDIF_DMADesc chains_emitIRQ;
-
-// Lcdif pure-static singleton is declared in stmp_lcdif.hpp (which also forward-
-// declares its ISR friend portDISP_ISR). The file-scope DMA-descriptor scratch
-// chains above and the register-driving transfer/poll leaves below hold no
-// observable state, so -- like board.cpp's nsToCycles -- they stay file-scope
-// statics here; this also keeps LCDIF_WriteCMD's len==1 constprop clone, which a
-// private member + qualified access would spill into a register move per command.
 
 void Lcdif::interfaceInit() {
     reg::PINCTRL_MUXSEL2::clr(
@@ -360,7 +341,6 @@ static void LCDIF_ReadDAT(uint8_t *dat, uint32_t len) {
 
 #define BigEnd16(x) ((((x & 0xFFFF) << 8) | ((x & 0xFFFF) >> 8)))
 
-// Dispatched by name from interrupt_up.c (stays C); keep C linkage.
 extern "C" void portDISP_ISR() {
     if (!reg::APBH_CTRL1::B().CH0_CMDCMPLT_IRQ) {
         INFO("LCDIF ERR IRQ, Overflow:%d, Underflow:%d\n",

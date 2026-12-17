@@ -51,9 +51,7 @@ typedef struct LLAPI_KBD_t
     uint8_t press;
 }LLAPI_KBD_t;
 
-// The low-level API is called by name from still-C TUs (start.c, vectors.c).
-// Keep C linkage so those callers resolve the unmangled symbols now that llapi
-// is compiled as C++.
+// Called from vectors.c (C).
 #ifdef __cplusplus
 extern "C" {
 #endif

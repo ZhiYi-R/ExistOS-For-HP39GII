@@ -1,22 +1,6 @@
 /**
  * @file Bootloader/drivers/timer/stmp_timer.cpp
- * @brief Timer (TIMROT) driver — pure-static @c Timer singleton (definitions).
- *
- * The @c Timer class is declared in stmp_timer.hpp; this file carries the method
- * definitions and the reload-value state.
- *
- * Uses the typed register model. TIMROT_ROTCTRL / TIMROT_TIMCTRLn carry atomic
- * SET/CLR aliases, so BF_SET/CLR and BF_CS1n become reg::*::set/clr.
- * TIMROT_TIMCOUNTn has no atomic alias (its legacy SET/CLR are software RMW on
- * .U), so its field writes are bitfield stores / read-modify-write -- identical
- * to the BW_/BF_CS1n expansions they replace.
- *
- * @c init / @c getTimer / @c setPeriod / @c enableIRQ / @c enable are ordinary
- * out-of-line static methods, called directly by @c up_TimerSetup; their old
- * portTimer* forwarding shims (and the dead portGetTimerNum / Timer::getNum) are
- * gone. The TIMER0 tick IRQ is acked + serviced inline in the up_isr dispatcher
- * (Hal/interrupt_up.cpp), so the former Timer::ackIRQ / portAckTimerIRQ ack chain
- * is gone -- routing the hot ISR path through it was not bit-identical.
+ * @brief STMP3770 TIMROT timer driver implementation.
  */
 
 

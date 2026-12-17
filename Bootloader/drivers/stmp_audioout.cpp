@@ -1,26 +1,6 @@
 /**
  * @file Bootloader/drivers/stmp_audioout.cpp
- * @brief Audio output driver — pure-static singleton class.
- *
- * Phase 2 of the HAL C++23 migration: the file-scope state of the audio driver
- * (the two PCM ping-pong buffers, their completion flags, the play flag and the
- * DMA descriptor) is encapsulated as @c AudioOut private @c static @c inline
- * members. This peripheral is the migration's dual-context case: the same
- * private state is touched from two unrelated execution contexts ---
- *   - @c portDAC_IRQ — the DAC DMA completion interrupt, dispatched by name from
- *     up_isr() in interrupt_up.cpp (hence C linkage);
- *   - @c is_pcm_buffer_idle / @c pcm_buffer_load — the arm_do_swi audio fast path,
- *     forward-declared and called by name from the C translation unit vectors.c
- *     (hence C linkage).
- * All three are granted @c friend access so they can operate on that private
- * state directly. Phase 3.C folds the former @c stmp_audio_init shim away: the
- * @c AudioOut class is declared in stmp_audioout.hpp and boardInit calls
- * @c AudioOut::init() by name, so this file carries only the method and seam
- * definitions.
- *
- * The whole driver is gated on @c ENABLE_AUIDIOOUT, which is not defined in any
- * current build; the encapsulation is purely structural and changes no codegen
- * in the shipped image.
+ * @brief Audio output driver implementation.
  */
 
 #include <stdio.h>

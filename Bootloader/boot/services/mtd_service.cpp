@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/boot/services/mtd_service.c
+ * @file Bootloader/boot/services/mtd_service.cpp
  * @brief mtd_service module
  */
 

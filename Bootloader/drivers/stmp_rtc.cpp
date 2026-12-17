@@ -1,16 +1,6 @@
 /**
  * @file Bootloader/drivers/stmp_rtc.cpp
- * @brief RTC driver — pure-static @c Rtc singleton (definitions).
- *
- * The @c Rtc class is declared in stmp_rtc.hpp; this file carries the method
- * definitions and the two @c extern @c "C" SWI seams. The peripheral is
- * stateless (no file-scope data), so there is nothing to @c friend.
- *
- * @c init() is an ordinary out-of-line static method, called directly by
- * @c boardInit (the rtc_init / portRTC_init thin wrappers are gone). The
- * @c getSeconds / @c setSeconds accessors are defined @c inline so the kept
- * @c rtc_get_seconds / @c rtc_set_seconds shims (reached by name from vectors.c's
- * arm_do_swi fast path) fold to the bare register access bit-for-bit.
+ * @brief STMP3770 RTC driver implementation.
  */
 
 #include "stmp_rtc.hpp"
@@ -51,12 +41,7 @@ void Rtc::init()
     while (reg::RTC_STAT::B().NEW_REGS);
 }
 
-// ---------------------------------------------------------------------------
-// extern "C" SWI seams (declared in stmp_rtc.hpp; reached by name from the C
-// translation unit vectors.c's arm_do_swi fast path). start.cpp reaches the
-// counter read through rtc_get_seconds too. The inline getSeconds/setSeconds
-// above fold into these so the emitted ldr/str is the pre-class path.
-// ---------------------------------------------------------------------------
+// C entry points referenced from vectors.c and start.cpp.
 extern "C" uint32_t rtc_get_seconds()
 {
     return Rtc::getSeconds();

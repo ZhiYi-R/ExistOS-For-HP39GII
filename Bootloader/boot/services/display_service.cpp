@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/boot/services/display_service.c
+ * @file Bootloader/boot/services/display_service.cpp
  * @brief display_service module
  */
 

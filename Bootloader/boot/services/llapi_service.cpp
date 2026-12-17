@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/boot/services/llapi_service.c
+ * @file Bootloader/boot/services/llapi_service.cpp
  * @brief llapi_service module
  */
 

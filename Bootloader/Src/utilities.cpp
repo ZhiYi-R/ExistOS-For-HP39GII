@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Src/utilities.c
+ * @file Bootloader/Src/utilities.cpp
  * @brief Bootloader utility functions
  */
 

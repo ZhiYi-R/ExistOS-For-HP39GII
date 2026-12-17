@@ -1,17 +1,6 @@
 /**
  * @file Bootloader/drivers/stmp_power.cpp
- * @brief Power management driver — pure-static @c Power singleton.
- *
- * The power driver is the @c Power pure-static singleton (declared in
- * stmp_power.hpp). Its three operations are ordinary out-of-line static methods,
- * called directly by their C++ consumers as @c Power::init / @c Power::chargeEnable
- * / @c Power::powerOff.
- *
- * Two things are intentionally NOT class members. @c g_chargeEnable is a cross-TU
- * data seam: vectors.c (which stays C) and start.cpp read it by name via
- * `extern bool g_chargeEnable`, so it must remain a global-scope (unmangled)
- * symbol. @c portPowerIRQ is dispatched by name from the C interrupt unit and
- * touches no class state, so it stays a plain @c extern @c "C" free function.
+ * @brief STMP3770 power and charger driver implementation.
  */
 
 #include "stmp_power.hpp"
@@ -27,7 +16,6 @@
 #define CONFIG_ENABLE_USB_CHARGING 0
 #endif
 
-// Cross-TU data seam (see file banner): must stay a global-scope symbol.
 bool g_chargeEnable = false;
 
 void Power::chargeEnable(bool enable)
@@ -257,10 +245,6 @@ void Power::init()
 
 }
 
-// ---------------------------------------------------------------------------
-// portPowerIRQ is dispatched by name from interrupt_up.c (stays C); it touches
-// no Power state, so it stays a free extern "C" function holding its logic.
-// ---------------------------------------------------------------------------
 extern "C" void portPowerIRQ(uint32_t nirq)
 {
     switch (nirq)

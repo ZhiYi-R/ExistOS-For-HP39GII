@@ -39,9 +39,7 @@ typedef struct
     IRQCallback cb;
 }IRQList;
 
-// The IRQ controller HAL is shared across the C/asm boundary: up_isr is invoked
-// from the naked vector in vectors.c (stays C), portEnableIRQ is called from the
-// C++ drivers, and the rest from board/start C code -- keep C linkage.
+// Shared across C/asm interrupt entry (vectors.c) and C++ drivers.
 #ifdef __cplusplus
 extern "C" {
 #endif

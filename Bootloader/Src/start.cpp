@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Src/start.c
+ * @file Bootloader/Src/start.cpp
  * @brief Bootloader startup and initialization
  */
 
@@ -47,16 +47,7 @@
 #include "boot/core/boot_manager.h"
 #include "boot/services/services.h"
 
-// --- C-linkage seams -------------------------------------------------------
-// These functions are defined below but referenced by name from C/asm TUs or
-// the FreeRTOS C kernel, so they must keep C linkage. Declaring them extern "C"
-// before their definitions propagates C linkage to those definitions:
-//   _startup                      <- boot_manager.c _boot() asm branch
-//   vApplication*Hook / *Memory   <- FreeRTOS kernel (C)
-//   waitIRQ / VM_Unconscious      <- vectors.c (stays C)
-//   parseCDCCommand               <- msc_disk.cpp (extern "C" caller)
-//   capt_ON_Key                   <- keyboard_up.cpp (extern "C" caller)
-// (tud_cdc_* callbacks already get C linkage from tusb.h's own guards.)
+// C entry points referenced by boot_manager.c, FreeRTOS, vectors.c, and drivers.
 extern "C" {
 void _startup();
 void vApplicationIdleHook(void);
@@ -70,7 +61,6 @@ void VM_Unconscious(TaskHandle_t task, const char *res, uint32_t address);
 void parseCDCCommand(char *cmd);
 int capt_ON_Key(int ck, int cp);
 }
-// ---------------------------------------------------------------------------
 
 TaskHandle_t pDispTask = NULL;
 TaskHandle_t pStatusPrintTask = NULL;

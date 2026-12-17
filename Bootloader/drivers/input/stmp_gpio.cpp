@@ -1,20 +1,6 @@
 /**
  * @file Bootloader/drivers/input/stmp_gpio.cpp
- * @brief GPIO keyboard-matrix driver — pure-static @c Keyboard singleton.
- *
- * The input driver is the @c Keyboard pure-static singleton (declared in
- * stmp_gpio.hpp). Its four operations are ordinary out-of-line static methods,
- * called directly by their C++ consumers as @c Keyboard::gpioInit / @c scan /
- * @c isKeyDown / @c getChangedKey. The scan matrices and the pending-change
- * latch are @c private @c static state, grouped into one @c State aggregate so
- * -Os keeps the original shared-base @c .bss addressing.
- *
- * @c set_row_line / @c read_col_line stay @c private @c always_inline helpers
- * with a single (loop-body) call site, folded into the scan path exactly as the
- * original file-scope @c static helpers were.
- *
- * The keyboard is polled from @c key_task, so it owns no ISR and there is no
- * @c extern @c "C" seam: the legacy @c portKeyboard* / @c portKey* shims are gone.
+ * @brief GPIO keyboard-matrix driver implementation.
  */
 
 

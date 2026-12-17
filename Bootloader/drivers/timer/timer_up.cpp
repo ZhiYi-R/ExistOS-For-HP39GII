@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/drivers/timer/timer_up.c
- * @brief timer_up module
+ * @file Bootloader/drivers/timer/timer_up.cpp
+ * @brief FreeRTOS tick timer setup
  */
 
 #include "FreeRTOS.h"

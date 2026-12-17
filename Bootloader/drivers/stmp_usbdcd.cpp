@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_usbdcd.c
+ * @file Bootloader/drivers/stmp_usbdcd.cpp
  * @brief USB DCD driver
  */
 
@@ -264,24 +264,9 @@ typedef struct {
     dcd_qtd_t qtd[QHD_MAX] TU_ATTR_ALIGNED(32); // for portability, TinyUSB only queue 1 TD for each Qhd
 } dcd_data_t;
 
-// bus_reset is a file-local helper that touches the (now private) _dcd_data; it
-// is forward-declared here so UsbDcd can befriend it. It stays a file-scope
-// `static` (internal-linkage) function so -Os keeps inlining it into its sole
-// caller (dcd_int_handler) and discarding the out-of-line copy -- making it a
-// member would give it external linkage and force a standalone emission.
+// Internal linkage lets -Os inline bus_reset into dcd_int_handler.
 static void bus_reset(uint8_t rhport);
 
-// USB device-controller driver -- pure-static singleton owning the one piece of
-// mutable state: the QHD/QTD DMA list shared between the ISR (dcd_int_handler)
-// and thread context (dcd_init / dcd_edpt_open / dcd_edpt_xfer). Hence the
-// friend-ISR pattern: _dcd_data is private, and the seams that touch it are
-// granted friendship. The TinyUSB DCD porting entry points (dcd_*) are a vendor
-// FFI contract reached by name from the stack, so -- exactly like AudioOut's
-// ISR/SWI seams -- they stay free extern "C" functions granted friend access
-// rather than methods behind shims (byte-identical bodies, no trampolines). The
-// const controller table and the stateless usb_phy_* / ep_idx2bit / qtd_init
-// leaves hold no shared state, so (like board.cpp's nsToCycles / portDelay*) they
-// stay at file scope; folding them into a HAL facade is left to the merge phase.
 class UsbDcd {
     CFG_TUSB_MEM_SECTION TU_ATTR_ALIGNED(2048) static dcd_data_t _dcd_data;
 
@@ -292,10 +277,7 @@ class UsbDcd {
     friend bool ::dcd_edpt_xfer(uint8_t rhport, uint8_t ep_addr, uint8_t* buffer, uint16_t total_bytes);
 };
 
-// Keep the DMA state zero-initialized in .bss. GCC 10 emits a spurious inline-
-// variable initialization guard (and hence a forbidden .init_array entry) for
-// static inline aggregates here, while the bootloader intentionally has no
-// global-constructor runtime.
+// Defined out-of-line in .bss; GCC 10 emits an init guard (.init_array) for static inline aggregates.
 CFG_TUSB_MEM_SECTION TU_ATTR_ALIGNED(2048) dcd_data_t UsbDcd::_dcd_data;
 
 
@@ -499,7 +481,6 @@ void dcd_int_handler(uint8_t rhport) {
 
 }
 
-// Dispatched by name from interrupt_up.c (stays C); keep C linkage.
 extern "C" void usb_dcd_isr(void)
 {
     dcd_int_handler(0);

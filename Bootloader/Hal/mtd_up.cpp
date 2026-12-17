@@ -1,18 +1,6 @@
 /**
  * @file Bootloader/Hal/mtd_up.cpp
- * @brief MTD service layer — @c Mtd method bodies over the @c Gpmi driver.
- *
- * Phase 3.5b fold: the former free @c MTD_*() service functions are now the
- * out-of-line definitions of the pure-static @c Mtd class (mtd_up.hpp), and the
- * physical layer is driven through @c Gpmi:: directly — the old @c portMTD*
- * extern "C" forwarding shims are gone. Bodies are otherwise unchanged: each
- * synchronous op still marshals an @c MTD_Operates onto @c st.opQueue and blocks
- * on a task notification, and @c Mtd::task() drains the queue. The three GPMI
- * ISRs call @c Mtd::upOpaFin() (defined here) to latch the ECC result and wake
- * the waiter.
- *
- * The @c g_mtd_*_cnt counters stay free globals: start.cpp's flash-stats dump
- * reads them through @c extern declarations, so they must keep plain symbols.
+ * @brief MTD NAND service layer implementation.
  */
 
 #include "SystemConfig.h"
@@ -28,8 +16,6 @@
 #include "nand.h"
 #include "debug.h"
 
-// Flash-activity counters — read elsewhere (start.cpp) via extern, so free
-// globals rather than Mtd members (folding them in would mangle the symbols).
 uint32_t g_mtd_write_cnt = 0;
 uint32_t g_mtd_read_cnt = 0;
 uint32_t g_mtd_erase_cnt = 0;

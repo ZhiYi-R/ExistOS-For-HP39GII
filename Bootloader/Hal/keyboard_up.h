@@ -99,12 +99,7 @@ typedef enum Keys_t {
 } Keys_t;
 
 
-// The keyboard scan service (key_task / key_svcInit / key_register_notify) is
-// reached by name across translation units, so it keeps C linkage for now;
-// folding it into the Keyboard driver class is left to a later phase. The
-// register-poking entry points are now the Keyboard:: methods in stmp_gpio.hpp,
-// called directly by their C++ consumers. Keys_t stays outside the block: it is
-// a plain enum shared by value across both languages.
+// Keyboard scan service (key_task / key_svcInit / key_register_notify).
 #ifdef __cplusplus
 extern "C" {
 #endif

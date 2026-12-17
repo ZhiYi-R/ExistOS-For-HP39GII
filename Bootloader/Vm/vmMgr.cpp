@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Vm/vmMgr.c
+ * @file Bootloader/Vm/vmMgr.cpp
  * @brief Virtual memory manager
  */
 
@@ -22,9 +22,6 @@
 #include "vmMgr.h"
 
 #include "minilzo.h"
-// tlsf is a vendored C library with no extern "C" guards; pull it under C
-// linkage so this (now C++) TU calls init_memory_pool/tlsf_realloc/etc. by
-// their unmangled names.
 extern "C" {
 #include "tlsf/tlsf.h"
 }
@@ -165,8 +162,6 @@ uint8_t calc_chksum(uint8_t *buf, uint32_t size) {
 */
 QueueHandle_t PageFaultQueue;
 
-// VM_Unconscious is defined in start.c (stays C until its own phase); keep the
-// forward declaration extern "C" so this call resolves the unmangled symbol.
 extern "C" void VM_Unconscious(TaskHandle_t task, const char *res, uint32_t address);
 
 static void taskAccessFaultAddr(pageFaultInfo_t *info, const char *res) {

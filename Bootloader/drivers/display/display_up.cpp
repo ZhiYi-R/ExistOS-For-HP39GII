@@ -1,14 +1,6 @@
 /**
  * @file Bootloader/drivers/display/display_up.cpp
- * @brief Display graphics / operation-queue layer — @c Display method bodies.
- *
- * Phase 3.5a fold: the former free @c DisplayXxx() functions are now the
- * out-of-line definitions of the pure-static @c Display class (display_up.hpp).
- * Bodies are unchanged — they still marshal each request onto @c opaQueue and
- * the display task still drains it, rendering through the @c Lcdif hardware
- * class. The two inner span helpers stay file-scope @c static so the compiler
- * keeps inlining and discarding them (they carry no class state), and the queue
- * message types stay local to this TU.
+ * @brief Display graphics and operation-queue implementation.
  */
 
 #include "FreeRTOS.h"
@@ -25,15 +17,8 @@
 #include "stmp_lcdif.hpp"
 #include "font_ascii.h"
 
-// Cross-cutting contrast level: owned here, written by start.cpp's contrast
-// hot-key path and read by Lcdif::setContrast (stmp_lcdif.cpp). Kept a free
-// global rather than a Display member to avoid a Display<->Lcdif dependency.
 uint32_t g_lcd_contrast = 62;
 
-// ---------------------------------------------------------------------------
-// Queue message types — implementation detail of the operation queue, not part
-// of the public Display API, so they stay file-scope in this TU.
-// ---------------------------------------------------------------------------
 typedef enum {
     DISPOPA_CLEAN,
     DISPOPA_FLUSH_AREA,

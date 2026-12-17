@@ -1,8 +1,6 @@
 /**
  * @file Bootloader/Hal/FTL_up.cpp
- * @brief Ftl class method bodies + the extern "C" dhara_nand_* seam (Phase 3.5c).
- *
- * The class declaration and the Dhara/Mtd seam rationale live in FTL_up.hpp.
+ * @brief Flash Translation Layer implementation and Dhara NAND callbacks.
  */
 
 #include "FTL_up.hpp"
@@ -36,11 +34,7 @@ static int _log2(int x) // log2(x)
     return res;
 }
 
-// ---------------------------------------------------------------------------
-// Dhara NAND page primitives. Dhara (vendored C) dispatches these by name, so
-// they are free extern "C" functions (C linkage from the wrapped map.h include
-// in FTL_up.hpp) and reach Ftl's private geometry / scratch state via friendship.
-// ---------------------------------------------------------------------------
+// Dhara NAND page callbacks.
 int dhara_nand_is_bad(const struct dhara_nand *n, dhara_block_t b) {
     uint32_t ret = 0;
     ret = Mtd::readPhyPageMeta((DATA_START_BLOCK + b) * Ftl::st.mtdinfo->PagesPerBlock, 4, (uint8_t *)&Ftl::st.meta);
@@ -136,13 +130,9 @@ int dhara_nand_read(const struct dhara_nand *n, dhara_page_t p,
         printf("READ ERR\n");
         return ret;
     }
-    /* ECC-scrub hook (not implemented):
-     * Mtd::readPhyPage() currently collapses every correctable read to ret==0,
-     * so the per-read bit-correction count is not visible here. Scrubbing must
-     * also run out-of-band (re-entering dhara_map_* from this callback is
-     * forbidden). The actual refresh hook therefore lives in Ftl::task()'s
-     * FTL_SECTOR_READ branch; see the note there and mtd_up.cpp (ECCResult /
-     * g_mtd_ecc_cnt) for the correction count that would need to be exposed. */
+    /* TODO: expose per-read ECC correction count from Mtd::readPhyPage() and
+     * trigger out-of-band rewrite in Ftl::task() (re-entering dhara_map_* from
+     * this callback is invalid). */
     return 0;
 }
 
@@ -263,15 +253,6 @@ void Ftl::task() {
                     #ifdef PR_FTL_TIMING_STATUS
                     INFO("frd=%ld\n",reg::DIGCTL_MICROSECONDS::rd() - st.rdt);
                     #endif
-                    /* ECC-scrub hook (not implemented this round):
-                     * The sector just read is (st.curOpa.sector - 1). To refresh a
-                     * page whose ECC correction count crossed a threshold, rewrite
-                     * it here via dhara_map_write(&st.ftlMap, st.curOpa.sector - 1,
-                     * st.curOpa.buf, &err) -- this runs in Ftl::task context, safely
-                     * out of the Dhara NAND callbacks. Gate it on a real metric:
-                     * MTD must first expose the per-read correction count
-                     * (mtd_up.cpp ECCResult / g_mtd_ecc_cnt), which it currently
-                     * does not surface through Mtd::readPhyPage(). */
                     st.curOpa.buf += st.mtdinfo->PageSize_B;
                     if (ret) {
                         FTL_WARN("FTL READ FAIL:%d,%s\n", ret, dhara_strerror(err));

@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Src/stmp37xxNandConf.c
+ * @file Bootloader/Src/stmp37xxNandConf.cpp
  * @brief stmp37xxNandConf module
  */
 
@@ -191,7 +191,6 @@ void RestoreLDLB2()
 }
 
 
-// Called by name from parseCDCCommand() in start.c (stays C); keep C linkage.
 extern "C" void mkSTMPNandStructure(uint32_t OLStartBlock, uint32_t OLPages)
 {
 	mkNCB(0);

@@ -1,21 +1,6 @@
 /**
  * @file Bootloader/drivers/stmp_clkctrl.cpp
- * @brief Clock control driver — pure-static @c Clk singleton (definitions).
- *
- * The @c Clk class is declared in stmp_clkctrl.hpp; this file carries the method
- * definitions and the @c min_cpu_frac_sd policy state. The public divider /
- * slowdown methods are ordinary out-of-line static methods, called directly by
- * their C++ consumers (start.cpp, llapi.cpp, mtd_up.cpp) as @c Clk::setCPUDivider
- * / @c Clk::enterSlow / etc.; the legacy extern "C" forwarding shims are gone.
- *
- * @c init() is an ordinary out-of-line static method, called directly by
- * @c boardInit; the @c private PLL / HFreq-domain / USB-clock sequencing helpers
- * it calls stay @c always_inline, folded into @c init(). The portCLKCtrlInit /
- * CLKCtrlInit / setCoreFreq thin wrappers are gone.
- *
- * The cross-cutting @c g_slowdown_enable is intentionally NOT encapsulated:
- * start.cpp reads it by name via `extern int g_slowdown_enable`, so it stays a
- * global-scope (unmangled) data seam, the moral twin of the extern "C" seams.
+ * @brief STMP3770 clock-control driver implementation.
  */
 
 #include "stmp_clkctrl.hpp"
@@ -28,13 +13,9 @@
 
 #define PLL_FREQ_HZ (480000000UL)
 
-// Cross-TU data seam (see file banner): must stay a global-scope symbol.
 int g_slowdown_enable = 0;
 
-// Slowdown policy seed (declared in stmp_clkctrl.hpp). Defined here so the
-// CPU_DIVIDE_IDLE_INITIAL seed stays in this .cpp, keeping SystemConfig.h out of
-// the header (where its VERSION macro would collide reg_model's bitfield).
-// Constant init -> .data, no global constructor.
+// Defined here so SystemConfig.h stays out of stmp_clkctrl.hpp (avoids VERSION macro clash).
 uint8_t Clk::min_cpu_frac_sd = CPU_DIVIDE_IDLE_INITIAL;
 
 inline void Clk::PLLEnable(bool enable) {
