@@ -86,7 +86,7 @@ StackType_t *pxOriginalTOS;
 	/* First on the stack is the return address - which in this case is the
 	start of the task.  The offset is added to make the return address appear
 	as it would within an IRQ ISR. */
-	*pxTopOfStack = ( StackType_t ) pxCode + portINSTRUCTION_SIZE;		
+	*pxTopOfStack = ( ( StackType_t ) pxCode & ~1UL ) + portINSTRUCTION_SIZE;		
 	pxTopOfStack--;
 
 	*pxTopOfStack = ( StackType_t ) 0x14141414;	/* R14 */
@@ -128,11 +128,11 @@ StackType_t *pxOriginalTOS;
 	pxTopOfStack--;
 	*pxTopOfStack = ( StackType_t ) portINITIAL_SPSR;
 
-	// if( ( ( uint32_t ) pxCode & 0x01UL ) != 0x00 )
-	// {
-	// 	/* We want the task to start in thumb mode. */
-	// 	*pxTopOfStack |= portTHUMB_MODE_BIT;
-	// }
+	if( ( ( uint32_t ) pxCode & 0x01UL ) != 0x00UL )
+	{
+		/* Start the task in Thumb mode. */
+		*pxTopOfStack |= portTHUMB_MODE_BIT;
+	}
 
 	pxTopOfStack--;
 

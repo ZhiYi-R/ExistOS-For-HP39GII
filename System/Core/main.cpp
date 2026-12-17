@@ -155,7 +155,7 @@ void main_thread(void *) {
 
 uint32_t __attribute__((naked)) getCurStackAdr() {
     __asm volatile("mov r0,r13");
-    __asm volatile("mov pc,lr");
+    __asm volatile("bx lr");
 }
 extern uint32_t SYSTEM_STACK; // in ld script
 int main() {

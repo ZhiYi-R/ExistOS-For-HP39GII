@@ -30,13 +30,13 @@ SECTIONS
 
 	.init.text :
 	{ 
-		*(.init)
+		KEEP(*(.init))
 
 	} >vmROM :code
 
 	.sysinfo.data :
 	{
-		*(.sysinfo .sysinfo.data)
+		KEEP(*(.sysinfo .sysinfo.data))
 
 	} >vmROM :code
 
@@ -73,14 +73,33 @@ SECTIONS
 	. = ALIGN(4);
 	.text :	
 	{
-		*(.text)
+		/* Pack hot kernel, syscall, UI, display, font, and filesystem code at
+		 * the front of VROM to maximize 2 KiB page locality. */
+		*init.c.obj(.text .text.*)
+		*SysIRQ.c.obj(.text .text.*)
+		*sys_llapi.c.obj(.text .text.*)
+		*FreeRTOS*(.text .text.*)
+		*UI*(.text .text.*)
+		*Drivers*(.text .text.*)
+		*fonts*(.text .text.*)
+		*Utils*(.text .text.*)
+		*Fs*(.text .text.*)
+		*FatFs*(.text .text.*)
+		*main.cpp.obj(.text .text.*)
+		*(.text.hot .text.hot.*)
+		*(.text .text.* .gnu.linkonce.t.*)
+		*(.glue_7)
+		*(.glue_7t)
 	} >vmROM :code
 
 	. = ALIGN(8);
 	.rodata :
 	{
 		. = ALIGN(4);
-		*(.rodata)
+		*UI*(.rodata .rodata.*)
+		*fonts*(.rodata .rodata.*)
+		*khicas_cjk*(.rodata .rodata.*)
+		*(.rodata .rodata.* .gnu.linkonce.r.*)
 	} >vmROM :code
 
 	.ARM.extab :

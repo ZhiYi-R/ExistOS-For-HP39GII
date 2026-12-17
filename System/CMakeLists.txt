@@ -88,15 +88,17 @@ configure_file(
 set(LINKER_SCRIPT 
 ${CMAKE_CURRENT_BINARY_DIR}/sys_ld.script
 )
-set(LINKER_FLAGS "SHELL:-T${LINKER_SCRIPT} -Wl,--wrap=malloc -Wl,--wrap=free")
-target_link_options(sys.elf PRIVATE ${LINKER_FLAGS}) 
-
- 
-target_compile_options(tjpgd PRIVATE -mtune=arm926ej-s -mcpu=arm926ej-s -mlittle-endian -mfloat-abi=soft -mthumb-interwork -mthumb -Os)
+set(LINKER_FLAGS "SHELL:-mthumb -mthumb-interwork -T${LINKER_SCRIPT} -Wl,--gc-sections -Wl,--wrap=malloc -Wl,--wrap=free")
+target_link_options(sys.elf PRIVATE ${LINKER_FLAGS})
+set_property(TARGET sys.elf APPEND PROPERTY LINK_DEPENDS ${LINKER_SCRIPT})
 
 
-target_compile_options(sys.elf PRIVATE -mtune=arm926ej-s -mcpu=arm926ej-s -mlittle-endian -mfloat-abi=soft -marm
+target_compile_options(tjpgd PRIVATE -mtune=arm926ej-s -mcpu=arm926ej-s -mlittle-endian -mfloat-abi=soft -mthumb-interwork -mthumb -Os -ffunction-sections -fdata-sections)
+
+
+target_compile_options(sys.elf PRIVATE -mtune=arm926ej-s -mcpu=arm926ej-s -mlittle-endian -mfloat-abi=soft -mthumb -mthumb-interwork
 -Os -pipe
+-ffunction-sections -fdata-sections
 -DHP39
 -Wno-deprecated-declarations
 $<$<COMPILE_LANGUAGE:CXX>:-Wno-register>
@@ -105,6 +107,20 @@ $<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-enum-enum-conversion>
 # Build first-party System C++ sources without exceptions, RTTI, atexit hooks,
 # or thread-safe static guards (init.c walks __ctors and runs no dtors).
 $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti;-fno-use-cxa-atexit;-fno-threadsafe-statics>
+)
+
+# Keep low-level entry, IRQ/SWI vectors, 24-bit LLAPI SWI stubs, and FreeRTOS
+# core/port (which expands ARM-mode SWI 0 portYIELD) in ARM mode with interwork.
+file(GLOB SYS_ARM_FREERTOS_SRCS
+    "${CMAKE_SOURCE_DIR}/External/FreeRTOS/System/core/*.c"
+    "${CMAKE_SOURCE_DIR}/External/FreeRTOS/System/port/*.c"
+)
+set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/init.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/SysIRQ.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Utils/sys_llapi.c
+    ${SYS_ARM_FREERTOS_SRCS}
+    PROPERTIES COMPILE_OPTIONS "-marm"
 )
 
 set_property(TARGET sys.elf PROPERTY CXX_STANDARD 20)

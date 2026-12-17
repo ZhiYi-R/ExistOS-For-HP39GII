@@ -51,6 +51,8 @@ target_compile_options(tommath_lib PRIVATE
     -mcpu=arm926ej-s
     -mlittle-endian
     -mfloat-abi=soft
+    -mthumb
+    -mthumb-interwork
     -Os
     -fomit-frame-pointer
     -fdata-sections
@@ -86,6 +88,7 @@ target_compile_options(cas_lib PRIVATE
     -mlittle-endian
     -mfloat-abi=soft
     -mthumb
+    -mthumb-interwork
     -Os
     -pipe
     -fpermissive
@@ -144,10 +147,14 @@ target_compile_options(khicas_lib PRIVATE
     -mcpu=arm926ej-s
     -mlittle-endian
     -mfloat-abi=soft
-    -marm
+    -mthumb
+    -mthumb-interwork
     -Os
     -pipe
+    -ffunction-sections
+    -fdata-sections
     -DHP39
+    $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti;-fno-use-cxa-atexit;-fno-threadsafe-statics>
 )
 
 # 屏蔽 KhiCAS 头文件引发的废弃 API 警告（C++20 下旧代码常见）
