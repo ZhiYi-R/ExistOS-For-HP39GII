@@ -6,9 +6,8 @@ include_directories(../drivers/timer)
 include_directories(./Hardware/registers)
 
 AUX_SOURCE_DIRECTORY(. DIR_hal_SRCS)
-AUX_SOURCE_DIRECTORY(./Hardware DIR_hal_SRCS)  # Old Hardware directory
+AUX_SOURCE_DIRECTORY(./Hardware DIR_hal_SRCS)
 
-# New drivers directory structure
 AUX_SOURCE_DIRECTORY(../drivers DIR_drivers_SRCS)
 AUX_SOURCE_DIRECTORY(../drivers/display DIR_display_SRCS)
 AUX_SOURCE_DIRECTORY(../drivers/input DIR_input_SRCS)

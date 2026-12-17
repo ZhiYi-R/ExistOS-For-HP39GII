@@ -1,7 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
 
-include(ExternalProject)
-
 set(CMAKE_TOOLCHAIN_FILE toolchain.cmake)
 project(ExistOS-for-HP39gii VERSION 0.1.0)
 

@@ -83,12 +83,9 @@ target_compile_options(rom.elf PRIVATE -mtune=arm926ej-s -mcpu=arm926ej-s -mlitt
 
 )
 
-# C++ native migration: first-party Bootloader targets compile as zero-overhead
-# C++20. Flags are CXX-only generator expressions so the remaining .c units (and
-# vendored libs) are untouched -- mirrors the System-side migration.
-# -fno-exceptions/-fno-rtti drop landing pads and RTTI; -fno-use-cxa-atexit/
-# -fno-threadsafe-statics avoid runtime hooks the bootloader has no scaffolding
-# for. No global constructors allowed (ldr_ld.script ASSERTs .init_array empty).
+# Compile first-party Bootloader C++ targets without runtime overhead
+# (exceptions, RTTI, atexit registration, or thread-safe statics). Global
+# constructors are disallowed (asserted in Script/ldr_ld.script).
 set(LOADER_CXX_FLAGS
     $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti;-fno-use-cxa-atexit;-fno-threadsafe-statics>)
 foreach(_loader_tgt rom.elf hal drivers display input timer vmmgr vmmgr_mmu)
@@ -97,11 +94,7 @@ foreach(_loader_tgt rom.elf hal drivers display input timer vmmgr vmmgr_mmu)
 endforeach()
 
 
-# ---- Typed register model: bit-exact parity gate + regen convenience -------
-# generated/reg_verify.cpp is ~6.5k static_assert comparing the typed C++20
-# register model (generated/reg_model.hpp) against the legacy BM_/BP_/_ADDR
-# macros it replaces. Compile-only OBJECT target, EXCLUDE_FROM_ALL: built on
-# demand (`cmake --build build --target reg_verify`), never linked into rom.elf.
+# Compile-only structural check over generated/reg_model.hpp and reg_values.hpp.
 add_library(reg_verify OBJECT EXCLUDE_FROM_ALL
     ${CMAKE_CURRENT_SOURCE_DIR}/Hal/Hardware/registers/generated/reg_verify.cpp)
 target_compile_options(reg_verify PRIVATE
@@ -109,15 +102,12 @@ target_compile_options(reg_verify PRIVATE
     ${LOADER_CXX_FLAGS})
 set_target_properties(reg_verify PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 
-# regmodel-regen re-runs the generator (generated artifacts are committed to the
-# repo, like the consteval glyph tables). Best-effort: defined only when a
-# python3 is discoverable on PATH; the committed outputs make it optional.
 find_program(REGMODEL_PYTHON NAMES python3 python py)
 if(REGMODEL_PYTHON)
   add_custom_target(regmodel-regen
     COMMAND ${REGMODEL_PYTHON} gen_regmodel.py
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Hal/Hardware/registers
-    COMMENT "Regenerating typed register model from legacy regs*.h")
+    COMMENT "Regenerating typed register model (requires regs*.h from git history)")
 endif()
 
 

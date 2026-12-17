@@ -37,7 +37,6 @@ aux_source_directory(./Fs                                           SYS_SRCS)
 aux_source_directory(${CMAKE_SOURCE_DIR}/External/FatFs                              SYS_SRCS)
 aux_source_directory(./Crash                                         SYS_SRCS)
 
-# 添加getentropy.c文件到编译源文件
 list(APPEND SYS_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/Core/getentropy.cpp)
 
 add_subdirectory(${CMAKE_SOURCE_DIR}/External/TJpgDec tjpgd)
@@ -47,12 +46,7 @@ add_executable(sys.elf ${SYS_SRCS})
 
 set(BUILD_STAMP "Development build" CACHE STRING "Build stamp shown in the system UI")
 
-# --- Generate the compact CJK glyph table from UI_Chinese.h at build time -----
-# draw_text decodes UTF-8 per character and looks each code point up in a
-# compile-time hash table built over this generated header. gen_cjk_font.py scans
-# the UTF-8 source for CJK code points and rasterizes each from GNU Unifont (the
-# same glyphs as the retired fonts_hzk blob), so on-screen Chinese is byte-identical
-# while the checked-in source stays UTF-8 (no GBK transcoding, no full font blob).
+# Generate the CJK glyph table from UTF-8 UI and KhiCAS strings at build time.
 find_program(UV uv)
 if(NOT UV)
   message(FATAL_ERROR "uv not found: it is required to generate the CJK glyph table from UI_Chinese.h. Install uv or add it to PATH.")
@@ -106,26 +100,17 @@ target_compile_options(sys.elf PRIVATE -mtune=arm926ej-s -mcpu=arm926ej-s -mlitt
 $<$<COMPILE_LANGUAGE:CXX>:-Wno-register>
 $<$<COMPILE_LANGUAGE:CXX>:-Wno-template-id-cdtor>
 $<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-enum-enum-conversion>
-# Our own C++ uses zero exception/RTTI features (verified: 0 throw/try/catch/typeid/
-# dynamic_cast in first-party .cpp). Disable the machinery so our objects emit no
-# landing pads or RTTI metadata. The prebuilt giac/GMP blobs keep their own unwinder;
-# this only strips OUR overhead. -fno-use-cxa-atexit: init.c walks __ctors and runs no
-# dtors (atexit.cpp is a no-op __cxa_atexit stub). -fno-threadsafe-statics: no
-# function-local statics with non-trivial ctors exist.
+# Build first-party System C++ sources without exceptions, RTTI, atexit hooks,
+# or thread-safe static guards (init.c walks __ctors and runs no dtors).
 $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti;-fno-use-cxa-atexit;-fno-threadsafe-statics>
 )
 
-# Build sys.elf's own C++ at C++20 (target-scoped so khicas_lib/tjpgd, which carry their
-# own per-file -std, are untouched; the root default stays CMAKE_CXX_STANDARD 20).
 set_property(TARGET sys.elf PROPERTY CXX_STANDARD 20)
 set_property(TARGET sys.elf PROPERTY CXX_STANDARD_REQUIRED ON)
 
 target_link_libraries(sys.elf -lm -lc -lrdimon -lgcc -lstdc++ -nostartfiles
 tjpgd
-# The prebuilt KhiCAS/CAS blobs and khicas_lib are mutually dependent: the GUI blob
-# calls porting stubs in khicas_lib, and khicas_repl.cpp (in khicas_lib) calls back
-# into the blobs (xcas::Console_*, giac::*). Single-pass link order can't satisfy a
-# cycle, so wrap them in a group the linker iterates until all refs resolve.
+# Prebuilt KhiCAS/CAS archives and khicas_lib have cyclic symbol references.
 -Wl,--start-group
 ${CMAKE_SOURCE_DIR}/External/KhiCAS/libcas.libcpp
 ${CMAKE_SOURCE_DIR}/External/LibTomMath/libtommath.libcpp
@@ -163,7 +148,6 @@ add_custom_target(
   DEPENDS sys.elf
   )
 
-find_program(PYTHON3_EXECUTABLE NAMES python3 python)
 if(PYTHON3_EXECUTABLE)
   add_custom_target(
     check-memory-layout

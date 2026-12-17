@@ -122,11 +122,9 @@ SECTIONS
 		SYSTEM_STACK = .;
 	} > vmRAM :zero
 
-	/* Reserve the panic/OOM frame buffer as a virtual-memory hole.  It is
-	 * deliberately NOLOAD and outside .bss: boot must neither zero it nor
-	 * demand-allocate its backing pages, while the heap must never reuse it.
-	 * The UI uses 32 KiB for one 8-bpp frame; the extra 1 KiB preserves the
-	 * historical guard/margin from the fixed-address implementation. */
+	/* Reserve the panic/OOM frame buffer as a NOLOAD region outside .bss so
+	 * startup neither clears it nor faults in backing pages, and the heap
+	 * avoids it (32 KiB 8-bpp framebuffer + 1 KiB trailing margin). */
 	.emergency_fb (NOLOAD) : AT(ADDR(.emergency_fb)) {
 		. = ALIGN(1024);
 		__emergency_fb_start = .;
