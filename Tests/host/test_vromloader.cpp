@@ -68,7 +68,13 @@ static void test_emulator_load_and_page_fault_bounds() {
     assert(last_seek == 0x40);
     assert(VROMIRQLoad(memory_address + MEM_PAGE_SIZE) == 0);
     assert(last_seek == 0x40 + MEM_PAGE_SIZE);
-    assert(VROMIRQLoad(memory_address + MEM_PAGE_SIZE + 1) == -1);
+    // Unaligned fault inside the 2nd mapped page aligns down to page_base
+    assert(VROMIRQLoad(memory_address + MEM_PAGE_SIZE + 1) == 0);
+    assert(last_seek == 0x40 + MEM_PAGE_SIZE);
+    assert(last_read_address == memory_address + MEM_PAGE_SIZE);
+    // Fault outside the mapped region fails
+    assert(VROMIRQLoad(memory_address + 2 * MEM_PAGE_SIZE) == -1);
+    assert(VROMIRQLoad(memory_address - 1) == -1);
 
     reset_maps();
     g_system_in_emulator = false;

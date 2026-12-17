@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ExistOSHostTests LANGUAGES CXX)
+project(ExistOSHostTests LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -16,12 +16,8 @@ add_custom_command(
     COMMAND ${HOST_UV} run -q --project ${REPOSITORY_ROOT}/Scripts python
         ${REPOSITORY_ROOT}/Scripts/gen_cjk_font.py
         --source ${REPOSITORY_ROOT}/System/UI/Lang/UI_Chinese.h
-        --source ${REPOSITORY_ROOT}/System/Apps/user/khicas/khicas_zh.h
-        --source ${REPOSITORY_ROOT}/External/KhiCAS/kdisplay.cc
         --write ${CJK_GEN_DIR}/cjk_font_data.h
     DEPENDS ${REPOSITORY_ROOT}/System/UI/Lang/UI_Chinese.h
-        ${REPOSITORY_ROOT}/System/Apps/user/khicas/khicas_zh.h
-        ${REPOSITORY_ROOT}/External/KhiCAS/kdisplay.cc
         ${REPOSITORY_ROOT}/Scripts/gen_cjk_font.py
     VERBATIM)
 add_custom_target(host_test_cjk_data DEPENDS ${CJK_GEN_DIR}/cjk_font_data.h)
@@ -34,6 +30,7 @@ add_executable(test_systemfs test_systemfs.cpp
     ${REPOSITORY_ROOT}/System/Drivers/SystemFs.cpp)
 target_include_directories(test_systemfs PRIVATE
     ${HOST_STUBS}
+    ${REPOSITORY_ROOT}/External/FreeRTOS/System/include
     ${REPOSITORY_ROOT}/System/Fs)
 add_test(NAME systemfs COMMAND test_systemfs)
 
@@ -44,7 +41,8 @@ target_include_directories(test_vromloader PRIVATE
     ${REPOSITORY_ROOT}/System/Core)
 add_test(NAME vromloader COMMAND test_vromloader)
 
-add_executable(test_uicore test_uicore.cpp)
+add_executable(test_uicore test_uicore.cpp
+    ${REPOSITORY_ROOT}/fonts/vgafont.c)
 add_dependencies(test_uicore host_test_cjk_data)
 target_include_directories(test_uicore PRIVATE
     ${HOST_STUBS}

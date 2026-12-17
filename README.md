@@ -10,25 +10,25 @@
 
 本分支主要包含以下改动：
 
-- Bootloader 与 HAL 使用 C++20、类型安全寄存器模型和静态驱动类；
-- System 端通过内联 C++ 包装接口调用 LLAPI；
-- KhiCAS（含 giac CAS 核心、GUI 及 LibTomMath）全部从源码编译，菜单与命令帮助已汉化，不再依赖预编译 `.libcpp` 静态库或 GMP；
-- 构建时从 GNU Unifont 生成紧凑的 CJK 字形表，嵌入固件只读数据段；
-- 移除独立的 MicroPython 应用、Emu48、LittleFS 与 QuickLZ，目前内置用户应用为 KhiCAS。
+- Bootloader 与 HAL 使用 C++20、类型安全寄存器模型和静态驱动类，支持 432 MHz 三档 DVFS、欠压保护、100 Hz 按键环形队列与 VROM 首页（前 16 KB）热点固定；
+- System 端采用全新 4bpp 灰度双缓冲桌面界面（`Apps`/`Files`+文本预览/`Term`/`Sys`/`Set`/`Info`），支持在设置中实时切换中/英文界面；
+- 构建时从 GNU Unifont 自动生成 12×12 4bpp 抗锯齿与 16×16 1bpp 双规格 CJK 字形表，嵌入固件只读数据段；
+- 内置原生 **Calc**（2D 自然数学排版、符号计算、2D/隐函数绘图、列表统计）与独立 **3D 曲面绘图（Surface）** 应用；底层裁剪版 Giac CAS（40 文件）与 LibTomMath 均以 Git Submodule 形式从源码编译，不依赖预编译 `.libcpp` 静态库或 GMP；
+- 移除旧版 KhiCAS 界面、独立 MicroPython、Emu48、LittleFS 与 QuickLZ。
 
 ## 功能概览
 
 底层与系统功能：
 
-- STMP3770 启动引导、时钟、中断、定时器、RTC 与 GPIO 键盘扫描；
-- 256 级灰度 LCD 驱动；
+- STMP3770 启动引导、432 MHz 三档 DVFS 时钟、中断、定时器、RTC 与 100 Hz GPIO 键盘扫描；
+- 4bpp 灰度双缓冲 ST7586S LCDIF DMA 驱动与对比度调节；
 - NAND/GPMI 驱动与 dhara FTL；
-- FatFs 文件系统；
-- FreeRTOS 多任务调度；
-- MMU 虚拟内存与 ZRAM 压缩交换（实验性）；
+- FatFs（`FF_FS_TINY`）文件系统与双槽 `SystemConfig` 配置持久化；
+- FreeRTOS 多任务调度与 `vTaskResumeAllFast()` 快速恢复路径；
+- MMU 虚拟内存、ZRAM 压缩交换与 VROM 前 16 KB 热点页常驻；
 - USB CDC 调试串口与 USB MSC 大容量存储模式；
-- LLAPI/SWI 系统服务接口；
-- KhiCAS 符号计算应用。
+- LLAPI/SWI 内联 C++ 系统服务接口；
+- 中/英双语 4bpp 桌面 UI、原生 Calc（CAS / 2D 绘图 / 统计）与独立 3D 曲面绘图应用。
 
 USB 镍氢电池充电默认在编译期关闭，需显式开启（见下文“USB 充电”）。
 
@@ -126,9 +126,9 @@ cmake --build build --target host-tests
 其中：
 
 - `reg_verify` 编译类型化寄存器模型的 `static_assert` 自检；
-- `check-memory-layout` 检查 `sys.elf` 的 `.data`/`.bss` 不与 KhiCAS 固定内存区 `0x02000000..0x02007FFF` 重叠，并检查 `sys.elf` 不含同时可写可执行的 `LOAD` 段；
+- `check-memory-layout` 检查 `sys.elf` 的 `.data`/`.bss` 不与 Giac 固定分配区 `0x02000000..0x02006FFF` 重叠，并检查 `sys.elf` 不含同时可写可执行的 `LOAD` 段；
 - `check-mmu-asm` 检查 OSLoader 中 CP15 c1/c2 的读-改-写序列以及 ARM926EJ-S CP15 c1 必须置 1 的控制位（SBO，`[6:3]`）。
-- `host-tests` 使用主机 C++ 编译器运行闪存范围、FatFs 初始化与格式化、VROM 映射及 UI 绘制的回归测试。
+- `host-tests` 使用主机 C++ 编译器运行闪存范围、FatFs 挂载状态、VROM 映射及 4bpp 双语 UI（含 12×12 抗锯齿 CJK）绘制的回归测试。
 
 非 Windows 平台还可以单独验证主机刷写工具：
 
@@ -195,26 +195,13 @@ ON + -     降低屏幕对比度
 
 在开机前或开机后立即按住 `F2`，进入 USB MSC Mode，然后通过 USB 连接电脑。此时电脑会把计算器内部存储识别为 U 盘。操作完成后务必安全弹出，避免文件系统损坏。
 
-### KhiCAS
+### 内置应用与双语界面
 
-主界面选择 `KhiCAS` 并按 `ENTER` 启动。KhiCAS 支持 Xcas/Python 风格语法、符号计算、绘图和脚本编辑。
+在 `Apps`（应用）页可直接启动：
 
-常用示例：
-
-```text
-plot(sin(x),x)
-plot(x^2-2x+1,x=-2..4)
-integrate(x^2,x)
-integrate(sin(x),x,0,pi)
-```
-
-在 KhiCAS 中：
-
-- `ON/C`：清除历史记录；
-- `SHIFT + ON/C`：保存会话并退出；
-- `F1`/`F2`：常用命令菜单；
-- `F4`：完整命令目录；
-- `F6`：文件/脚本相关菜单。
+- **Calc（计算器）**：支持 2D 自然数学公式显示、符号化简/求导/积分/解方程、2D 显式与隐函数绘图以及列表统计；按 `HOME` 返回桌面，`SHIFT + ON/C` 关机；
+- **3D（3D 绘图）**：独立三维曲面 `z = f(x, y)` 网格绘图器，支持方向键旋转视角与缩放；按 `APPS` 可切换至计算器，`HOME` 返回桌面；
+- **Sys（系统监控）** / **Files（文件管理与文本预览）** / **Term（终端）** / **Set（设置）** / **Info（关于）**：在 `Set`（设置）页面选择 `Language`（语言）可实时切换中文与英文界面并自动持久化保存。
 
 ## USB 充电
 
@@ -250,9 +237,9 @@ cmake --build build-charging --parallel
 
 ## 开发者说明
 
-- 固定内存布局属于 System 与 KhiCAS 的 ABI 约定：`0x02000000..0x02007FFF` 保留给 KhiCAS 1bpp 屏幕缓冲和 giac `tab16`/`tab24`/`tab48`，System `.data`/`.bss` 从 `0x02008000` 开始；修改该区域需同步更新 `Script/sys_ld.script.in` 与 `Scripts/check_memory_layout.py`。
+- 固定内存布局属于 System 与 Giac CAS 的 ABI 约定：`0x02000000..0x02006FFF`（28 KB）保留给 giac `tab16`/`tab24`/`tab32` 固定 slab 池，System `.data`/`.bss` 从 `0x02007000` 开始；修改该区域需同步更新 `Script/sys_ld.script.in`、`System/Apps/user/calc/CasStubs.cpp` 与 `Scripts/check_memory_layout.py`。
 - `Scripts/check_memory_layout.py` 用于在构建主机上回归检查上述 ELF 内存布局。
-- KhiCAS CAS 核心（`cas_lib`）和 LibTomMath（`tommath_lib`）通过 Git Submodule 托管在 `External/KhiCAS` 与 `External/LibTomMath`，由 `System/Apps/user/khicas/CMakeLists.txt` 从源码构建。
+- 裁剪版 Giac CAS 核心（`giac_cas`）和 LibTomMath（`tommath_hp39`）通过 Git Submodule 托管在 `External/KhiCAS` 与 `External/LibTomMath`，由 `System/CMakeLists.txt` 直接从源码构建。
 - `Tests/host` 中的主机回归测试由 CMake 构建并通过 CTest 执行。
 - 仓库提供 `default.nix` 和 `shell.nix` 以声明当前构建依赖。
 

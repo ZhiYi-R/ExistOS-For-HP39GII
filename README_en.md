@@ -10,25 +10,25 @@ An open-source firmware project for the HP39GII calculator. `ZhiYi-R/ExistOS-For
 
 Main changes in this fork:
 
-- Bootloader and HAL use C++20, a type-safe register model, and static driver classes;
-- System code calls LLAPI through inline C++ wrapper functions;
-- KhiCAS (including the giac CAS core, GUI, and LibTomMath) is compiled from source with Chinese menu and command help text, with no prebuilt `.libcpp` archives or GMP dependency;
-- Build-time scripts generate a compact CJK glyph table from GNU Unifont and embed it in `.rodata`;
-- Standalone MicroPython, Emu48, LittleFS, and QuickLZ have been removed; KhiCAS is the built-in user application.
+- Bootloader and HAL use C++20, a type-safe register model, and static driver classes, featuring 432 MHz 3-tier DVFS, brownout throttling, a 100 Hz keypad ring FIFO, and first-16 KB VROM hot-page pinning;
+- System provides a 4bpp double-buffered grayscale desktop UI (`Apps` / `Files`+Text Viewer / `Term` / `Sys` / `Set` / `Info`) with live Chinese / English language switching in Settings;
+- Build-time scripts generate both 12×12 4bpp anti-aliased and 16×16 1bpp CJK glyph tables from GNU Unifont and embed them in `.rodata`;
+- Built-in native **Calc** (2D natural math display, symbolic CAS, 2D/implicit plotter, list statistics) and standalone **3D Surface Plotter (`SurfaceApp`)**; the pruned 40-file Giac CAS core and LibTomMath are built from source via Git submodules with no prebuilt `.libcpp` archives or GMP dependency;
+- Legacy KhiCAS UI, standalone MicroPython, Emu48, LittleFS, and QuickLZ have been removed.
 
 ## Feature overview
 
 Low-level and system features:
 
-- STMP3770 boot, clocks, interrupts, timers, RTC, and GPIO keyboard scanning;
-- 256-level grayscale LCD driver;
+- STMP3770 boot, 432 MHz 3-tier DVFS clocks, interrupts, timers, RTC, and 100 Hz GPIO keyboard scanning;
+- 4bpp double-buffered ST7586S LCDIF DMA grayscale driver with contrast adjustment;
 - NAND/GPMI driver and dhara FTL;
-- FatFs filesystem;
-- FreeRTOS multitasking;
-- MMU virtual memory and ZRAM compressed swap (experimental);
+- FatFs (`FF_FS_TINY`) filesystem and dual-slot `SystemConfig` persistence;
+- FreeRTOS multitasking with `vTaskResumeAllFast()` fast resume path;
+- MMU virtual memory, ZRAM compressed swap, and first-16 KB VROM hot-page pinning;
 - USB CDC serial debug console and USB MSC mass-storage mode;
-- LLAPI/SWI system service interface;
-- KhiCAS computer-algebra application.
+- Inline C++ LLAPI/SWI system service interface;
+- Bilingual (English / Chinese) 4bpp desktop UI, native Calc (CAS / 2D Plot / Stats), and standalone 3D Surface Plotter.
 
 USB NiMH battery charging is disabled at compile time by default (see “USB charging” below).
 
@@ -126,9 +126,9 @@ cmake --build build --target host-tests
 Where:
 
 - `reg_verify` compiles the `static_assert` checks for the typed register model;
-- `check-memory-layout` verifies that `sys.elf` `.data`/`.bss` does not overlap the fixed KhiCAS range `0x02000000..0x02007FFF` and that `sys.elf` has no writable+executable (`RWX`) `LOAD` segment;
+- `check-memory-layout` verifies that `sys.elf` `.data`/`.bss` does not overlap the fixed Giac slab range `0x02000000..0x02006FFF` and that `sys.elf` has no writable+executable (`RWX`) `LOAD` segment;
 - `check-mmu-asm` verifies the OSLoader CP15 c1/c2 read-modify-write sequences and ARM926EJ-S CP15 c1 SBO bits (`[6:3]`).
-- `host-tests` builds and runs host regression tests for flash bounds, FatFs initialization and formatting, VROM mappings, and UI drawing.
+- `host-tests` builds and runs host regression tests for flash bounds, FatFs mount state, VROM mappings, and bilingual 4bpp UI rendering (including 12×12 anti-aliased CJK glyphs).
 
 On non-Windows hosts you can also validate the host flashing tool:
 
@@ -195,26 +195,13 @@ ON + -     decrease LCD contrast
 
 Hold `F2` before or immediately after power-on to enter USB MSC mode, then connect the calculator to a computer over USB. The internal storage appears as a USB drive. Always safely eject it before disconnecting to avoid filesystem corruption.
 
-### KhiCAS
+### Built-in apps & bilingual UI
 
-Select `KhiCAS` in the main UI and press `ENTER`. KhiCAS supports Xcas/Python-style syntax, symbolic computation, plotting, and script editing.
+From the `Apps` screen you can launch:
 
-Examples:
-
-```text
-plot(sin(x),x)
-plot(x^2-2x+1,x=-2..4)
-integrate(x^2,x)
-integrate(sin(x),x,0,pi)
-```
-
-In KhiCAS:
-
-- `ON/C`: clear history;
-- `SHIFT + ON/C`: save the session and exit;
-- `F1`/`F2`: common command menus;
-- `F4`: full command catalog;
-- `F6`: file/script menu.
+- **Calc**: native calculator featuring 2D natural math rendering, symbolic CAS (simplify/differentiate/integrate/solve), 2D explicit & implicit function plotting, and list statistics; press `HOME` to return to the desktop or `SHIFT + ON/C` to power off;
+- **3D**: standalone 3D `z = f(x, y)` surface plotter with interactive rotation and zoom; press `APPS` to jump to Calc or `HOME` to return to the desktop;
+- **Sys** / **Files** (+ Text Viewer) / **Term** / **Set** / **Info**: open `Set` -> `Language` to switch live between English and Chinese with persistent configuration storage.
 
 ## USB charging
 
@@ -250,9 +237,9 @@ Enter the `ON + F5` menu in OSLoader or ExistOS and choose full-chip erase. **Th
 
 ## Developer notes
 
-- The fixed memory layout is part of the System/KhiCAS ABI: `0x02000000..0x02007FFF` is reserved for the KhiCAS 1bpp screen buffer and giac `tab16`/`tab24`/`tab48`; System `.data`/`.bss` starts at `0x02008000`. Keep `Script/sys_ld.script.in` and `Scripts/check_memory_layout.py` aligned when changing these ranges.
+- The fixed memory layout is part of the System/Giac ABI: `0x02000000..0x02006FFF` (28 KB) is reserved for the giac `tab16`/`tab24`/`tab32` slab pool, and System `.data`/`.bss` starts at `0x02007000`. Keep `Script/sys_ld.script.in`, `System/Apps/user/calc/CasStubs.cpp`, and `Scripts/check_memory_layout.py` aligned when changing these ranges.
 - `Scripts/check_memory_layout.py` validates the ELF memory layout on the build host.
-- The KhiCAS CAS core (`cas_lib`) and LibTomMath (`tommath_lib`) are tracked as Git submodules in `External/KhiCAS` and `External/LibTomMath` and built from source in `System/Apps/user/khicas/CMakeLists.txt`.
+- The pruned Giac CAS core (`giac_cas`) and LibTomMath (`tommath_hp39`) are tracked as Git submodules in `External/KhiCAS` and `External/LibTomMath` and built from source directly in `System/CMakeLists.txt`.
 - `Tests/host` contains CMake/CTest regression tests and is run with `cmake --build build --target host-tests`.
 - `default.nix` and `shell.nix` declare the current build dependencies for Nix.
 

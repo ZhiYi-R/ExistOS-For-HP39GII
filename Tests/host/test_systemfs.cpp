@@ -1,25 +1,17 @@
 #include <cassert>
-#include <cstdlib>
+#include <cstdint>
 #include <cstring>
 
+#include "ff.h"
+#include "sys_llapi.h"
 #include "SystemFs.h"
 
 static int mount_calls;
-static int format_calls;
-static bool fail_allocation;
+static int sync_calls;
 static FATFS *mounted_filesystem;
 static FRESULT mount_result;
-static FRESULT format_result;
 static const TCHAR *last_mount_path;
 static BYTE last_mount_immediate;
-
-void *pvPortMalloc(size_t size) {
-    return fail_allocation ? nullptr : std::calloc(1, size);
-}
-
-void vPortFree(void *pointer) {
-    std::free(pointer);
-}
 
 FRESULT f_mount(FATFS *filesystem, const TCHAR *path, BYTE immediate) {
     ++mount_calls;
@@ -29,46 +21,52 @@ FRESULT f_mount(FATFS *filesystem, const TCHAR *path, BYTE immediate) {
     return mount_result;
 }
 
-FRESULT f_mkfs(const TCHAR *path, const void *options, void *work, UINT work_size) {
-    ++format_calls;
-    assert(std::strcmp(path, FS_FLASH_PATH) == 0);
-    assert(options == nullptr);
-    assert(work != nullptr);
-    assert(work_size == FF_MAX_SS);
-    return format_result;
+int32_t ll_flash_sync(void) {
+    ++sync_calls;
+    return 0;
 }
 
 int main() {
-    mount_result = FR_OK;
-    assert(SystemFSInit() == FR_OK);
-    FATFS *filesystem = mounted_filesystem;
-    assert(filesystem != nullptr);
+    assert(!SystemFSIsMounted());
+    assert(GetFsObj() != nullptr);
+
+    // Failed mount leaves filesystem unmounted
+    mount_result = FR_DISK_ERR;
+    SystemFSInit();
+    assert(mount_calls == 1);
+    assert(!SystemFSIsMounted());
+    assert(mounted_filesystem == GetFsObj());
     assert(std::strcmp(last_mount_path, FS_FLASH_PATH) == 0);
     assert(last_mount_immediate == 1);
 
-    assert(SystemFSInit() == FR_OK);
-    assert(mounted_filesystem == filesystem);
-    assert(mount_calls == 2);
-
-    format_result = FR_DISK_ERR;
-    int mounts_before_format = mount_calls;
-    assert(SystemFSFormat() == FR_DISK_ERR);
-    assert(format_calls == 1);
-    assert(mount_calls == mounts_before_format);
-
-    format_result = FR_OK;
-    mount_result = FR_OK;
-    assert(SystemFSFormat() == FR_OK);
-    assert(format_calls == 2);
-    assert(mount_calls == mounts_before_format + 1);
-    assert(mounted_filesystem == filesystem);
-
+    // DeInit when unmounted is a no-op
     SystemFSDeInit();
-    assert(mounted_filesystem == nullptr);
+    assert(mount_calls == 1);
+    assert(sync_calls == 0);
 
-    fail_allocation = true;
-    mounts_before_format = mount_calls;
-    assert(SystemFSInit() == FR_NOT_ENOUGH_CORE);
-    assert(mount_calls == mounts_before_format);
-    assert(SystemFSFormat() == FR_NOT_ENOUGH_CORE);
+    // Successful mount sets mounted flag; second init is idempotent
+    mount_result = FR_OK;
+    SystemFSInit();
+    assert(mount_calls == 2);
+    assert(SystemFSIsMounted());
+    assert(mounted_filesystem == GetFsObj());
+
+    SystemFSInit();
+    assert(mount_calls == 2);
+    assert(SystemFSIsMounted());
+
+    // DeInit unmounts and flushes flash cache
+    SystemFSDeInit();
+    assert(mount_calls == 3);
+    assert(mounted_filesystem == nullptr);
+    assert(last_mount_immediate == 0);
+    assert(sync_calls == 1);
+    assert(!SystemFSIsMounted());
+
+    // Manual mount flag update (used by UI format path) is respected by DeInit
+    SystemFSSetMounted(true);
+    assert(SystemFSIsMounted());
+    SystemFSDeInit();
+    assert(!SystemFSIsMounted());
+    assert(sync_calls == 2);
 }
