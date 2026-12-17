@@ -63,3 +63,17 @@ endif()
 add_subdirectory(System)
 add_subdirectory(Bootloader)
 
+option(EXISTOS_BUILD_HOST_TESTS "Build host-side regression tests" ON)
+if(EXISTOS_BUILD_HOST_TESTS)
+    find_program(HOST_CXX_COMPILER NAMES c++ g++ REQUIRED)
+    add_custom_target(host-tests
+        COMMAND ${CMAKE_COMMAND} -S ${CMAKE_SOURCE_DIR}/Tests/host
+                -B ${CMAKE_BINARY_DIR}/host-tests -G ${CMAKE_GENERATOR}
+                -DCMAKE_CXX_COMPILER=${HOST_CXX_COMPILER}
+        COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}/host-tests --parallel
+        COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR}/host-tests --output-on-failure
+        COMMENT "Building and running host-side regression tests"
+        USES_TERMINAL
+        VERBATIM)
+endif()
+

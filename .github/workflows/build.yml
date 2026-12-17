@@ -63,6 +63,7 @@ jobs:
         run: |
           cmake --build build --target reg_verify
           cmake --build build --target edb-host
+          cmake --build build --target host-tests
           cmake --build build --target check-memory-layout
           cmake --build build --target check-mmu-asm
 

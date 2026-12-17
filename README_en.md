@@ -121,6 +121,7 @@ Run these additional checks:
 cmake --build build --target reg_verify
 cmake --build build --target check-memory-layout
 cmake --build build --target check-mmu-asm
+cmake --build build --target host-tests
 ```
 
 Where:
@@ -128,6 +129,7 @@ Where:
 - `reg_verify` compiles the `static_assert` checks for the typed register model;
 - `check-memory-layout` verifies that `sys.elf` `.data`/`.bss` does not overlap the fixed KhiCAS range `0x02000000..0x02007FFF` and that `sys.elf` has no writable+executable (`RWX`) `LOAD` segment;
 - `check-mmu-asm` verifies the OSLoader CP15 c1/c2 read-modify-write sequences and ARM926EJ-S CP15 c1 SBO bits (`[6:3]`).
+- `host-tests` builds and runs host regression tests for flash bounds, FatFs initialization and formatting, VROM mappings, and UI drawing.
 
 On non-Windows hosts you can also validate the host flashing tool:
 
@@ -252,7 +254,7 @@ Enter the `ON + F5` menu in OSLoader or ExistOS and choose full-chip erase. **Th
 - The fixed memory layout is part of the System/KhiCAS ABI: `0x02000000..0x02007FFF` is reserved for the KhiCAS 1bpp screen buffer and giac `tab16`/`tab24`/`tab48`; System `.data`/`.bss` starts at `0x02008000`. Keep `Script/sys_ld.script.in` and `Scripts/check_memory_layout.py` aligned when changing these ranges.
 - `Scripts/check_memory_layout.py` validates the ELF memory layout on the build host.
 - The KhiCAS CAS core links prebuilt libraries: `External/KhiCAS/libcas.libcpp`, `External/GMP/libgmp.libcpp`, and `External/LibTomMath/libtommath.libcpp`.
-- `Tests/host` contains stale host tests targeting the retired directory layout, LittleFS, and `sys_signer`. Current build and static verification rely on the CMake build, `reg_verify`, `check-memory-layout`, and `check-mmu-asm`.
+- `Tests/host` contains CMake/CTest regression tests and is run with `cmake --build build --target host-tests`.
 - `default.nix` and `shell.nix` declare the current build dependencies for Nix.
 
 ## Contributors

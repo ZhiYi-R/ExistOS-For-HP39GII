@@ -121,6 +121,7 @@ build/System/sys.elf           # 调试用 ELF
 cmake --build build --target reg_verify
 cmake --build build --target check-memory-layout
 cmake --build build --target check-mmu-asm
+cmake --build build --target host-tests
 ```
 
 其中：
@@ -128,6 +129,7 @@ cmake --build build --target check-mmu-asm
 - `reg_verify` 编译类型化寄存器模型的 `static_assert` 自检；
 - `check-memory-layout` 检查 `sys.elf` 的 `.data`/`.bss` 不与 KhiCAS 固定内存区 `0x02000000..0x02007FFF` 重叠，并检查 `sys.elf` 不含同时可写可执行的 `LOAD` 段；
 - `check-mmu-asm` 检查 OSLoader 中 CP15 c1/c2 的读-改-写序列以及 ARM926EJ-S CP15 c1 必须置 1 的控制位（SBO，`[6:3]`）。
+- `host-tests` 使用主机 C++ 编译器运行闪存范围、FatFs 初始化与格式化、VROM 映射及 UI 绘制的回归测试。
 
 非 Windows 平台还可以单独验证主机刷写工具：
 
@@ -252,7 +254,7 @@ cmake --build build-charging --parallel
 - 固定内存布局属于 System 与 KhiCAS 的 ABI 约定：`0x02000000..0x02007FFF` 保留给 KhiCAS 1bpp 屏幕缓冲和 giac `tab16`/`tab24`/`tab48`，System `.data`/`.bss` 从 `0x02008000` 开始；修改该区域需同步更新 `Script/sys_ld.script.in` 与 `Scripts/check_memory_layout.py`。
 - `Scripts/check_memory_layout.py` 用于在构建主机上回归检查上述 ELF 内存布局。
 - KhiCAS CAS 核心目前链接预编译库：`External/KhiCAS/libcas.libcpp`、`External/GMP/libgmp.libcpp` 和 `External/LibTomMath/libtommath.libcpp`。
-- `Tests/host` 中的旧主机测试源码对应早期目录结构与 LittleFS/`sys_signer` 模块，已失效；当前的构建与静态检查以 CMake 编译、`reg_verify`、`check-memory-layout` 和 `check-mmu-asm` 为准。
+- `Tests/host` 中的主机回归测试由 CMake 构建并通过 CTest 执行。
 - 仓库提供 `default.nix` 和 `shell.nix` 以声明当前构建依赖。
 
 ## 贡献者
