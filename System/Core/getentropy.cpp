@@ -1,13 +1,12 @@
 /**
- * @file System/Core/getentropy.c
+ * @file System/Core/getentropy.cpp
  * @brief Entropy source for random number generation
  */
 
 #include <errno.h>
 #include <unistd.h>
 
-// Called by newlib (arc4random / getentropy) by C name — must keep C linkage
-// now that this TU is compiled as C++.
+// Newlib arc4random / getentropy entry points.
 extern "C" {
 
 int _getentropy(void *buffer, size_t length) {

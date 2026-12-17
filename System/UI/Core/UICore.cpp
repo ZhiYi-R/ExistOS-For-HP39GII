@@ -4,7 +4,6 @@
  */
 
 
-// -*- coding: GBK -*-
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -17,7 +16,7 @@
 #include <string.h>
 
 #include "keyboard_gii39.h"
-#include "sys_llapi.hpp" // 强类型门面(ll::mem_phy_info)
+#include "sys_llapi.hpp"
 
 #include "SysConf.h"
 
@@ -27,7 +26,6 @@
 #include "UI_build_stamp.h"
 #include "SystemConfig.h"
 
-// Defined in main.cpp (C++); enableMemSwap toggles the swap-backed heap.
 void enableMemSwap(bool enable);
 
 #include "logo.h"
@@ -49,7 +47,6 @@ void enableMemSwap(bool enable);
 
 extern const unsigned char gImage_khicas_ico[48 * 48];
 
-// �Ƴ���̬��������Ϊʹ������ϵͳ
 // static char power_save = ' ';
 // static int language = UI_LANG_EN;
 
@@ -106,7 +103,7 @@ static int appPage_select = 0;
 
 static int alpha = 0, shift = 0;
 
-// Defined in tests/memtest.c (kept as C).
+// Defined in Tests/memtest.c.
 extern "C" void memtest(uint32_t testSize);
 
 extern uint32_t OnChipMemorySize;
@@ -139,7 +136,7 @@ void refreshDir();
 void getWholePath(TCHAR *ans);
 void getSuffix(TCHAR *ret, TCHAR *filename); // get suffix without a dot.
 
-// Heap introspection defined among the newlib C stubs (newlib_stub.cpp).
+// Defined in System/Utils/newlib_stub.cpp.
 extern "C" {
 size_t getOnChipHeapAllocated();
 size_t getSwapMemHeapAllocated();
@@ -313,7 +310,6 @@ int exf_getfree(uint8_t *drv, uint32_t *total, uint32_t *free) {
     UI_Enable_Mem_Swap = UI_Enable_Mem_Swap_##lang;
 
 void UI_SetLang(int lang) {
-    // �����������õ�����ϵͳ
     config_set_language(lang);
     
     switch (lang) {
@@ -513,8 +509,7 @@ void UI_Refrush() {
     drawPage(curPage);
 }
 
-// UI_Suspend / UI_Resume are called from SystemUI.cpp via an explicit
-// extern "C" declaration there, so their definitions keep C linkage too.
+// Called from SystemUI.cpp via extern "C".
 extern "C" void UI_Suspend() {
     uidisp->releaseBuffer();
 }
@@ -1246,22 +1241,17 @@ void getSuffix(TCHAR *ret, TCHAR *filename) {
 
 void UI_Task(void *) {
 
-    // ��ʼ������ϵͳ
     config_init();
 
     uidisp = new UI_Display(LCD_PIX_W, LCD_PIX_H, ll_disp_put_area);
     mainw = new UI_Window(NULL, NULL, MAIN_WIN_TITLE, uidisp, 0, 0, LCD_PIX_W, LCD_PIX_H);
 
-    // �ȳ�ʼ���ļ�ϵͳ
     checkFS();
     
-    // Ȼ����������ļ�
     config_load();
 
-    // ʹ������ϵͳ�е���������
     UI_SetLang(config_get_language());
     
-    // Ӧ�õ�Դģʽ����
     char power_save_mode = config_get_power_save();
     if (power_save_mode == 'S') {
         ll_cpu_slowdown_enable(1);
@@ -1271,14 +1261,12 @@ void UI_Task(void *) {
         ll_cpu_slowdown_enable(0);
     }
     
-    // Ӧ�ó��״̬����
     if (config_get_enable_charge()) {
         ll_charge_enable(true);
     } else {
         ll_charge_enable(false);
     }
     
-    // Ӧ���ڴ潻������
     if (config_get_enable_mem_swap()) {
         enableMemSwap(true);
     }
@@ -1383,7 +1371,6 @@ void UI_keyScanner(void *_) {
                 drawPage(curPage);
                 UIForceRefresh = false;
 
-                // �ڽ���ˢ��ʱ��������
                 config_save();
             }
         }

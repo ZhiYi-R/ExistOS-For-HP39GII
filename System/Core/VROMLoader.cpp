@@ -1,5 +1,5 @@
 /**
- * @file System/Core/VROMLoader.c
+ * @file System/Core/VROMLoader.cpp
  * @brief Virtual ROM file-backed memory loader
  */
 

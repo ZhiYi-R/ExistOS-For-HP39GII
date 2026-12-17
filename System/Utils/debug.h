@@ -1,6 +1,6 @@
 /**
  * @file System/Utils/debug.h
- * @brief Bootloader debug output
+ * @brief System crash and debug output macros
  */
 
 #pragma once
@@ -8,11 +8,9 @@
 #include <stdio.h>
 #include "../Crash/CrashLog.h"
 
-// 使用崩溃日志系统替换原有的PANIC宏
 #define PANIC(...) \
     crash_handler(CRASH_TYPE_UNKNOWN, __FILE__, __LINE__, __VA_ARGS__)
 
-// 特定类型的崩溃宏
 #define ASSERT_FAIL(...) \
     crash_handler(CRASH_TYPE_ASSERT, __FILE__, __LINE__, __VA_ARGS__)
 

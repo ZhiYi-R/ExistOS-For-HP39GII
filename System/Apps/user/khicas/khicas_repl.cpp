@@ -1,26 +1,11 @@
 /**
  * @file System/Apps/user/khicas/khicas_repl.cpp
- * @brief Corrected KhiCAS console REPL entry point.
+ * @brief KhiCAS console REPL entry point.
  *
- * The prebuilt libkcasgui.libcpp ships kcas_main() (External/KhiCAS/khicas/
- * kdisplay.cc, #ifdef HP39). Its REPL loop mistakes the "user left the console"
- * signal for a fault: Console_GetLine() returns NULL when the user presses
- * Home/MENU (KEY_CTRL_MENU -- see Console_GetLine in kdisplay.cc), i.e. picks
- * "Quit" from the Home menu. kcas_main treats that NULL as confirm("memory
- * error") and then spins forever in a dead for(;;)GetKey loop. The user sees:
- * Home (opens menu) -> Home again -> "Memory Error" and a hang.
- *
- * giac::console_main() (the canonical loop in the same file) handles the very
- * same NULL correctly, as a clean exit. We cannot patch the prebuilt blob from
- * our CMake build, so this file re-implements kcas_main's setup verbatim but
- * exits cleanly on NULL (save session -> free console -> release globals ->
- * return). khicas_launch.cpp calls khicas_repl() instead of kcas_main().
- *
- * This translation unit pulls in the giac headers directly, so it must be built
- * with -DKHICAS -DHAVE_CONFIG_H (and libtommath on the include path), matching
- * the flags the prebuilt giac libraries were compiled with, so giac type
- * layouts (context, gen, ...) stay ABI-compatible. See the CMakeLists in this
- * directory.
+ * Replaces kcas_main() in External/KhiCAS/khicas/kdisplay.cc, which treats a
+ * NULL return from Console_GetLine() (Home/MENU -> Quit) as a memory error and
+ * loops indefinitely. Must be compiled with -DKHICAS -DHAVE_CONFIG_H to match
+ * the prebuilt libcas/libgmp/libtommath ABI.
  */
 
 #include "config.h"
@@ -31,16 +16,12 @@
 using namespace std;
 using namespace giac;
 
-// Defined in the prebuilt blob (kdisplay.cc, #ifdef HP39): the GUI's current
-// giac context pointer and the shutdown auto-save handler. We reuse the same
-// global so the registered SetQuitHandler still saves the right context.
+// Defined in External/KhiCAS/khicas/kdisplay.cc (compiled into khicas_lib).
 extern giac::context *contextptr;
 void quit_save_session();
 extern "C" void SetQuitHandler(void (*callback)(void)); // syscalls.h
 
-// restore_session() is defined in xcas namespace in the prebuilt blob (kdisplay.cc)
-// but, unlike save_session/Console_*, it is NOT declared in kdisplay.h. Declare it
-// here so this TU can call it the same way kcas_main does.
+// Defined in kdisplay.cc but omitted from kdisplay.h.
 namespace xcas {
   int restore_session(const char *fname, const giac::context *);
 }
@@ -78,9 +59,7 @@ int khicas_repl(int isAppli, unsigned short OptionNum)
   {
     if ((expr = xcas::Console_GetLine(contextptr)) == NULL)
     {
-      // NULL means the user left the console (Home/MENU -> "Quit"), NOT a
-      // memory fault. Exit cleanly back to the launcher, mirroring the cleanup
-      // done by giac::console_main()'s NULL branch.
+      // Console_GetLine returns NULL on Home/MENU -> Quit.
       xcas::save_session(contextptr);
       xcas::Console_Free();
       giac::release_globals();

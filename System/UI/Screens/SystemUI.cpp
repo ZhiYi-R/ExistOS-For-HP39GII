@@ -1,5 +1,5 @@
 /**
- * @file System/UI/Screens/SystemUI.c
+ * @file System/UI/Screens/SystemUI.cpp
  * @brief System UI task management and suspend/resume
  */
 
@@ -77,7 +77,7 @@ extern bool OS_UISuspend;
 //static TaskHandle_t lvgl_svc_task;
 //static TaskHandle_t lvgl_tick_task;
 
-// Defined here, but written by name from SysIRQ.c (kept as C) — force C linkage.
+// Updated by SysIRQ.c.
 extern "C" {
 uint32_t g_key;
 uint32_t g_key_press;

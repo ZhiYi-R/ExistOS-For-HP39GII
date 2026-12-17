@@ -1,12 +1,6 @@
 /**
  * @file System/Utils/khicas_launch.cpp
- * @brief KhiCAS launcher: runs a full KhiCAS session for the calculator app.
- *
- * Entry point khicasLaunch() is invoked from khicasTask() in System/Core/main.c.
- * This file was historically named test.cpp / testcpp() back when it served as a
- * giac porting test harness; the test scaffolding has been removed and the live
- * entry point renamed. The giac porting hooks below (rtc_get_tick_ms, cout) and
- * the interrupt flags are referenced by libgiac and must stay.
+ * @brief KhiCAS launcher: runs a full KhiCAS session from System/Core/main.cpp.
  */
 
 #include <stdlib.h>
@@ -23,18 +17,14 @@
 #include "SystemFs.h"
 #include "SysConf.h"
 
-// getCurStackAdr() is defined in main.cpp (C++). khicasStopHelpers() lives in the
-// KhiCAS adaptation layer khicas_stub.cpp, whose blob-facing block keeps C linkage.
 uint32_t getCurStackAdr();
 extern "C" void khicasStopHelpers();
 
-// giac interrupt flags (referenced by libgiac).
 volatile bool interrupted = false;
 volatile bool ctrl_c = false;
 
 namespace giac {
 
-// giac porting hooks referenced by libgiac.
 unsigned int rtc_get_tick_ms()
 {
     return ll_get_time_ms();
@@ -44,9 +34,7 @@ stdostream cout;
 
 }
 
-// Corrected KhiCAS REPL entry (System/Apps/user/khicas/khicas_repl.cpp). Replaces
-// the prebuilt kcas_main(), whose loop reports a bogus "memory error" and hangs
-// when the user presses Home/MENU to quit (Console_GetLine returns NULL).
+// Defined in System/Apps/user/khicas/khicas_repl.cpp.
 int khicas_repl(int isAppli, unsigned short OptionNum);
 
 extern bool khicasRunning;
@@ -72,10 +60,7 @@ void khicasLaunch()
 
     khicas_repl(0, 0);
 
-    // khicas_repl() returns when the user picks "Quit" from the Home menu
-    // (Console_GetLine -> NULL). Stop the KhiCAS helper tasks before releasing
-    // the framebuffers, otherwise the orphaned vGL flush task keeps painting
-    // KhiCAS over the resumed system UI (flicker) and stale tasks eat input.
+    // Stop helper tasks before releasing framebuffers in vGL_Release().
     khicasStopHelpers();
 
     vGL_Release();

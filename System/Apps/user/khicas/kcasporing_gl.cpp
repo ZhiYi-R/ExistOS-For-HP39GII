@@ -1,5 +1,5 @@
 /**
- * @file System/Apps/user/khicas/kcasporing_gl.c
+ * @file System/Apps/user/khicas/kcasporing_gl.cpp
  * @brief KhiCAS graphics rendering layer
  */
 
@@ -961,6 +961,3 @@ bool vGL_getkey(int *keyid)
 #define XXXXXXX_ 0xFE
 #define XXXXXXXX 0xFF
 	/// @}
-
-
-	/// character bitmap for each encoding

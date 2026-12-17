@@ -1,12 +1,6 @@
 /**
  * @file System/Apps/user/khicas/khicas_cjk.cpp
- * @brief Thin wrapper over cjkfont::glyph for the KhiCAS porting layer.
- *
- * Keeps the C++20 consteval table header (cjk_font.h) out of the rendering TU
- * (kcasporing_gl.cpp) behind one narrow entry point. The generated data header
- * cjk_font_data.h is produced by the gen_cjk target (see System/CMakeLists.txt);
- * khicas_lib must depend on gen_cjk and carry the generated directory plus
- * System/UI/Core on its include path.
+ * @brief C-callable CJK glyph lookup wrapper for KhiCAS.
  */
 #include "khicas_cjk.h"
 

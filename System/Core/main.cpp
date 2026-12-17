@@ -1,5 +1,5 @@
 /**
- * @file System/Core/main.c
+ * @file System/Core/main.cpp
  * @brief Entry point and initialization
  */
 
@@ -15,7 +15,7 @@
 #include "keyboard.h"
 #include "llapi_code.h"
 #include "sys_llapi.h"
-#include "sys_llapi.hpp" // 强类型门面(ll::mem_phy_info 等);须在下方 extern "C" 块之前包含
+#include "sys_llapi.hpp"
 
 #include "SysConf.h"
 
@@ -35,12 +35,6 @@
 #include "ff.h"
 //#include "mpy_port.h"
 
-// main.cpp is ordinary C++. Only the few symbols a C or asm translation unit
-// references by name keep C linkage, each marked with an explicit `extern "C"`
-// at its declaration/definition below:
-//   - the FreeRTOS hooks and vAssertCalled (called from FreeRTOS C);
-//   - IRQ_ISR / SWI_ISR (defined in SysIRQ.c, installed as vectors in main());
-//   - the newlib heap-accounting stubs (defined in newlib_stub.cpp's C block).
 extern "C" {
 void IRQ_ISR(uint32_t IRQNum, uint32_t par1, uint32_t par2, uint32_t par3);
 void SWI_ISR(void);
@@ -50,7 +44,7 @@ uint32_t getHeapAllocateSize();
 }
 
 void check_emulator_status();
-void UI_OOM(); // defined in UICore.cpp (C++)
+void UI_OOM();
 
 uint32_t OnChipMemorySize = BASIC_RAM_SIZE;
 uint32_t SwapMemorySize = 0;

@@ -2,12 +2,8 @@
  * @file System/UI/Core/cjk_font.h
  * @brief Compile-time CJK glyph lookup: UTF-8 code point -> 16x16 bitmap.
  *
- * The generated cjk_font_data.h carries only the CJK glyphs the UI actually
- * uses (CJK_CODEPOINTS / CJK_GLYPHS, see Scripts/gen_cjk_font.py). This header
- * builds a fixed-capacity open-addressing hash table over those code points at
- * compile time (consteval), so lookup is O(1) with no runtime construction and
- * no allocation — the whole table lives in .rodata. This replaces the old
- * GB2312-indexed fonts_hzk blob and its build-time UTF-8->GBK transcode.
+ * Uses the generated cjk_font_data.h table (Scripts/gen_cjk_font.py) to build
+ * a compile-time open-addressing hash table in .rodata for O(1) lookup.
  */
 #pragma once
 #include <array>

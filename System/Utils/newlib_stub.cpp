@@ -1,5 +1,5 @@
 /**
- * @file System/Utils/newlib_stub.c
+ * @file System/Utils/newlib_stub.cpp
  * @brief Newlib C library stubs
  */
 
@@ -23,8 +23,7 @@
 #include "SysConf.h"
 #include "task.h"
 
-// Newlib syscall stubs + _sbrk/heap + malloc wrappers — all resolved by C name
-// (newlib, the linker's --wrap=malloc/free, FreeRTOS). Keep C linkage under C++.
+// Newlib syscall stubs, _sbrk, and --wrap=malloc/free overrides.
 extern "C" {
 
 #undef errno

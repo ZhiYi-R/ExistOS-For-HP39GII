@@ -1,6 +1,6 @@
 /**
- * @file System/Fs/wrapper.c
- * @brief wrapper module
+ * @file System/Fs/wrapper.cpp
+ * @brief Newlib reentrant filesystem syscall stubs
  */
 
 
@@ -17,8 +17,7 @@
 
 #include "sys_llapi.h"
 
-// All symbols below are newlib reentrant syscall stubs, resolved by C name from
-// newlib — keep C linkage now that this TU compiles as C++.
+// Newlib reentrant syscall stubs.
 extern "C" {
 
 int _fcntl_r(struct _reent *pReent, int fd, int cmd, int arg) {
