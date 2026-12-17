@@ -40,7 +40,7 @@ USB 镍氢电池充电默认在编译期关闭，需显式开启（见下文“U
 
 - CMake 3.16 或更高版本；
 - make 或 Ninja；
-- ARM 裸机工具链 `arm-none-eabi-gcc`（推荐 10.3-2021.10）；
+- ARM 裸机工具链 `arm-none-eabi-gcc`（推荐 Arm GNU Toolchain 15.2.rel1）；
 - 主机 C/C++ 编译器；
 - Python 3.10+；
 - [`uv`](https://docs.astral.sh/uv/)，用于运行字形生成脚本；
@@ -53,7 +53,7 @@ Debian/Ubuntu 示例：
 ```bash
 sudo apt-get update
 sudo apt-get install -y cmake make g++ gcc-arm-none-eabi pkg-config \
-  libusb-1.0-0-dev libcrypto++-dev python3 python3-pip wget bzip2
+  libusb-1.0-0-dev libcrypto++-dev python3 python3-pip wget xz-utils
 python3 -m pip install --user uv
 ```
 
@@ -66,13 +66,13 @@ sudo dnf install cmake make gcc-c++ arm-none-eabi-gcc pkgconf-pkg-config \
 
 Windows 需要安装 ARM GCC、CMake、Ninja 和 uv，并确保它们在 `PATH` 中。Windows 下使用仓库内预编译的 `edb.exe`、`elftosb.exe` 和 `sb_loader.exe`；非 Windows 平台会在构建目录中自动编译主机侧 `edb` 和 `sbtools`。
 
-推荐下载并解压 GCC ARM Embedded 10.3：
+推荐下载并解压 Arm GNU Toolchain 15.2.rel1：
 
 ```text
-https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2
+https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz
 ```
 
-然后将其 `bin` 目录加入 `PATH`。CI 使用 GCC ARM Embedded 10.3-2021.10 构建并在实机上以该工具链版本作为验证基准。
+然后将其 `bin` 目录加入 `PATH`。CI 使用 Arm GNU Toolchain 15.2.rel1 构建，并在实机上以 GCC 15.2 工具链作为验证基准。
 
 ### 获取源码
 

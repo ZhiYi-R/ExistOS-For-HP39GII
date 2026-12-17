@@ -40,7 +40,7 @@ You need:
 
 - CMake 3.16 or newer;
 - make or Ninja;
-- the ARM bare-metal toolchain `arm-none-eabi-gcc` (10.3-2021.10 recommended);
+- the ARM bare-metal toolchain `arm-none-eabi-gcc` (Arm GNU Toolchain 15.2.rel1 recommended);
 - a host C/C++ compiler;
 - Python 3.10+;
 - [`uv`](https://docs.astral.sh/uv/) for the glyph-generation scripts;
@@ -53,7 +53,7 @@ Debian/Ubuntu example:
 ```bash
 sudo apt-get update
 sudo apt-get install -y cmake make g++ gcc-arm-none-eabi pkg-config \
-  libusb-1.0-0-dev libcrypto++-dev python3 python3-pip wget bzip2
+  libusb-1.0-0-dev libcrypto++-dev python3 python3-pip wget xz-utils
 python3 -m pip install --user uv
 ```
 
@@ -66,13 +66,13 @@ sudo dnf install cmake make gcc-c++ arm-none-eabi-gcc pkgconf-pkg-config \
 
 On Windows, install ARM GCC, CMake, Ninja, and uv, and make sure they are on `PATH`. Windows builds use the prebuilt `edb.exe`, `elftosb.exe`, and `sb_loader.exe` in this repository. On non-Windows hosts, CMake builds the host-side `edb` and `sbtools` inside the build tree automatically.
 
-Recommended GCC ARM Embedded 10.3 download:
+Recommended Arm GNU Toolchain 15.2.rel1 download:
 
 ```text
-https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2
+https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz
 ```
 
-Add its `bin` directory to `PATH`. CI builds with GCC ARM Embedded 10.3-2021.10, which is the validated toolchain baseline for hardware testing.
+Add its `bin` directory to `PATH`. CI builds with Arm GNU Toolchain 15.2.rel1, and GCC 15.2 is the validated toolchain baseline for hardware testing.
 
 ### Get the source
 

@@ -24,7 +24,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            bzip2 \
             ca-certificates \
             cmake \
             g++ \
@@ -33,16 +32,17 @@ jobs:
             make \
             pkg-config \
             python3 \
-            wget
+            wget \
+            xz-utils
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
 
-      - name: Install gcc-arm-none-eabi-10.3
+      - name: Install Arm GNU Toolchain 15.2.rel1
         run: |
-          wget -q "https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2" -O /tmp/gcc-arm-none-eabi.tar.bz2
-          sudo tar -xf /tmp/gcc-arm-none-eabi.tar.bz2 -C /opt
-          echo '/opt/gcc-arm-none-eabi-10.3-2021.10/bin' >> "$GITHUB_PATH"
+          wget -q "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz" -O /tmp/arm-gnu-toolchain.tar.xz
+          sudo tar -xf /tmp/arm-gnu-toolchain.tar.xz -C /opt
+          echo '/opt/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi/bin' >> "$GITHUB_PATH"
 
       - name: Verify tool versions
         run: |
