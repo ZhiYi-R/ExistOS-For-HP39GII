@@ -549,6 +549,84 @@ int reload_DFLPT_seg(uint32_t vseg)
 
 #endif
 
+bool mmu_is_user_range_mapped(uint32_t addr, uint32_t len, bool need_write)
+{
+    if ((len == 0u) || (addr < static_cast<uint32_t>(MEMORY_SIZE))) {
+        return false;
+    }
+
+    uint32_t end = addr + (len - 1u);
+    if (end < addr) {
+        return false;
+    }
+
+    uint32_t cur = addr;
+    for (;;) {
+        uint32_t seg = VADDR_TO_L1SEGn(cur);
+        if ((seg == 0u) || (seg >= 2048u)) {
+            return false;
+        }
+
+#if USE_HARDWARE_DFLPT
+        bool loaded = false;
+        for (int slot = 1; slot < 8; slot++) {
+            if (GetMPTELoc(slot) == seg) {
+                loaded = true;
+                break;
+            }
+        }
+        if (!loaded) {
+            return false;
+        }
+#else
+        if (seg >= L1PTE_NUM) {
+            return false;
+        }
+#endif
+
+        uint32_t l1_val = L1PTE[seg];
+        uint32_t l1_type = GetPTEMapType(l1_val);
+        uint32_t next;
+
+        if (l1_type == L1PTE_INTERPRET_FINE) {
+            const volatile uint32_t *l2 = reinterpret_cast<const volatile uint32_t *>(l1_val & ~0xFFFu);
+            if (l2 == nullptr) {
+                return false;
+            }
+            uint32_t pte = l2[(cur >> 10) & 0x3FFu];
+            if ((pte & 3u) != 3u) {
+                return false;
+            }
+            if (need_write && (((pte >> 4) & 3u) != AP_SYSRW_USRRW)) {
+                return false;
+            }
+            next = (cur & ~0x3FFu) + 1024u;
+        } else if (l1_type == L1PTE_INTERPRET_COARSE) {
+            const volatile uint32_t *l2 = reinterpret_cast<const volatile uint32_t *>(l1_val & ~0x3FFu);
+            if (l2 == nullptr) {
+                return false;
+            }
+            uint32_t pte = l2[(cur >> 12) & 0xFFu];
+            if ((pte & 3u) != 2u) {
+                return false;
+            }
+            if (need_write && (((pte >> 4) & 3u) != AP_SYSRW_USRRW)) {
+                return false;
+            }
+            next = (cur & ~0xFFFu) + 4096u;
+        } else {
+            return false;
+        }
+
+        if ((next <= cur) || (next > end)) {
+            break;
+        }
+        cur = next;
+    }
+
+    return true;
+}
+
 void mmu_init()
 {
     //memset(L2PTE_BLOCK, 0, sizeof(L2PTE_BLOCK));

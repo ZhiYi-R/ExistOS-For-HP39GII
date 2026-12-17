@@ -1,77 +1,549 @@
 /**
  * @file Bootloader/drivers/stmp_power.cpp
- * @brief STMP3770 power and charger driver implementation.
+ * @brief STMP3770 power, adaptive DVFS, brownout protection, and charger implementation.
  */
 
-#include "stmp_power.hpp"
-#include "stmp_board.hpp"
+#include <string.h>
+
+#include "FreeRTOS.h"
+#include "task.h"
+
 #include "reg_model.hpp"
 #include "reg_values.hpp"
+#include "FTL_up.hpp"
+#include "stmp_power.hpp"
+#include "stmp_board.hpp"
+#include "stmp_clkctrl.hpp"
+#include "stmp_lradc.hpp"
+#include "stmp_rtc.hpp"
 #include "interrupt_up.h"
 #include "hw_irq.h"
-
 #include "debug.h"
 
 #ifndef CONFIG_ENABLE_USB_CHARGING
 #define CONFIG_ENABLE_USB_CHARGING 0
 #endif
 
+namespace {
+constexpr uint32_t kPowerDcfuncvMax = 0x3FFu;
+constexpr uint32_t kPowerVdddLowMv = 1300u;   // TRG=20 (144 MHz conservative tier)
+constexpr uint32_t kPowerVdddMidMv = 1375u;   // TRG=23 (288 MHz balanced tier)
+constexpr uint32_t kPowerVdddHighMv = 1475u;  // TRG=27 (432 MHz full-speed tier)
+constexpr uint32_t kPowerVdddBoOffset = 4u;   // 4 * 25 mV = 100 mV early-warning brownout offset
+constexpr uint32_t kPowerVddaTargetMv = 1800u;
+constexpr uint32_t kPowerVddioTargetMv = 3300u;
+
+constexpr uint32_t kPowerVddaTrgVal = (kPowerVddaTargetMv - 1500u) / 25u;
+constexpr uint32_t kPowerVddioTrgVal = (kPowerVddioTargetMv - 2800u) / 25u;
+
+constexpr uint32_t kPowerBattPresentMinMv = 400u;
+constexpr uint32_t kPowerBattCriticalMv = 900u;
+constexpr uint32_t kPowerBattBoShutdownMv = 1000u;
+constexpr uint32_t kPowerBattInitHighMv = 1220u;
+constexpr uint32_t kPowerBattInitMidMv = 1080u;
+constexpr uint32_t kPowerBattDownMidMv = 1180u;
+constexpr uint32_t kPowerBattDownLowMv = 1050u;
+constexpr uint32_t kPowerBattUpMidMv = 1130u;
+constexpr uint32_t kPowerBattUpHighMv = 1260u;
+constexpr uint8_t  kPowerBoCooldownTicks = 50u; // 50 * 100 ms = 5 s
+
+#if CONFIG_ENABLE_USB_CHARGING
+constexpr uint32_t kPowerChargeCurrentSafe = 0x08u;     // 100 mA conservative
+constexpr uint32_t kPowerChargeStopIlimitSafe = 0x02u;  // 20 mA cutoff
+constexpr uint32_t kPowerChargeBattMinMv = 600u;
+constexpr uint32_t kPowerChargeBattMaxMv = 1450u;
+#endif
+
+constexpr uint32_t kPowerCtrlAllEnirqMask =
+    reg::POWER_CTRL_::ENIRQ_VDD5V_GT_VDDIO::mask |
+    reg::POWER_CTRL_::ENIRQ_VBUS_VALID::mask |
+    reg::POWER_CTRL_::ENIRQ_VDDD_BO::mask |
+    reg::POWER_CTRL_::ENIRQ_VDDA_BO::mask |
+    reg::POWER_CTRL_::ENIRQ_VDDIO_BO::mask |
+    reg::POWER_CTRL_::ENIRQBATT_BO::mask |
+    reg::POWER_CTRL_::ENIRQ_DC_OK::mask |
+    reg::POWER_CTRL_::ENIRQ_LINREG_OK::mask |
+    reg::POWER_CTRL_::ENIRQ_PSWITCH::mask;
+
+constexpr uint32_t kPowerCtrlAllIrqMask =
+    reg::POWER_CTRL_::VDD5V_GT_VDDIO_IRQ::mask |
+    reg::POWER_CTRL_::VBUSVALID_IRQ::mask |
+    reg::POWER_CTRL_::VDDD_BO_IRQ::mask |
+    reg::POWER_CTRL_::VDDA_BO_IRQ::mask |
+    reg::POWER_CTRL_::VDDIO_BO_IRQ::mask |
+    reg::POWER_CTRL_::BATT_BO_IRQ::mask |
+    reg::POWER_CTRL_::DC_OK_IRQ::mask |
+    reg::POWER_CTRL_::LINREG_OK_IRQ::mask |
+    reg::POWER_CTRL_::PSWITCH_IRQ::mask;
+
+// ISR-safe power event counters (never call INFO/printf from ISR context).
+volatile uint32_t g_pwr_vdd5v_irq_cnt = 0;
+volatile uint32_t g_pwr_vdd5v_droop_irq_cnt = 0;
+volatile uint32_t g_pwr_vdda_bo_irq_cnt = 0;
+volatile uint32_t g_pwr_vddd_bo_irq_cnt = 0;
+volatile uint32_t g_pwr_vddio_bo_irq_cnt = 0;
+volatile uint32_t g_pwr_batt_bo_irq_cnt = 0;
+volatile uint32_t g_pwr_misc_irq_cnt = 0;
+
+// Adaptive DVFS and brownout recovery state.
+PowerPerfLevel_t g_pwr_profile = PWR_PERF_MID;
+uint32_t g_pwr_vddd_target_mv = kPowerVdddMidMv;
+volatile uint32_t g_pwr_bo_seq = 0u;
+uint32_t g_pwr_bo_seen_seq = 0u;
+volatile uint8_t g_pwr_5v_change_pending = 0u;
+uint8_t g_pwr_bo_cooldown_100ms = 0u;
+uint8_t g_pwr_bo_recent_events = 0u;
+uint8_t g_pwr_bo_locked_on_batt = 0u;
+uint8_t g_pwr_crit_bo_streak = 0u;
+
+uint32_t __attribute__((target("arm"), noinline)) power_read_cpsr() {
+    uint32_t cpsr;
+    __asm volatile("mrs %0, cpsr" : "=r"(cpsr));
+    return cpsr;
+}
+
+void __attribute__((target("arm"), noinline)) power_disable_irqs() {
+    uint32_t cpsr;
+    __asm volatile(
+        "mrs %0, cpsr\n\t"
+        "orr %0, %0, #0xC0\n\t"
+        "msr cpsr_c, %0\n\t"
+        : "=&r"(cpsr)
+        :
+        : "memory"
+    );
+}
+
+void power_safe_ftl_sync() {
+    uint32_t cpsr = power_read_cpsr();
+    uint32_t mode = cpsr & 0x1Fu;
+    bool irq_enabled = ((cpsr & 0x80u) == 0u);
+
+    if ((mode == 0x1Fu || mode == 0x10u) &&
+        irq_enabled &&
+        (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) &&
+        (xTaskGetCurrentTaskHandle() != nullptr) &&
+        Ftl::isInited()) {
+        const char *name = pcTaskGetName(nullptr);
+        if (name != nullptr &&
+            strcmp(name, "FTL Svc") != 0 &&
+            strcmp(name, "MTD Svc") != 0) {
+            (void)Ftl::sync();
+        }
+    }
+}
+
+uint32_t power_calc_dcfuncv(uint32_t v_num1_mv, uint32_t v_num2_mv,
+                            uint32_t v_den_hi_mv, uint32_t v_den_lo_mv) {
+    if (v_den_hi_mv <= v_den_lo_mv) {
+        return kPowerDcfuncvMax;
+    }
+    uint32_t num = 4u * v_num1_mv * v_num2_mv;
+    uint32_t den = (v_den_hi_mv - v_den_lo_mv) * 25u;
+    uint32_t val = num / den;
+    if (val > kPowerDcfuncvMax) {
+        val = kPowerDcfuncvMax;
+    }
+    return val;
+}
+
+bool power_has_valid_5v() {
+    return (reg::POWER_STS::B().VDD5V_GT_VDDIO != 0u) &&
+           (reg::POWER_STS::B().VDD5V_FAULT == 0u);
+}
+
+uint32_t power_profile_vddd_mv(PowerPerfLevel_t prof) {
+    if (prof == PWR_PERF_HIGH) {
+        return kPowerVdddHighMv;
+    }
+    if (prof == PWR_PERF_MID) {
+        return kPowerVdddMidMv;
+    }
+    return kPowerVdddLowMv;
+}
+
+uint32_t power_profile_cpufrac(PowerPerfLevel_t prof) {
+    return (prof == PWR_PERF_HIGH) ? 20u : 30u;
+}
+
+uint32_t power_profile_div_floor(PowerPerfLevel_t prof) {
+    return (prof == PWR_PERF_LOW) ? 2u : 1u;
+}
+
+uint32_t power_vddd_mv_to_trg(uint32_t mv) {
+    if (mv <= 800u) {
+        return 0u;
+    }
+    uint32_t trg = (mv - 800u) / 25u;
+    if (trg > 31u) {
+        trg = 31u;
+    }
+    return trg;
+}
+
+void power_set_vddd_and_dcfuncv(uint32_t target_mv) {
+    uint32_t dst_trg = power_vddd_mv_to_trg(target_mv);
+    uint32_t cur_trg = reg::POWER_VDDDCTRL::B().TRG;
+    bool rearm_bo = ((reg::POWER_CTRL::rd() & reg::POWER_CTRL_::ENIRQ_VDDD_BO::mask) != 0u);
+
+    if (rearm_bo) {
+        reg::POWER_CTRL::clr(reg::POWER_CTRL_::ENIRQ_VDDD_BO::mask);
+    }
+
+    reg::POWER_VDDDCTRL::B().BO_OFFSET = kPowerVdddBoOffset;
+
+    // Step VDDD by 25 mV every 100 us to minimize boost inrush spikes.
+    while (cur_trg != dst_trg) {
+        if (cur_trg < dst_trg) {
+            cur_trg++;
+        } else {
+            cur_trg--;
+        }
+        reg::POWER_VDDDCTRL::wr((reg::POWER_VDDDCTRL::rd() & ~reg::POWER_VDDDCTRL_::TRG::mask) |
+                                reg::POWER_VDDDCTRL_::TRG::val(cur_trg));
+        portDelayus(100);
+    }
+
+    uint32_t dcfuncv_vddd = power_calc_dcfuncv(
+        target_mv, kPowerVddaTargetMv,
+        kPowerVddaTargetMv, target_mv);
+    uint32_t dcfuncv_vddio = power_calc_dcfuncv(
+        kPowerVddioTargetMv, kPowerVddaTargetMv,
+        kPowerVddioTargetMv, target_mv);
+
+    reg::POWER_DCFUNCV::wr(reg::POWER_DCFUNCV_::VDDD::val(dcfuncv_vddd) |
+                           reg::POWER_DCFUNCV_::VDDIO::val(dcfuncv_vddio));
+    g_pwr_vddd_target_mv = target_mv;
+
+    if (rearm_bo) {
+        portDelayus(100);
+        if ((reg::POWER_STS::rd() & reg::POWER_STS_::VDDD_BO::mask) == 0u) {
+            reg::POWER_CTRL::clr(reg::POWER_CTRL_::VDDD_BO_IRQ::mask);
+            reg::POWER_CTRL::set(reg::POWER_CTRL_::ENIRQ_VDDD_BO::mask);
+        }
+    }
+}
+
+void power_arm_healthy_bo_irqs(bool has_5v, uint32_t batt_mv) {
+    uint32_t sts = reg::POWER_STS::rd();
+    uint32_t clr_irq = 0u;
+    uint32_t set_en = 0u;
+
+    if ((sts & reg::POWER_STS_::VDDD_BO::mask) == 0u) {
+        clr_irq |= reg::POWER_CTRL_::VDDD_BO_IRQ::mask;
+        set_en |= reg::POWER_CTRL_::ENIRQ_VDDD_BO::mask;
+    }
+    if ((sts & reg::POWER_STS_::VDDA_BO::mask) == 0u) {
+        clr_irq |= reg::POWER_CTRL_::VDDA_BO_IRQ::mask;
+        set_en |= reg::POWER_CTRL_::ENIRQ_VDDA_BO::mask;
+    }
+    if ((sts & reg::POWER_STS_::VDDIO_BO::mask) == 0u) {
+        clr_irq |= reg::POWER_CTRL_::VDDIO_BO_IRQ::mask;
+        set_en |= reg::POWER_CTRL_::ENIRQ_VDDIO_BO::mask;
+    }
+
+    if (!has_5v && batt_mv >= kPowerBattCriticalMv && ((sts & reg::POWER_STS_::BATT_BO::mask) == 0u)) {
+        clr_irq |= reg::POWER_CTRL_::BATT_BO_IRQ::mask;
+        set_en |= reg::POWER_CTRL_::ENIRQBATT_BO::mask;
+    } else {
+        reg::POWER_CTRL::clr(reg::POWER_CTRL_::ENIRQBATT_BO::mask);
+    }
+
+    if (clr_irq != 0u) {
+        reg::POWER_CTRL::clr(clr_irq);
+    }
+    if (set_en != 0u) {
+        reg::POWER_CTRL::set(set_en);
+    }
+}
+
+PowerPerfLevel_t power_select_batt_profile(bool has_5v, uint32_t batt_mv) {
+    if (has_5v || batt_mv >= kPowerBattInitHighMv) {
+        return PWR_PERF_HIGH;
+    }
+    if (batt_mv >= kPowerBattInitMidMv || batt_mv < kPowerBattPresentMinMv) {
+        return PWR_PERF_MID;
+    }
+    return PWR_PERF_LOW;
+}
+
+bool power_apply_profile(PowerPerfLevel_t next, bool update_clock) {
+    if (!update_clock) {
+        power_set_vddd_and_dcfuncv(power_profile_vddd_mv(next));
+        g_pwr_profile = next;
+        return true;
+    }
+
+    if (next == g_pwr_profile) {
+        Clk::setPowerFloor(power_profile_div_floor(next));
+        return false;
+    }
+
+    if (next < g_pwr_profile) {
+        // Downgrade: reduce clock frequency first, then lower VDDD.
+        Clk::setPowerFloor(power_profile_div_floor(next));
+        Clk::setCPUFracDivider(power_profile_cpufrac(next));
+        power_set_vddd_and_dcfuncv(power_profile_vddd_mv(next));
+        g_pwr_profile = next;
+        return true;
+    }
+
+    // Upgrade: raise VDDD first, wait for rail settle, verify no BO, then raise clock.
+    uint32_t prev_mv = power_profile_vddd_mv(g_pwr_profile);
+    power_set_vddd_and_dcfuncv(power_profile_vddd_mv(next));
+    portDelayus(200);
+    if ((reg::POWER_STS::B().VDDD_BO != 0u) || (reg::POWER_STS::B().VDDIO_BO != 0u)) {
+        power_set_vddd_and_dcfuncv(prev_mv);
+        return false;
+    }
+
+    Clk::setCPUFracDivider(power_profile_cpufrac(next));
+    Clk::setPowerFloor(power_profile_div_floor(next));
+    g_pwr_profile = next;
+    return true;
+}
+
+void power_align_5v_polarities() {
+    if (reg::POWER_STS::B().VDD5V_GT_VDDIO != 0u) {
+        reg::POWER_CTRL::clr(reg::POWER_CTRL_::POLARITY_VDD5V_GT_VDDIO::mask);
+    } else {
+        reg::POWER_CTRL::set(reg::POWER_CTRL_::POLARITY_VDD5V_GT_VDDIO::mask);
+    }
+
+    if (reg::POWER_STS::B().VBUSVALID != 0u) {
+        reg::POWER_CTRL::clr(reg::POWER_CTRL_::POLARITY_VBUSVALID::mask);
+    } else {
+        reg::POWER_CTRL::set(reg::POWER_CTRL_::POLARITY_VBUSVALID::mask);
+    }
+}
+
+void power_handle_bo_irq(uint32_t irq_mask, uint32_t en_mask, uint32_t sts_mask,
+                         volatile uint32_t *cnt) {
+    *cnt = *cnt + 1u;
+    Clk::brownoutThrottleIsr();
+    g_pwr_bo_seq = g_pwr_bo_seq + 1u;
+    uint32_t clr = irq_mask;
+    if ((reg::POWER_STS::rd() & sts_mask) != 0u) {
+        clr |= en_mask;
+    }
+    reg::POWER_CTRL::clr(clr);
+}
+} // namespace
+
 bool g_chargeEnable = false;
 
-void Power::chargeEnable(bool enable)
-{
+static void power_ack_5v_irqs(uint32_t ctrl) {
+    uint32_t clr_mask = 0u;
+
+    if ((ctrl & reg::POWER_CTRL_::VDD5V_GT_VDDIO_IRQ::mask) != 0u) {
+        if (reg::POWER_STS::B().VDD5V_GT_VDDIO != 0u) {
+            reg::POWER_CTRL::clr(reg::POWER_CTRL_::POLARITY_VDD5V_GT_VDDIO::mask);
+        } else {
+            reg::POWER_CTRL::set(reg::POWER_CTRL_::POLARITY_VDD5V_GT_VDDIO::mask);
+            // 5V disconnected: power down charger, re-enable battery DC-DC, and throttle.
+            reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
+            g_chargeEnable = false;
+            reg::POWER_VDDDCTRL::B().DISABLE_FET = 0;
+            reg::POWER_5VCTRL::B().ENABLE_DCDC = 1;
+            Clk::setBrownoutFloorIsr(2u);
+        }
+        g_pwr_5v_change_pending = 1u;
+        clr_mask |= reg::POWER_CTRL_::VDD5V_GT_VDDIO_IRQ::mask;
+    }
+
+    if ((ctrl & reg::POWER_CTRL_::VBUSVALID_IRQ::mask) != 0u) {
+        if (reg::POWER_STS::B().VBUSVALID != 0u) {
+            reg::POWER_CTRL::clr(reg::POWER_CTRL_::POLARITY_VBUSVALID::mask);
+        } else {
+            reg::POWER_CTRL::set(reg::POWER_CTRL_::POLARITY_VBUSVALID::mask);
+            reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
+            g_chargeEnable = false;
+        }
+        g_pwr_5v_change_pending = 1u;
+        clr_mask |= reg::POWER_CTRL_::VBUSVALID_IRQ::mask;
+    }
+
+    if (clr_mask != 0u) {
+        reg::POWER_CTRL::clr(clr_mask);
+    }
+}
+
+void Power::chargeEnable(bool enable) {
 #if CONFIG_ENABLE_USB_CHARGING
-    g_chargeEnable = enable;
-    if(g_chargeEnable)
-    {
-        reg::POWER_CHARGE::B().PWD_BATTCHRG = 0;
+    bool has_5v = power_has_valid_5v();
+
+    if (enable) {
+        if (!has_5v) {
+            reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
+            g_chargeEnable = false;
+            return;
+        }
+
+        uint32_t batt_mv = Board::getBatteryVoltage_mv();
+        if (batt_mv < kPowerChargeBattMinMv || batt_mv >= kPowerChargeBattMaxMv) {
+            reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
+            g_chargeEnable = false;
+            return;
+        }
+
+        reg::POWER_CHARGE::set(reg::POWER_CHARGE_::USE_EXTERN_R::mask |
+                               reg::POWER_CHARGE_::ENABLE_FAULT_DETECT::mask);
+        reg::POWER_CHARGE::clr(reg::POWER_CHARGE_::CHRG_STS_OFF::mask |
+                               reg::POWER_CHARGE_::BATTCHRG_I::mask |
+                               reg::POWER_CHARGE_::STOP_ILIMIT::mask);
+        reg::POWER_CHARGE::set(reg::POWER_CHARGE_::BATTCHRG_I::val(kPowerChargeCurrentSafe) |
+                               reg::POWER_CHARGE_::STOP_ILIMIT::val(kPowerChargeStopIlimitSafe));
+
+        reg::POWER_VDDDCTRL::B().ENABLE_LINREG = 1;
+        reg::POWER_VDDACTRL::B().ENABLE_LINREG = 1;
         reg::POWER_VDDDCTRL::B().DISABLE_FET = 0;
         reg::POWER_5VCTRL::B().ENABLE_DCDC = 1;
-    }else{
-        reg::POWER_CHARGE::B().PWD_BATTCHRG = 1;
-        reg::POWER_VDDDCTRL::B().DISABLE_FET = 1;
-        reg::POWER_5VCTRL::B().ENABLE_DCDC = 0;
+        reg::POWER_CHARGE::clr(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
+        g_chargeEnable = true;
+    } else {
+        reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
+        g_chargeEnable = false;
+
+        if (reg::POWER_STS::B().VDD5V_GT_VDDIO != 0u) {
+            reg::POWER_VDDDCTRL::B().ENABLE_LINREG = 1;
+            reg::POWER_VDDACTRL::B().ENABLE_LINREG = 1;
+            reg::POWER_VDDDCTRL::B().DISABLE_FET = 1;
+            reg::POWER_5VCTRL::B().ENABLE_DCDC = 0;
+        }
     }
 #else
     (void)enable;
     g_chargeEnable = false;
-    reg::POWER_CHARGE::B().PWD_BATTCHRG = 1;
-    reg::POWER_VDDDCTRL::B().DISABLE_FET = 1;
-    reg::POWER_5VCTRL::B().ENABLE_DCDC = 0;
+    reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
 #endif
 }
 
-void Power::powerOff()
-{
-
-    //HW_POWER_VDDIOCTRL.B.DISABLE_FET = 0;
-    //HW_POWER_5VCTRL.B.ENABLE_DCDC = 0;
-
-    reg::POWER_RESET::B().UNLOCK = 0x3E77;
-    reg::POWER_RESET::clr(reg::POWER_RESET_::PWD_OFF::mask);
-    reg::POWER_RESET::set(reg::POWER_RESET_::PWD_OFF::val(1));
-    reg::POWER_RESET::clr(reg::POWER_RESET_::PWD::mask);
-    reg::POWER_RESET::set(reg::POWER_RESET_::PWD::val(1));
-
-
+uint32_t Power::getChargeStatus() {
+#if CONFIG_ENABLE_USB_CHARGING
+    if (g_chargeEnable &&
+        (reg::POWER_STS::B().VDD5V_GT_VDDIO != 0u) &&
+        (reg::POWER_CHARGE::B().PWD_BATTCHRG == 0u) &&
+        (reg::POWER_STS::B().CHRGSTS != 0u)) {
+        return 1u;
+    }
+    return 0u;
+#else
+    return 0u;
+#endif
 }
 
-void Power::init()
-{
+void Power::powerOff() {
+    reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
+    g_chargeEnable = false;
 
-    INFO("PWR Init.\n");
+    power_safe_ftl_sync();
+    Rtc::syncBeforePowerOff();
+    power_disable_irqs();
 
+    // Single atomic 32-bit write with UNLOCK=0x3E77 and PWD=1 (PWD_OFF MUST remain 0!).
+    reg::POWER_RESET::wr(
+        reg::POWER_RESET_::UNLOCK::val(reg::POWER_RESET_sym::UNLOCK__KEY) |
+        reg::POWER_RESET_::PWD::mask);
+
+    for (;;) {
+        __asm volatile("nop");
+    }
+}
+
+void Power::init() {
     reg::POWER_CTRL::clr(reg::POWER_CTRL_::CLKGATE::mask);
-/*
-    BF_SET(POWER_DEBUG, VBUSVALIDPIOLOCK);
-    BF_SET(POWER_DEBUG, AVALIDPIOLOCK);
-    BF_SET(POWER_DEBUG, BVALIDPIOLOCK);
 
-    BF_SET(POWER_STS, BVALID);
-    BF_SET(POWER_STS, AVALID);
-    BF_SET(POWER_STS, VBUSVALID);
-*/
-    //
+    // Keep all power IRQs masked until rails are configured and settled.
+    reg::POWER_CTRL::clr(kPowerCtrlAllEnirqMask);
+
+    // Sample battery voltage via LRADC (already initialized) before choosing DVFS tier.
+    (void)Lradc::convCh(7, 4);
+    portDelayus(50);
+    uint32_t batt_mv = Board::getBatteryVoltage_mv();
+    bool has_5v = power_has_valid_5v();
+    PowerPerfLevel_t init_prof = power_select_batt_profile(has_5v, batt_mv);
+
+    portDelayus(100);
+
+    reg::POWER_DCLIMITS::wr(
+        (reg::POWER_DCLIMITS::rd() & ~(reg::POWER_DCLIMITS_::POSLIMIT_BOOST::mask |
+                                       reg::POWER_DCLIMITS_::POSLIMIT_BUCK::mask |
+                                       reg::POWER_DCLIMITS_::NEGLIMIT::mask)) |
+        reg::POWER_DCLIMITS_::POSLIMIT_BOOST::val(0xF) |
+        reg::POWER_DCLIMITS_::POSLIMIT_BUCK::val(0xF) |
+        reg::POWER_DCLIMITS_::NEGLIMIT::val(0x6F));
+
+    reg::POWER_5VCTRL::B().EN_BATT_PULLDN = 1;
+    reg::POWER_5VCTRL::B().DCDC_XFER = 1;
+    reg::POWER_5VCTRL::B().ENABLE_ILIMIT = 0;
+    reg::POWER_LOOPCTRL::B().EN_RCSCALE = 2;
+    reg::POWER_LOOPCTRL::B().DC_C = 0;
+
+    reg::POWER_5VCTRL::B().OTG_PWRUP_CMPS = 1;
+    reg::POWER_5VCTRL::B().VBUSVALID_5VDETECT = 1;
+    reg::POWER_5VCTRL::B().ILIMIT_EQ_ZERO = 0;
+    reg::POWER_5VCTRL::B().PWDN_5VBRNOUT = 0;
+
+    reg::POWER_5VCTRL::B().ENABLE_DCDC = has_5v ? 0 : 1;
+
+    portDelayus(100);
+
+    reg::POWER_BATTMONITOR::B().BRWNOUT_LVL = 0; // 0.79 V
+    reg::POWER_BATTMONITOR::B().BRWNOUT_PWD = 0;
+    reg::POWER_BATTMONITOR::B().EN_BATADJ = 1;
+    // Keep PWDN_BATTBRNOUT=1 so USB-only (no battery) recovery boot stays alive.
+    reg::POWER_BATTMONITOR::B().PWDN_BATTBRNOUT = 1;
+
+    // Charger starts powered down in all configurations.
+    g_chargeEnable = false;
+#if CONFIG_ENABLE_USB_CHARGING
+    reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask |
+                           reg::POWER_CHARGE_::USE_EXTERN_R::mask |
+                           reg::POWER_CHARGE_::ENABLE_FAULT_DETECT::mask);
+    reg::POWER_CHARGE::clr(reg::POWER_CHARGE_::CHRG_STS_OFF::mask |
+                           reg::POWER_CHARGE_::BATTCHRG_I::mask |
+                           reg::POWER_CHARGE_::STOP_ILIMIT::mask);
+    reg::POWER_CHARGE::set(reg::POWER_CHARGE_::BATTCHRG_I::val(kPowerChargeCurrentSafe) |
+                           reg::POWER_CHARGE_::STOP_ILIMIT::val(kPowerChargeStopIlimitSafe));
+#else
+    reg::POWER_CHARGE::clr(reg::POWER_CHARGE_::BATTCHRG_I::mask |
+                           reg::POWER_CHARGE_::STOP_ILIMIT::mask |
+                           reg::POWER_CHARGE_::CHRG_STS_OFF::mask);
+    reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask |
+                           reg::POWER_CHARGE_::USE_EXTERN_R::mask);
+#endif
+
+    portDelayus(600);
+
+    reg::POWER_VDDDCTRL::B().ENABLE_LINREG = 1;
+    reg::POWER_VDDACTRL::B().ENABLE_LINREG = 1;
+    reg::POWER_VDDDCTRL::B().LINREG_OFFSET = 0;
+    reg::POWER_VDDDCTRL::B().ALKALINE_CHARGE = 0;
+    reg::POWER_VDDDCTRL::B().DISABLE_FET = has_5v ? 1 : 0;
+
+    (void)power_apply_profile(init_prof, false);
+    portDelayus(200);
+    reg::POWER_VDDACTRL::wr((reg::POWER_VDDACTRL::rd() & ~reg::POWER_VDDACTRL_::TRG::mask) |
+                            reg::POWER_VDDACTRL_::TRG::val(kPowerVddaTrgVal));
+    portDelayus(200);
+    reg::POWER_VDDIOCTRL::wr((reg::POWER_VDDIOCTRL::rd() & ~reg::POWER_VDDIOCTRL_::TRG::mask) |
+                             reg::POWER_VDDIOCTRL_::TRG::val(kPowerVddioTrgVal));
+    portDelayus(200);
+
+    INFO("PWR p=%u bat=%lu 5V=%u vd=%lu\n",
+         static_cast<unsigned int>(g_pwr_profile),
+         static_cast<unsigned long>(batt_mv),
+         static_cast<unsigned int>(has_5v),
+         static_cast<unsigned long>(g_pwr_vddd_target_mv));
+
+    reg::POWER_CTRL::clr(kPowerCtrlAllIrqMask);
+    power_align_5v_polarities();
+    reg::POWER_CTRL::clr(reg::POWER_CTRL_::VDD5V_GT_VDDIO_IRQ::mask |
+                         reg::POWER_CTRL_::VBUSVALID_IRQ::mask);
+
+    reg::POWER_CTRL::set(reg::POWER_CTRL_::ENIRQ_VDD5V_GT_VDDIO::mask |
+                         reg::POWER_CTRL_::ENIRQ_VBUS_VALID::mask);
+    power_arm_healthy_bo_irqs(has_5v, batt_mv);
 
     portEnableIRQ(HW_IRQ_VDD5V, true);
     portEnableIRQ(HW_IRQ_VDD18_BRNOUT, true);
@@ -79,206 +551,295 @@ void Power::init()
     portEnableIRQ(HW_IRQ_VDDIO_BRNOUT, true);
     portEnableIRQ(HW_IRQ_BATT_BRNOUT, true);
     portEnableIRQ(63, true);
-
-
-
-
-    double DCDC_VDDD =  1.5L;    //360MHz  1.6
-    double DCDC_VDDA = 1.8L;    //360MHz  2.0
-    double DCDC_VDDIO = 3.3L; //360MHz  3.6
-
-/*
-    double DCDC_VDDD =  1.4L;    //360MHz  1.6
-    double DCDC_VDDA = 1.85L;    //360MHz  2.0
-    double DCDC_VDDIO = 3.3L; //360MHz  3.6
-*/
-    reg::POWER_CTRL::B().ENIRQ_DC_OK = 1;
-    reg::POWER_CTRL::B().ENIRQ_LINREG_OK = 1;
-    reg::POWER_CTRL::B().ENIRQ_VBUS_VALID = 1;
-    reg::POWER_CTRL::B().ENIRQ_VDD5V_GT_VDDIO = 1;
-    reg::POWER_CTRL::B().ENIRQ_VDDA_BO = 1;
-    reg::POWER_CTRL::B().ENIRQ_VDDD_BO = 1;
-    reg::POWER_CTRL::B().ENIRQ_VDDIO_BO = 1;
-    reg::POWER_CTRL::B().PSWITCH_IRQ_SRC = 1;
-
-
-
-    Board::getBatteryVoltage_mv();
-
-    //goto fin;
-/*
-    BF_SET(POWER_DEBUG, VBUSVALIDPIOLOCK);
-    BF_SET(POWER_DEBUG, AVALIDPIOLOCK);
-    BF_SET(POWER_DEBUG, BVALIDPIOLOCK);
-
-    BF_SET(POWER_STS, BVALID);
-    BF_SET(POWER_STS, AVALID);
-    BF_SET(POWER_STS, VBUSVALID);*/
-
-    //HW_POWER_MINPWR.B.DOUBLE_FETS = 1;
-    //HW_POWER_MINPWR.B.HALF_FETS = 1;
-
-/*
-    HW_POWER_VDDACTRL.B.ENABLE_LINREG = 1;
-    HW_POWER_VDDDCTRL.B.ENABLE_LINREG = 1;
-
-    HW_POWER_VDDACTRL.B.LINREG_OFFSET = 3;
-    HW_POWER_VDDDCTRL.B.LINREG_OFFSET = 3;
-    HW_POWER_VDDIOCTRL.B.LINREG_OFFSET = 3;
-
-    HW_POWER_VDDDCTRL.B.DISABLE_STEPPING = 1;
-    HW_POWER_VDDACTRL.B.DISABLE_STEPPING = 1;
-    HW_POWER_VDDIOCTRL.B.DISABLE_STEPPING = 1;*/
-
-    portDelayus(100);
-/*
-    BF_SET(POWER_LOOPCTRL, TOGGLE_DIF);
-    BF_SET(POWER_LOOPCTRL, EN_CM_HYST);
-    BF_SET(POWER_LOOPCTRL, EN_DF_HYST);
-*/
-
-
-
-    reg::POWER_DCLIMITS::wr(reg::POWER_DCLIMITS::rd() & ~reg::POWER_DCLIMITS_::POSLIMIT_BOOST::mask);
-    reg::POWER_DCLIMITS::wr(reg::POWER_DCLIMITS::rd() | reg::POWER_DCLIMITS_::POSLIMIT_BOOST::val(0xF));
-    reg::POWER_DCLIMITS::wr(reg::POWER_DCLIMITS::rd() & ~reg::POWER_DCLIMITS_::POSLIMIT_BUCK::mask);
-    reg::POWER_DCLIMITS::wr(reg::POWER_DCLIMITS::rd() | reg::POWER_DCLIMITS_::POSLIMIT_BUCK::val(0xF));
-    reg::POWER_DCLIMITS::wr(reg::POWER_DCLIMITS::rd() & ~reg::POWER_DCLIMITS_::NEGLIMIT::mask);
-    reg::POWER_DCLIMITS::wr(reg::POWER_DCLIMITS::rd() | reg::POWER_DCLIMITS_::NEGLIMIT::val(0x6F));
-
-
-    //BF_WR(POWER_DCLIMITS, POSLIMIT_BUCK, 0xF);
-    //BF_WR(POWER_DCLIMITS, POSLIMIT_BOOST, 0xF);
-    //BF_WR(POWER_DCLIMITS, NEGLIMIT, 0x6F);
-
-
-
-	//BF_SET(POWER_LOOPCTRL, RCSCALE_THRESH);
-    //HW_POWER_LOOPCTRL.B.EN_RCSCALE = 3;
-
-   // BF_SET(POWER_MINPWR, HALF_FETS);
-    //BF_SET(POWER_MINPWR, DOUBLE_FETS);
-
-
-
-    //HW_POWER_SPEED.B.CTRL = 3;
-
-
-    reg::POWER_DCFUNCV::B().VDDD =  (uint16_t)((DCDC_VDDD * DCDC_VDDA)/((DCDC_VDDA - DCDC_VDDD)*6.25e-3));
-    reg::POWER_DCFUNCV::B().VDDIO = (uint16_t)((DCDC_VDDIO * DCDC_VDDA)/((DCDC_VDDIO - DCDC_VDDD)*6.25e-3));
-    INFO("VDDD VAL:0x%03x, VDDIO VAL:0x%03x\n",reg::POWER_DCFUNCV::B().VDDD, reg::POWER_DCFUNCV::B().VDDIO);
-
-    reg::POWER_5VCTRL::B().EN_BATT_PULLDN = 1;
-
-    reg::POWER_5VCTRL::B().DCDC_XFER = 1;
-    reg::POWER_5VCTRL::B().ENABLE_ILIMIT = 0;
-    reg::POWER_LOOPCTRL::B().EN_RCSCALE = 2;
-    reg::POWER_LOOPCTRL::B().DC_C = 0;
-
-
-    reg::POWER_5VCTRL::B().OTG_PWRUP_CMPS = 1; //VBUSVALID comparators are enabled !
-    reg::POWER_5VCTRL::B().VBUSVALID_5VDETECT = 1;
-    reg::POWER_5VCTRL::B().ILIMIT_EQ_ZERO = 0;   //short
-
-    reg::POWER_5VCTRL::B().PWDN_5VBRNOUT = 0;
-
-    reg::POWER_5VCTRL::B().ENABLE_DCDC = 0;  //Enable DC_DC later
-
-    portDelayus(100);
-
-    reg::POWER_BATTMONITOR::B().BRWNOUT_LVL = 0; // 0.79 V
-    reg::POWER_BATTMONITOR::B().BRWNOUT_PWD = 0;
-    reg::POWER_BATTMONITOR::B().EN_BATADJ = 1;
-    reg::POWER_BATTMONITOR::B().PWDN_BATTBRNOUT = 1;
-
-
-    reg::POWER_CHARGE::B().ENABLE_FAULT_DETECT = 0;
-    //HW_POWER_CHARGE.B.BATTCHRG_I  = 1 << 5;
-    //HW_POWER_CHARGE.B.STOP_ILIMIT = 1 << 3;
-    reg::POWER_CHARGE::B().USE_EXTERN_R = 1;
-
-    reg::POWER_CHARGE::B().CHRG_STS_OFF = 0;
-    reg::POWER_CHARGE::B().PWD_BATTCHRG = 1;
-
-
-    portDelayus(100);
-
-/*
-    HW_POWER_VDDDCTRL.B.ALKALINE_CHARGE = 1;
-    HW_POWER_VDDDCTRL.B.DISABLE_FET = 1;
-    HW_POWER_VDDDCTRL.B.LINREG_OFFSET = 3;
-    HW_POWER_VDDIOCTRL.B.LINREG_OFFSET = 3;
-*/
-
-
-    portDelayus(500);
-
-    reg::POWER_VDDDCTRL::B().ENABLE_LINREG = 1;
-    reg::POWER_VDDACTRL::B().ENABLE_LINREG = 1;
-
-
-    reg::POWER_VDDDCTRL::B().DISABLE_FET = 1;
-    reg::POWER_VDDDCTRL::B().LINREG_OFFSET = 0;
-    reg::POWER_VDDDCTRL::B().ALKALINE_CHARGE = 0;
-
-
-
-
-//fin:
-
-
-    //HW_POWER_5VCTRL.B.EN_BATT_PULLDN = 1;
-
-    reg::POWER_VDDDCTRL::wr(reg::POWER_VDDDCTRL::rd() & ~reg::POWER_VDDDCTRL_::TRG::mask);
-    reg::POWER_VDDDCTRL::wr(reg::POWER_VDDDCTRL::rd() | reg::POWER_VDDDCTRL_::TRG::val((uint8_t)((1.44 - 0.8)/0.025)));  // val = (TAG_v - 0.8v)/0.025v, 0.8~1.45, 1.2
-    portDelayus(200);
-    reg::POWER_VDDACTRL::wr(reg::POWER_VDDACTRL::rd() & ~reg::POWER_VDDACTRL_::TRG::mask);
-    reg::POWER_VDDACTRL::wr(reg::POWER_VDDACTRL::rd() | reg::POWER_VDDACTRL_::TRG::val((uint8_t)((1.8 - 1.5)/0.025)));  // val = (TAG_v - 1.5v)/0.025v, 1.5~1.95, 1.75
-    portDelayus(200);
-    reg::POWER_VDDIOCTRL::wr(reg::POWER_VDDIOCTRL::rd() & ~reg::POWER_VDDIOCTRL_::TRG::mask);
-    reg::POWER_VDDIOCTRL::wr(reg::POWER_VDDIOCTRL::rd() | reg::POWER_VDDIOCTRL_::TRG::val((uint8_t)((3.3 - 2.8)/0.025)));  // val = (TAG_v - 2.8v)/0.025v, 2.8~3.575, 3.1
-    portDelayus(100);
-
-    INFO("VDDIO LDO VAL:0x%03x\n", reg::POWER_VDDIOCTRL::B().TRG );
-    INFO("VDDD LDO VAL:0x%03x\n", reg::POWER_VDDDCTRL::B().TRG );
-    INFO("VDDA LDO VAL:0x%03x\n", reg::POWER_VDDACTRL::B().TRG );
-
 }
 
-extern "C" void portPowerIRQ(uint32_t nirq)
-{
-    switch (nirq)
-    {
-    case HW_IRQ_VDD5V:
-        INFO("USB 5V Connect\\Disconnect\n");
-        break;
-    case HW_IRQ_VDD18_BRNOUT:
-        INFO("VDD 1.8v Brownout\n");
-        break;
-    case HW_IRQ_VDDD_BRNOUT:
-        INFO("VDDD Brownout\n");
-        break;
-    case HW_IRQ_VDDIO_BRNOUT:
-        INFO("VDDIO Brownout\n");
-        break;
-    case HW_IRQ_BATT_BRNOUT:
-        INFO("BAT Brownout\n");
-        break;
-    case 63:
+PowerPerfLevel_t Power::getProfile() {
+    return g_pwr_profile;
+}
 
-        reg::POWER_CTRL::B().DC_OK_IRQ = 0;
-        reg::POWER_CTRL::B().VBUSVALID_IRQ = 0;
-        reg::POWER_CTRL::B().LINREG_OK_IRQ = 0;
-        reg::POWER_CTRL::B().POLARITY_LINREG_OK = 0;
-        reg::POWER_CTRL::B().POLARITY_PSWITCH = 0;
-        reg::POWER_CTRL::B().POLARITY_VBUSVALID = 0;
-        reg::POWER_CTRL::B().POLARITY_VDD5V_GT_VDDIO = 0;
-        reg::POWER_CTRL::B().VDDA_BO_IRQ = 0;
-        reg::POWER_CTRL::B().VDDD_BO_IRQ = 0;
-        reg::POWER_CTRL::B().VDDIO_BO_IRQ = 0;
-        reg::POWER_CTRL::B().BATT_BO_IRQ = 0;
-        INFO("portPowerIRQ\n");
+uint32_t Power::getVdddTargetMv() {
+    return g_pwr_vddd_target_mv;
+}
+
+void Power::getBrownoutCounts(uint32_t *vddd, uint32_t *vddio,
+                              uint32_t *vdda, uint32_t *batt) {
+    if (vddd != nullptr) *vddd = g_pwr_vddd_bo_irq_cnt;
+    if (vddio != nullptr) *vddio = g_pwr_vddio_bo_irq_cnt;
+    if (vdda != nullptr) *vdda = g_pwr_vdda_bo_irq_cnt;
+    if (batt != nullptr) *batt = g_pwr_batt_bo_irq_cnt;
+}
+
+void Power::completeBoot() {
+    (void)Lradc::convCh(7, 4);
+    uint32_t batt_mv = Board::getBatteryVoltage_mv();
+    bool has_5v = power_has_valid_5v();
+
+    PowerPerfLevel_t target = power_select_batt_profile(has_5v, batt_mv);
+    if (!has_5v && ((g_pwr_bo_seq != g_pwr_bo_seen_seq) || g_pwr_bo_locked_on_batt != 0u)) {
+        target = PWR_PERF_LOW;
+    }
+
+    (void)power_apply_profile(target, true);
+    Clk::setBootFloor(1u);
+    power_arm_healthy_bo_irqs(has_5v, batt_mv);
+}
+
+bool Power::service100ms() {
+    bool changed = false;
+
+    if (g_pwr_5v_change_pending != 0u) {
+        g_pwr_5v_change_pending = 0u;
+        __asm volatile("" ::: "memory");
+        bool has_5v_now = power_has_valid_5v();
+        if (has_5v_now) {
+            g_pwr_bo_locked_on_batt = 0u;
+            g_pwr_bo_recent_events = 0u;
+            g_pwr_crit_bo_streak = 0u;
+            g_pwr_bo_cooldown_100ms = 0u;
+            reg::POWER_VDDDCTRL::B().DISABLE_FET = 1;
+            reg::POWER_5VCTRL::B().ENABLE_DCDC = 0;
+            Clk::clearBrownoutFloor();
+            changed |= power_apply_profile(PWR_PERF_HIGH, true);
+            power_arm_healthy_bo_irqs(true, Board::getBatteryVoltage_mv());
+        } else {
+            reg::POWER_VDDDCTRL::B().DISABLE_FET = 0;
+            reg::POWER_5VCTRL::B().ENABLE_DCDC = 1;
+            (void)Lradc::convCh(7, 2);
+            uint32_t batt_mv = Board::getBatteryVoltage_mv();
+            changed |= power_apply_profile(power_select_batt_profile(false, batt_mv), true);
+            if (g_pwr_bo_cooldown_100ms < 10u) {
+                g_pwr_bo_cooldown_100ms = 10u;
+            }
+            power_arm_healthy_bo_irqs(false, batt_mv);
+            changed = true;
+        }
+    }
+
+    bool has_5v = power_has_valid_5v();
+    uint32_t bo_seq = g_pwr_bo_seq;
+    if (bo_seq != g_pwr_bo_seen_seq) {
+        uint32_t delta = bo_seq - g_pwr_bo_seen_seq;
+        g_pwr_bo_seen_seq = bo_seq;
+        g_pwr_bo_cooldown_100ms = kPowerBoCooldownTicks;
+        uint32_t total = static_cast<uint32_t>(g_pwr_bo_recent_events) + delta;
+        g_pwr_bo_recent_events = (total > 250u) ? 250u : static_cast<uint8_t>(total);
+        if (!has_5v) {
+            g_pwr_bo_locked_on_batt = 1u;
+            if (g_pwr_profile == PWR_PERF_HIGH) {
+                changed |= power_apply_profile(PWR_PERF_MID, true);
+            } else if (g_pwr_profile == PWR_PERF_MID) {
+                changed |= power_apply_profile(PWR_PERF_LOW, true);
+            }
+        }
+        changed = true;
+    }
+
+    if (g_pwr_bo_cooldown_100ms > 0u) {
+        if (!has_5v) {
+            (void)Lradc::convCh(7, 1);
+            uint32_t batt_mv = Board::getBatteryVoltage_mv();
+            bool crit_batt = (reg::POWER_STS::B().BATT_BO != 0u) ||
+                             (batt_mv >= kPowerBattPresentMinMv && batt_mv < kPowerBattCriticalMv) ||
+                             (g_pwr_bo_recent_events >= 3u &&
+                              batt_mv >= kPowerBattPresentMinMv &&
+                              batt_mv < kPowerBattBoShutdownMv);
+            if (crit_batt) {
+                g_pwr_crit_bo_streak++;
+                if (g_pwr_crit_bo_streak >= 3u) {
+                    Power::powerOff();
+                }
+            } else {
+                g_pwr_crit_bo_streak = 0u;
+            }
+        } else {
+            g_pwr_crit_bo_streak = 0u;
+        }
+
+        g_pwr_bo_cooldown_100ms--;
+        if (g_pwr_bo_cooldown_100ms == 0u) {
+            uint32_t sts = reg::POWER_STS::rd();
+            uint32_t bo_mask = reg::POWER_STS_::VDDD_BO::mask |
+                               reg::POWER_STS_::VDDIO_BO::mask |
+                               reg::POWER_STS_::VDDA_BO::mask;
+            if (!has_5v) {
+                bo_mask |= reg::POWER_STS_::BATT_BO::mask;
+            }
+            if ((sts & bo_mask) == 0u) {
+                Clk::clearBrownoutFloor();
+                g_pwr_bo_recent_events = 0u;
+                power_arm_healthy_bo_irqs(has_5v, Board::getBatteryVoltage_mv());
+                changed = true;
+            } else {
+                g_pwr_bo_cooldown_100ms = 10u;
+            }
+        }
+    }
+
+    return changed;
+}
+
+bool Power::updateForBattery(uint32_t batt_mv) {
+    bool has_5v = power_has_valid_5v();
+    if (has_5v) {
+        g_pwr_bo_locked_on_batt = 0u;
+        return power_apply_profile(PWR_PERF_HIGH, true);
+    }
+
+    if (batt_mv < kPowerBattPresentMinMv) {
+        return false;
+    }
+
+    PowerPerfLevel_t next = g_pwr_profile;
+    if (g_pwr_profile == PWR_PERF_HIGH) {
+        if (batt_mv < kPowerBattDownLowMv) {
+            next = PWR_PERF_LOW;
+        } else if (batt_mv < kPowerBattDownMidMv) {
+            next = PWR_PERF_MID;
+        }
+    } else if (g_pwr_profile == PWR_PERF_MID) {
+        if (batt_mv < kPowerBattDownLowMv) {
+            next = PWR_PERF_LOW;
+        } else if (batt_mv >= kPowerBattUpHighMv &&
+                   g_pwr_bo_cooldown_100ms == 0u &&
+                   g_pwr_bo_locked_on_batt == 0u) {
+            next = PWR_PERF_HIGH;
+        }
+    } else {
+        if (batt_mv >= kPowerBattUpMidMv && g_pwr_bo_cooldown_100ms == 0u) {
+            next = PWR_PERF_MID;
+        }
+    }
+
+    bool changed = power_apply_profile(next, true);
+    if (g_pwr_bo_cooldown_100ms == 0u) {
+        power_arm_healthy_bo_irqs(false, batt_mv);
+    }
+    return changed;
+}
+
+extern "C" void portPowerIRQ(uint32_t nirq) {
+    uint32_t ctrl = reg::POWER_CTRL::rd();
+
+    switch (nirq) {
+    case HW_IRQ_VDD5V:
+        g_pwr_vdd5v_irq_cnt = g_pwr_vdd5v_irq_cnt + 1u;
+        power_ack_5v_irqs(ctrl);
+        if ((ctrl & reg::POWER_CTRL_::DC_OK_IRQ::mask) != 0u) {
+            reg::POWER_CTRL::clr(reg::POWER_CTRL_::DC_OK_IRQ::mask);
+            if ((reg::POWER_CTRL::rd() & reg::POWER_CTRL_::DC_OK_IRQ::mask) != 0u) {
+                reg::POWER_CTRL::clr(reg::POWER_CTRL_::ENIRQ_DC_OK::mask);
+            }
+        }
+        if ((ctrl & reg::POWER_CTRL_::LINREG_OK_IRQ::mask) != 0u) {
+            if (reg::POWER_STS::B().LINREG_OK != 0u) {
+                reg::POWER_CTRL::clr(reg::POWER_CTRL_::POLARITY_LINREG_OK::mask);
+            } else {
+                reg::POWER_CTRL::set(reg::POWER_CTRL_::POLARITY_LINREG_OK::mask);
+            }
+            reg::POWER_CTRL::clr(reg::POWER_CTRL_::LINREG_OK_IRQ::mask);
+        }
+        if ((ctrl & reg::POWER_CTRL_::PSWITCH_IRQ::mask) != 0u) {
+            if (reg::POWER_STS::B().PSWITCH != 0u) {
+                reg::POWER_CTRL::clr(reg::POWER_CTRL_::POLARITY_PSWITCH::mask);
+            } else {
+                reg::POWER_CTRL::set(reg::POWER_CTRL_::POLARITY_PSWITCH::mask);
+            }
+            reg::POWER_CTRL::clr(reg::POWER_CTRL_::PSWITCH_IRQ::mask);
+        }
+        break;
+
+    case HW_IRQ_VDD5V_DROOP:
+        g_pwr_vdd5v_droop_irq_cnt = g_pwr_vdd5v_droop_irq_cnt + 1u;
+        reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
+        g_chargeEnable = false;
+        power_ack_5v_irqs(ctrl);
+        break;
+
+    case HW_IRQ_VDD18_BRNOUT:
+        power_handle_bo_irq(reg::POWER_CTRL_::VDDA_BO_IRQ::mask,
+                            reg::POWER_CTRL_::ENIRQ_VDDA_BO::mask,
+                            reg::POWER_STS_::VDDA_BO::mask,
+                            &g_pwr_vdda_bo_irq_cnt);
+        break;
+
+    case HW_IRQ_VDDD_BRNOUT:
+        power_handle_bo_irq(reg::POWER_CTRL_::VDDD_BO_IRQ::mask,
+                            reg::POWER_CTRL_::ENIRQ_VDDD_BO::mask,
+                            reg::POWER_STS_::VDDD_BO::mask,
+                            &g_pwr_vddd_bo_irq_cnt);
+        break;
+
+    case HW_IRQ_VDDIO_BRNOUT:
+        power_handle_bo_irq(reg::POWER_CTRL_::VDDIO_BO_IRQ::mask,
+                            reg::POWER_CTRL_::ENIRQ_VDDIO_BO::mask,
+                            reg::POWER_STS_::VDDIO_BO::mask,
+                            &g_pwr_vddio_bo_irq_cnt);
+        break;
+
+    case HW_IRQ_BATT_BRNOUT:
+        power_handle_bo_irq(reg::POWER_CTRL_::BATT_BO_IRQ::mask,
+                            reg::POWER_CTRL_::ENIRQBATT_BO::mask,
+                            reg::POWER_STS_::BATT_BO::mask,
+                            &g_pwr_batt_bo_irq_cnt);
+        break;
+
+    case 63: {
+        uint32_t clr_mask = 0u;
+        uint32_t sts = reg::POWER_STS::rd();
+
+        g_pwr_misc_irq_cnt = g_pwr_misc_irq_cnt + 1u;
+        power_ack_5v_irqs(ctrl);
+
+        if ((ctrl & reg::POWER_CTRL_::DC_OK_IRQ::mask) != 0u) {
+            clr_mask |= reg::POWER_CTRL_::DC_OK_IRQ::mask;
+        }
+        if ((ctrl & reg::POWER_CTRL_::LINREG_OK_IRQ::mask) != 0u) {
+            if ((sts & reg::POWER_STS_::LINREG_OK::mask) != 0u) {
+                reg::POWER_CTRL::clr(reg::POWER_CTRL_::POLARITY_LINREG_OK::mask);
+            } else {
+                reg::POWER_CTRL::set(reg::POWER_CTRL_::POLARITY_LINREG_OK::mask);
+            }
+            clr_mask |= reg::POWER_CTRL_::LINREG_OK_IRQ::mask;
+        }
+        if ((ctrl & reg::POWER_CTRL_::PSWITCH_IRQ::mask) != 0u) {
+            if ((sts & reg::POWER_STS_::PSWITCH::mask) != 0u) {
+                reg::POWER_CTRL::clr(reg::POWER_CTRL_::POLARITY_PSWITCH::mask);
+            } else {
+                reg::POWER_CTRL::set(reg::POWER_CTRL_::POLARITY_PSWITCH::mask);
+            }
+            clr_mask |= reg::POWER_CTRL_::PSWITCH_IRQ::mask;
+        }
+        if (clr_mask != 0u) {
+            reg::POWER_CTRL::clr(clr_mask);
+        }
+        if ((ctrl & reg::POWER_CTRL_::VDDA_BO_IRQ::mask) != 0u) {
+            power_handle_bo_irq(reg::POWER_CTRL_::VDDA_BO_IRQ::mask,
+                                reg::POWER_CTRL_::ENIRQ_VDDA_BO::mask,
+                                reg::POWER_STS_::VDDA_BO::mask,
+                                &g_pwr_vdda_bo_irq_cnt);
+        }
+        if ((ctrl & reg::POWER_CTRL_::VDDD_BO_IRQ::mask) != 0u) {
+            power_handle_bo_irq(reg::POWER_CTRL_::VDDD_BO_IRQ::mask,
+                                reg::POWER_CTRL_::ENIRQ_VDDD_BO::mask,
+                                reg::POWER_STS_::VDDD_BO::mask,
+                                &g_pwr_vddd_bo_irq_cnt);
+        }
+        if ((ctrl & reg::POWER_CTRL_::VDDIO_BO_IRQ::mask) != 0u) {
+            power_handle_bo_irq(reg::POWER_CTRL_::VDDIO_BO_IRQ::mask,
+                                reg::POWER_CTRL_::ENIRQ_VDDIO_BO::mask,
+                                reg::POWER_STS_::VDDIO_BO::mask,
+                                &g_pwr_vddio_bo_irq_cnt);
+        }
+        if ((ctrl & reg::POWER_CTRL_::BATT_BO_IRQ::mask) != 0u) {
+            power_handle_bo_irq(reg::POWER_CTRL_::BATT_BO_IRQ::mask,
+                                reg::POWER_CTRL_::ENIRQBATT_BO::mask,
+                                reg::POWER_STS_::BATT_BO::mask,
+                                &g_pwr_batt_bo_irq_cnt);
+        }
         break;
     }
 
+    default:
+        break;
+    }
 }

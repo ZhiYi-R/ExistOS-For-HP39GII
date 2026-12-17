@@ -100,8 +100,10 @@ static inline MapList_t *mapList_findVirtAddrInWhichMap(uint32_t Addr)
 #if SEPARATE_VMM_CACHE
 #define VROM_SLOT_SIZE          (2048u)
 #define NUM_VROM_SLOTS          ((NUM_CACHEPAGE_VROM * PAGE_SIZE) / VROM_SLOT_SIZE)
+#define VROM_PINNED_BYTES       (16u * 1024u)
+#define VROM_PINNED_SLOTS       (VROM_PINNED_BYTES / VROM_SLOT_SIZE)
 #define VROM_PROBATION_SLOTS    (16u)
-#define VROM_ACTIVE_MAX         (NUM_VROM_SLOTS - VROM_PROBATION_SLOTS)
+#define VROM_ACTIVE_MAX         (NUM_VROM_SLOTS - VROM_PINNED_SLOTS - VROM_PROBATION_SLOTS)
 
 uint8_t CachePageTotal[PAGE_SIZE * (NUM_CACHEPAGE_VROM + NUM_CACHEPAGE_VRAM)] __attribute__((aligned(2048)));
 uint8_t *CachePageVROM = &CachePageTotal[0];
@@ -113,6 +115,7 @@ uint16_t ZRAMCompressedSize_Tab[ZRAM_COMPRESSED_SIZE / 1024];
 static CachePageInfo_t CachePageInfoVROM[NUM_VROM_SLOTS];
 static CachePageInfo_t CachePageInfoVRAM[NUM_CACHEPAGE_VRAM];
 
+static CachePageInfo_t *vromPinned[VROM_PINNED_SLOTS];
 static CachePageInfo_t *vromFreeHead;
 static CachePageInfo_t *vromActiveHead;
 static CachePageInfo_t *vromActiveTail;
@@ -627,6 +630,35 @@ bool __attribute__((target("thumb"))) vmMgr_checkAddressRangeValid(
            (last_address - map->VMemStartAddr < map->memSize);
 }
 
+bool __attribute__((target("thumb"))) vmMgr_checkUserRangeValid(
+    uint32_t addr, uint32_t len, uint32_t perm) {
+    if ((len == 0u) || (addr < static_cast<uint32_t>(MEMORY_SIZE))) {
+        return false;
+    }
+
+    const uint32_t end = addr + (len - 1u);
+    if (end < addr) {
+        return false;
+    }
+
+#if (VMRAM_USE_FTL == 0)
+    if ((addr >= static_cast<uint32_t>(VM_RAM_BASE)) &&
+        ((addr - static_cast<uint32_t>(VM_RAM_BASE)) < static_cast<uint32_t>(VM_RAM_SIZE_NONE_FTL)) &&
+        ((end - static_cast<uint32_t>(VM_RAM_BASE)) < static_cast<uint32_t>(VM_RAM_SIZE_NONE_FTL))) {
+        return ((perm & ~static_cast<uint32_t>(PERM_R | PERM_W)) == 0u);
+    }
+#endif
+
+    MapList_t *entry = mapList_findVirtAddrInWhichMap(addr);
+    if (entry == NULL) {
+        return false;
+    }
+    if ((end - entry->VMemStartAddr) >= entry->memSize) {
+        return false;
+    }
+    return ((entry->perm & perm) == perm);
+}
+
 // volatile uint8_t m_test_read;
 /*
 uint32_t vmMgr_LoadPageGetPAddr(uint32_t vaddr) {
@@ -672,6 +704,7 @@ void vmMgr_ReleaseAllPage() {
     }
 
     vromFreeHead = &CachePageInfoVROM[0];
+    memset(vromPinned, 0, sizeof(vromPinned));
     vromActiveHead = vromActiveTail = NULL;
     vromActiveCount = 0;
     vromProbHead = vromProbTail = NULL;
@@ -791,6 +824,57 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                     switch (mapinfo->part) {
                     case MAP_PART_RAWFLASH: {
                         const uint32_t fault_va_2k = currentFault.FaultMemAddr & ~(VROM_SLOT_SIZE - 1u);
+
+                        // 0. First-16 KB VROM hot-page pinning (FreeRTOS kernel + hot text).
+                        if ((fault_va_2k >= static_cast<uint32_t>(VM_ROM_BASE)) &&
+                            (fault_va_2k < (static_cast<uint32_t>(VM_ROM_BASE) + VROM_PINNED_BYTES))) {
+                            const uint32_t pin_idx = (fault_va_2k - static_cast<uint32_t>(VM_ROM_BASE)) / VROM_SLOT_SIZE;
+                            CachePageInfo_t *slot = vromPinned[pin_idx];
+                            if (slot != NULL) {
+                                mmu_map_page_pair(
+                                    slot->mapToVirtAddr,
+                                    slot->PageOnPhyAddr,
+                                    AP_READONLY,
+                                    VM_CACHE_ENABLE,
+                                    VM_BUFFER_ENABLE);
+                                vTaskResume(currentFault.FaultTask);
+                                g_vm_in_pagefault = false;
+                                break;
+                            }
+
+                            g_page_vrom_fault_cnt++;
+                            if (vromFreeHead != NULL) {
+                                slot = vromFreeHead;
+                                vromFreeHead = slot->next;
+                                slot->prev = NULL;
+                                slot->next = NULL;
+                            } else if (vromProbHead != NULL) {
+                                slot = vrom_list_pop_head(vromProbHead, vromProbTail, vromProbCount);
+                            } else {
+                                slot = vrom_list_pop_head(vromActiveHead, vromActiveTail, vromActiveCount);
+                                vrom_unmap_and_invalidate(slot);
+                            }
+
+                            slot->mapToVirtAddr = fault_va_2k;
+                            slot->onPart = mapinfo->part;
+                            slot->onSector = mapinfo->PartStartSector + (fault_va_2k - mapinfo->VMemStartAddr) / VROM_SLOT_SIZE;
+                            slot->sectorOffset = 0;
+                            slot->dirty = false;
+                            slot->lock = true;
+                            Mtd::readPhyPage(slot->onSector, 0, VROM_SLOT_SIZE, (uint8_t *)slot->PageOnPhyAddr);
+
+                            vromPinned[pin_idx] = slot;
+                            mmu_map_page_pair(
+                                slot->mapToVirtAddr,
+                                slot->PageOnPhyAddr,
+                                AP_READONLY,
+                                VM_CACHE_ENABLE,
+                                VM_BUFFER_ENABLE);
+
+                            vTaskResume(currentFault.FaultTask);
+                            g_vm_in_pagefault = false;
+                            break;
+                        }
 
                         // 1. Second-chance LRU rescue from probation (zero Flash I/O).
                         CachePageInfo_t *slot = vrom_list_find(vromProbHead, fault_va_2k);

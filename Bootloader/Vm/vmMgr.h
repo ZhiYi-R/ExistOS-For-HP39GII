@@ -61,6 +61,7 @@ uint32_t vmMgr_LoadPageGetPAddr(uint32_t vaddr);
 uint8_t *VMMGR_GetCacheAddress(void);
 bool vmMgr_checkAddressValid(uint32_t address, uint32_t perm);
 bool vmMgr_checkAddressRangeValid(uint32_t address, uint32_t size, uint32_t perm);
+bool vmMgr_checkUserRangeValid(uint32_t addr, uint32_t len, uint32_t perm);
 void vmMgr_ReleaseAllPage();
 
 void zram_info(uint32_t *free, uint32_t *total);

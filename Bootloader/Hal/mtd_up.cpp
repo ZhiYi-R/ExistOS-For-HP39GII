@@ -42,6 +42,19 @@ mtdInfo_t *Mtd::getDeviceInfo()
     return &st.info;
 }
 
+uint8_t *Mtd::getPageBuffer()
+{
+    return pageBuffer;
+}
+
+static bool uncorrectable_ecc(uint32_t res)
+{
+    return (((res) & 0xFu) == 0xEu) ||
+           (((res >> 8) & 0xFu) == 0xEu) ||
+           (((res >> 16) & 0xFu) == 0xEu) ||
+           (((res >> 24) & 0xFu) == 0xEu);
+}
+
 bool Mtd::upOpaFin(uint32_t eccResult)
 {
     BaseType_t higherPriorityTaskWoken = pdFALSE;
@@ -97,14 +110,19 @@ void Mtd::task()
                 g_mtd_read_cnt++;
                 if(st.curOpa.needToMoveData)
                 {
+                    lastReadPage = 0xFFFFFFFFu;
                     MTD_INFO_READ("Move Dat Read,page:%d,%p\n",st.curOpa.page,pageBuffer);
                     Gpmi::readPage(st.curOpa.page, pageBuffer);
                 }else{
+                    if (st.curOpa.buf == NULL) {
+                        lastReadPage = 0xFFFFFFFFu;
+                    }
                     Gpmi::readPage(st.curOpa.page, st.curOpa.buf);
                 }
 
                 break;
             case MTD_PHY_READ_META:
+                lastReadPage = 0xFFFFFFFFu;
                 MTD_INFO_READ("MTD READ META:page:%d\n", st.curOpa.page);
                 g_mtd_read_cnt++;
                 Gpmi::readPage(st.curOpa.page, NULL);
@@ -158,9 +176,7 @@ void Mtd::task()
                 break;
 
             case MTD_PHY_COPY:
-                if (st.curOpa.copyDstPage == lastReadPage) {
-                    lastReadPage = 0xFFFFFFFFu;
-                }
+                lastReadPage = 0xFFFFFFFFu;
                 Gpmi::copyPage(st.curOpa.page, st.curOpa.copyDstPage);
                 break;
 
@@ -181,6 +197,9 @@ void Mtd::task()
                     INFO("Cur opa.offset:%u\n", st.curOpa.offset);
                     INFO("Cur opa.needToMoveData:%d\n", st.curOpa.needToMoveData);
                     INFO("Cur opa.buf:%p\n", st.curOpa.buf);
+                    Gpmi::dumpRegs();
+                    lastReadPage = 0xFFFFFFFFu;
+                    Gpmi::reset();
                     if(st.retryCnt)
                     {
                         st.retryCnt--;
@@ -218,34 +237,24 @@ void Mtd::task()
                     memcpy(st.curOpa.buf, pageBuffer + st.curOpa.offset, st.curOpa.len);
                 }
 
-                if(
-                    (((st.eccResult ) & 0xF)      == 0xE) ||
-                    (((st.eccResult >> 8) & 0xF)  == 0xE) ||
-                    (((st.eccResult >> 16) & 0xF) == 0xE) ||
-                    (((st.eccResult >> 24) & 0xF) == 0xE)
-                ){
+                if(uncorrectable_ecc(st.eccResult)){
+                    g_mtd_ecc_fatal_cnt++;
                     MTD_WARN("BAD BLOCK:%u\n", st.curOpa.page);
-                    if (st.curOpa.needToMoveData) {
-                        lastReadPage = 0xFFFFFFFFu;
-                    }
+                    lastReadPage = 0xFFFFFFFFu;
                     xTaskNotify(st.curOpa.task, -1, eSetValueWithOverwrite);
                 }else if(st.eccResult == 0x0F0F0F0F){
-                    if ((st.curOpa.opa == MTD_PHY_READ) && st.curOpa.needToMoveData) {
-                        lastReadPage = st.curOpa.page;
-                        lastReadEcc = st.eccResult;
-                    }
+                    lastReadPage = 0xFFFFFFFFu;
                     xTaskNotify(st.curOpa.task, 1, eSetValueWithOverwrite);
                     MTD_INFO_READ("EMPTY PAGE\n");
                 }else {
+                    if (st.eccResult != 0u) {
+                        g_mtd_ecc_cnt++;
+                    }
                     if ((st.curOpa.opa == MTD_PHY_READ) && st.curOpa.needToMoveData) {
                         lastReadPage = st.curOpa.page;
                         lastReadEcc = st.eccResult;
                     }
                     xTaskNotify(st.curOpa.task, 0, eSetValueWithOverwrite);
-                }
-
-                if((st.eccResult > 1) && (st.eccResult < 0x0F0F0F0F)){
-                    g_mtd_ecc_cnt++;
                 }
 
                 break;
@@ -627,19 +636,9 @@ int Mtd::copyPhyPage(uint32_t srcPage, uint32_t dstPage)
 
 void Mtd::deviceInit()
 {
+    st.taskHandle = xTaskGetCurrentTaskHandle();
     st.opQueue = xQueueCreate(4, sizeof(MTD_Operates));
     printf("MTD_Operates_Queue:%p\n", st.opQueue);
     Gpmi::deviceInit(&st.info);
-
-
-    //MTDLockEventGroup = xEventGroupCreate();
-//    MTDDriverOpaDone = xEventGroupCreate();
-/*
-    MTDLockBit = 0;
-    for(int i=0; i<(sizeof(MTDStatusBuf) / sizeof(int32_t)); i++){
-        MTDStatusBuf[i] = -5;
-    }
-    pMTDStatus = 0;
-    */
     st.deviceInited = true;
 }

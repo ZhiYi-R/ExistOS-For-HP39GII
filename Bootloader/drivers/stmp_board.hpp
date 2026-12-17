@@ -12,7 +12,7 @@
 
 class Board {
 public:
-    [[gnu::always_inline]] static void init();
+    static void init();
 
     // Non-inline so function-local `static last_val` keeps internal linkage.
     static uint32_t getPWRSpeed();
@@ -36,7 +36,6 @@ private:
     [[gnu::always_inline]] static void USBPHYInit();
     [[gnu::always_inline]] static void LCDIF_Init();
     [[gnu::always_inline]] static void RTC_Init();
-    [[gnu::always_inline]] static void LRADC_init();
 };
 
 extern "C" {

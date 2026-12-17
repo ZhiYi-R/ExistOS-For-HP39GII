@@ -1,13 +1,17 @@
 /**
  * @file Bootloader/Hal/board_up.cpp
- * @brief Board initialization and polling wait helpers
+ * @brief Board initialization (strict power-before-PLL order) and polling wait helpers.
  */
 
+#include <limits.h>
+#include <stdint.h>
 
 #include "FreeRTOS.h"
 #include "task.h"
 
 #include "stmp_clkctrl.hpp"
+#include "stmp_lradc.hpp"
+#include "stmp_power.hpp"
 #include "stmp_uartdbg.hpp"
 #include "interrupt_up.h"
 
@@ -21,71 +25,83 @@
 
 #include "debug.h"
 
-bool driverWaitTrueF(bool (*f)(), TickType_t timeout)
-{
-    while((int)((*f)()) == false)
-    {
-        //vTaskDelay(1);
-        portDelayus(1);
-        if(timeout != portMAX_DELAY)
-        {
-            if(timeout >= 1)
-            {
-                timeout -= 1;
-            }else{
+namespace {
+uint32_t ticks_to_ms_clamped(TickType_t ticks) {
+    uint32_t period_ms = static_cast<uint32_t>(portTICK_PERIOD_MS);
+    if (period_ms == 0u) {
+        period_ms = 1u;
+    }
+    if (static_cast<uint32_t>(ticks) > (UINT32_MAX / period_ms)) {
+        return UINT32_MAX;
+    }
+    return static_cast<uint32_t>(ticks) * period_ms;
+}
+} // namespace
+
+bool driverWaitTrueF(bool (*f)(), TickType_t timeout) {
+    if (f == nullptr) {
+        return true;
+    }
+
+    uint32_t start_ms = portBoardGetTime_ms();
+    uint32_t timeout_ms = ticks_to_ms_clamped(timeout);
+
+    while (((*f)()) == false) {
+        if (timeout != portMAX_DELAY) {
+            if (static_cast<uint32_t>(portBoardGetTime_ms() - start_ms) >= timeout_ms) {
                 return true;
             }
         }
+        portDelayus(1);
     }
     return false;
 }
 
-bool driverWaitFalseF(bool (*f)(), TickType_t timeout)
-{
-    while((int)((*f)()) == true)
-    {
-        //vTaskDelay(1);
-        portDelayus(1);
-        if(timeout != portMAX_DELAY)
-        {
-            if(timeout >= 1)
-            {
-                timeout -= 1;
-            }else{
+bool driverWaitFalseF(bool (*f)(), TickType_t timeout) {
+    if (f == nullptr) {
+        return true;
+    }
+
+    uint32_t start_ms = portBoardGetTime_ms();
+    uint32_t timeout_ms = ticks_to_ms_clamped(timeout);
+
+    while (((*f)()) == true) {
+        if (timeout != portMAX_DELAY) {
+            if (static_cast<uint32_t>(portBoardGetTime_ms() - start_ms) >= timeout_ms) {
                 return true;
             }
         }
+        portDelayus(1);
     }
     return false;
 }
 
-void boardInit(void)
-{
+void boardInit(void) {
     INFO("portBoardInit\n");
 
-    Clk::init();
-
-    
-
-    portBoardInit();
-
-    Uart::init();
-
+    // 1. Initialize ICOLL first so SFTRST does not wipe later IRQ enables.
     IRQInit();
 
+    // 2. Reset and initialize LRADC before power init samples battery voltage.
+    Lradc::init();
+
+    // 3. Raise VDDD and configure power rails before enabling PLL / boosting clocks.
+    Power::init();
+
+    // 4. Enable PLL and configure CPU/HCLK/USB clocks once power rails are stable.
+    Clk::init();
+
+    // 5. Initialize remaining SoC DMA, flash, display, USB PHY, and RTC blocks.
+    portBoardInit();
+
+    // 6. Initialize UART and remaining peripheral interfaces.
+    Uart::init();
     Mtd::interfaceInit();
-
     Display::interfaceInit();
-
     Keyboard::gpioInit();
-
-
     Rtc::init();
 
-    
 #ifdef ENABLE_AUIDIOOUT
     AudioOut::init();
 #endif
 }
-
- 

@@ -51,6 +51,7 @@ public:
     static bool isDeviceInited();
     static bool isBusy();
     static mtdInfo_t *getDeviceInfo();
+    static uint8_t *getPageBuffer();
 
     // Completion callback invoked from the GPMI ISRs.
     static bool upOpaFin(uint32_t eccResult);
@@ -78,9 +79,8 @@ private:
     };
     static inline State st{};
 
-    // GPMI/ECC8 DMA target: must remain 4-byte aligned even when .bss is
-    // sorted by alignment in the linker script.
-    static inline uint8_t pageBuffer[2048] __attribute__((aligned(4)));
-    static inline uint32_t lastReadPage = 0xFFFFFFFF;
-    static inline uint32_t lastReadEcc = 0;
+    // GPMI/ECC8 DMA target: 32-byte aligned for clean bus bursts.
+    static inline uint8_t pageBuffer[2048] alignas(32);
+    static inline uint32_t lastReadPage = 0xFFFFFFFFu;
+    static inline uint32_t lastReadEcc = 0u;
 };

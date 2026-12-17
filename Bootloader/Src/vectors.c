@@ -21,6 +21,7 @@
 #include "vmMgr.h"
 
 #include "stmp_board.hpp"
+#include "keyboard_up.h"
 #include "llapi.h"
 #include "llapi_code.h"
 
@@ -84,31 +85,73 @@ void printRegs() {
 uint32_t vm_temp_storage[16];
 void waitIRQ(int r);
 extern volatile uint32_t g_latest_key_status;
-extern uint32_t g_core_temp, g_batt_volt, g_core_cur_freq_mhz;
-extern bool vm_in_exception, g_chargeEnable;
+extern volatile int32_t g_core_temp;
+extern volatile uint32_t g_batt_volt, g_core_cur_freq_mhz;
+extern volatile bool vm_in_exception;
+extern bool g_chargeEnable;
 
 bool is_pcm_buffer_idle();
 void pcm_buffer_load(void *pcmdat);
 
-void volatile arm_do_swi(uint32_t SWINum, uint32_t *pRegFrame) {
-
+static void enqueue_llapi_from_swi(uint32_t SWINum, uint32_t *pRegFrame) {
     LLAPI_CallInfo_t currentCall;
     BaseType_t SwitchContext = pdFALSE;
 
+    if (LLAPI_Queue == NULL) {
+        pRegFrame[2] = (uint32_t)-1;
+        vTaskSwitchContext();
+        return;
+    }
+
+    currentCall.task = xTaskGetCurrentTaskHandle();
+    currentCall.SWINum = SWINum;
+    currentCall.para0 = pRegFrame[0 + 2];
+    currentCall.para1 = pRegFrame[1 + 2];
+    currentCall.para2 = pRegFrame[2 + 2];
+    currentCall.para3 = pRegFrame[3 + 2];
+    currentCall.sp = pRegFrame[13 + 2];
+    currentCall.pRet = &pRegFrame[0 + 2];
+
+    if (xQueueSendFromISR(LLAPI_Queue, &currentCall, &SwitchContext) != pdTRUE) {
+        pRegFrame[2] = (uint32_t)-1;
+    }
+
+    vTaskSwitchContext();
+}
+
+void volatile arm_do_swi(uint32_t *pRegFrame) {
+    uint32_t spsr = pRegFrame[1];
+    uint32_t ret_pc = pRegFrame[17];
+    uint32_t SWINum;
+
+    // Decode SWI comment for both ARM (32-bit SWI) and Thumb (16-bit SWI) callers.
+    if ((spsr & 0x20U) != 0U) {
+        SWINum = (uint32_t)(*((const uint16_t *)(ret_pc - 6U)) & 0x00FFU);
+    } else {
+        SWINum = (*((const uint32_t *)(ret_pc - 8U))) & 0x00FFFFFFU;
+    }
+
     switch (SWINum >> 8) {
-    case 0xEF:
+    case 0xEFU:
 
         switch (SWINum) {
-        case LL_FAST_SWI_GET_STVAL:
-            if (pRegFrame[0 + 2] < 16) {
-                pRegFrame[0 + 2] = vm_temp_storage[0];
+        case LL_FAST_SWI_GET_STVAL: {
+            uint32_t idx = pRegFrame[0 + 2];
+            if (idx < 16U) {
+                pRegFrame[0 + 2] = vm_temp_storage[idx];
+            } else {
+                pRegFrame[0 + 2] = 0U;
             }
             break;
-        case LL_FAST_SWI_SET_STVAL:
-            if (pRegFrame[0 + 2] < 16) {
-                vm_temp_storage[pRegFrame[0 + 2]] = pRegFrame[1 + 2];
+        }
+        case LL_FAST_SWI_SET_STVAL: {
+            uint32_t idx = pRegFrame[0 + 2];
+            if (idx < 16U) {
+                vm_temp_storage[idx] = pRegFrame[1 + 2];
             }
+            pRegFrame[0 + 2] = 0U;
             break;
+        }
 
         case LL_FAST_SWI_GET_TIME_US:
             pRegFrame[0 + 2] = portBoardGetTime_us();
@@ -118,21 +161,30 @@ void volatile arm_do_swi(uint32_t SWINum, uint32_t *pRegFrame) {
             break;
         case LL_FAST_SWI_VM_SLEEP_MS:
             vTaskDelayInSWI(pdMS_TO_TICKS(pRegFrame[0 + 2]));
+            pRegFrame[0 + 2] = 0U;
             vTaskSwitchContext();
             break;
         case LL_FAST_SWI_CHECK_KEY:
             pRegFrame[0 + 2] = g_latest_key_status;
+            break;
+        case LL_FAST_SWI_POP_KEY:
+            pRegFrame[0 + 2] = key_vm_fifo_pop();
+            break;
+        case LL_FAST_SWI_IS_KEY_DOWN:
+            pRegFrame[0 + 2] = key_vm_is_down(pRegFrame[0 + 2]) ? 1U : 0U;
             break;
 
         case LL_FAST_SWI_PWR_VOLTAGE:
             pRegFrame[0 + 2] = g_batt_volt;
             break;
         case LL_FAST_SWI_CORE_TEMP:
-            pRegFrame[0 + 2] = g_core_temp;
+            pRegFrame[0 + 2] = (uint32_t)g_core_temp;
             break;
 
         case LL_FAST_SWI_SYSTEM_IDLE:
-            waitIRQ(0);
+            vTaskDelayInSWI(1);
+            pRegFrame[0 + 2] = 0U;
+            vTaskSwitchContext();
             break;
 
         case LL_FAST_SWI_CORE_CUR_FREQ:
@@ -140,7 +192,7 @@ void volatile arm_do_swi(uint32_t SWINum, uint32_t *pRegFrame) {
             break;
 
         case LL_FAST_SWI_GET_CHARGE_STATUS:
-            pRegFrame[0 + 2] = g_chargeEnable;
+            pRegFrame[0 + 2] = g_chargeEnable ? 1U : 0U;
             break;
 
         case LL_FAST_SWI_RTC_GET_SEC:
@@ -148,12 +200,12 @@ void volatile arm_do_swi(uint32_t SWINum, uint32_t *pRegFrame) {
             break;
         case LL_FAST_SWI_RTC_SET_SEC:
             rtc_set_seconds(pRegFrame[0 + 2]);
+            pRegFrame[0 + 2] = 0U;
             break;
 
         case LL_FAST_SWI_MEM_COMPRATE: {
-            extern float mem_cr;
-            // pRegFrame[0 + 2] = *((uint32_t *)&mem_cr);
-            memcpy(&pRegFrame[0 + 2], &mem_cr, 4);
+            extern uint32_t mem_cr_bits;
+            pRegFrame[0 + 2] = mem_cr_bits;
             break;
         }
 
@@ -166,12 +218,9 @@ void volatile arm_do_swi(uint32_t SWINum, uint32_t *pRegFrame) {
             } else {
                 pRegFrame[0 + 2] = 0;
             }
-
 #else
-
             pRegFrame[0 + 2] = VM_RAM_SIZE;
 #endif
-
             break;
         }
 
@@ -183,42 +232,36 @@ void volatile arm_do_swi(uint32_t SWINum, uint32_t *pRegFrame) {
                 mem_swap_enable = true;
             }
 #endif
+            pRegFrame[0 + 2] = 0U;
             break;
         }
 
         case LL_FAST_SWI_PCM_BUFFER_IS_IDLE:
-            pRegFrame[0 + 2] = 1;
+            pRegFrame[0 + 2] = 1U;
 #ifdef ENABLE_AUIDIOOUT
-            pRegFrame[0 + 2] = is_pcm_buffer_idle();
+            pRegFrame[0 + 2] = is_pcm_buffer_idle() ? 1U : 0U;
 #endif
             break;
 
         case LL_FAST_SWI_PCM_BUFFER_PLAY:
-
-#ifdef ENABLE_AUIDIOOUT
-            pcm_buffer_load((void *)pRegFrame[0 + 2]);
-#endif
+            enqueue_llapi_from_swi(SWINum, pRegFrame);
             break;
 
         default:
+            pRegFrame[0 + 2] = (uint32_t)-1;
             break;
         }
 
         break;
 
-    case 0xAC:
-    case 0:
-    case 0xEE:
-        // vm_in_exception = true;
-        currentCall.task = xTaskGetCurrentTaskHandle();
-        currentCall.SWINum = SWINum;
-        currentCall.para0 = pRegFrame[0 + 2];
-        currentCall.para1 = pRegFrame[1 + 2];
-        currentCall.para2 = pRegFrame[2 + 2];
-        currentCall.para3 = pRegFrame[3 + 2];
-        currentCall.sp = pRegFrame[13 + 2];
-        currentCall.pRet = &pRegFrame[0 + 2];
-        xQueueSendFromISR(LLAPI_Queue, &currentCall, &SwitchContext);
+    case 0xACU:
+    case 0x00U:
+    case 0xEEU:
+        if (!llapi_try_fast_swi_in_svc(SWINum, pRegFrame)) {
+            enqueue_llapi_from_swi(SWINum, pRegFrame);
+        }
+        break;
+
     default:
         vTaskSwitchContext();
         break;
@@ -230,8 +273,7 @@ void volatile arm_vector_swi() {
     __asm volatile("ADD   LR, LR, #4");
     SAVE_CONTEXT();
 
-    uint32_t SWINum = *((uint32_t *)(context[15 + 2] - 8)) & 0x00FFFFFF;
-    arm_do_swi(SWINum, pRegFrame);
+    arm_do_swi(pRegFrame);
 
     asm volatile("ADD     SP, SP, #68");
     portRESTORE_CONTEXT();

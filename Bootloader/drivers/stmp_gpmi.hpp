@@ -16,12 +16,12 @@ typedef struct GPMI_DMA_Desc
     uint32_t dma_cmd;
     uint32_t dma_bar;
     // GPMI related fields
-    uint32_t gpmi_ctrl0;    //PIO 0
-    uint32_t gpmi_compare;  //PIO 1
-    uint32_t gpmi_eccctrl;  //PIO 2
-    uint32_t gpmi_ecccount; //PIO 3
-    uint32_t gpmi_data_ptr; //PIO 4
-    uint32_t gpmi_aux_ptr;  //PIO 5
+    uint32_t gpmi_ctrl0;    // PIO 0
+    uint32_t gpmi_compare;  // PIO 1
+    uint32_t gpmi_eccctrl;  // PIO 2
+    uint32_t gpmi_ecccount; // PIO 3
+    uint32_t gpmi_data_ptr; // PIO 4
+    uint32_t gpmi_aux_ptr;  // PIO 5
 } GPMI_DMA_Desc;
 
 typedef struct GPMI_Timing_t {
@@ -31,7 +31,7 @@ typedef struct GPMI_Timing_t {
     unsigned char DataSetup_ns;
     unsigned char DataHold_ns;
     unsigned char AddressSetup_ns;
-    float SampleDelay_cyc;
+    uint8_t SampleDelay_half_cyc;
 } GPMI_Timing_t;
 
 typedef enum {
@@ -60,41 +60,52 @@ public:
     static void eraseBlock(uint32_t block);
     static void copyPage(uint32_t src, uint32_t dst);
     static void waitDmaIdle(bool isRead);
+    static void reset();
+    static void dumpRegs();
 
 private:
     static inline GPMI_Timing_t defaultTiming =
     {
-            .tPROG_us = 15,
-            .tBERS_us = 2000,
-            .tREAD_us = 7,
-            .DataSetup_ns = 6 + 2,
-            .DataHold_ns = 5 + 2,
-            .AddressSetup_ns = 6 + 2,
-            .SampleDelay_cyc = 3.0,
+        .tPROG_us = 15,
+        .tBERS_us = 2000,
+        .tREAD_us = 7,
+        .DataSetup_ns = 6 + 2,
+        .DataHold_ns = 5 + 2,
+        .AddressSetup_ns = 6 + 2,
+        .SampleDelay_half_cyc = 6u,
     };
 
-    static inline uint64_t GPMIFreq;
-    static inline uint64_t DeviceTimeOutCycles;
+    static inline uint64_t GPMIFreq = 0;
+    static inline uint64_t DeviceTimeOutCycles = 0;
 
-    static inline volatile GPMI_DMA_Desc chains_cmd[4];
-    static inline volatile GPMI_DMA_Desc chains_read[8 + 1];
-    static inline volatile GPMI_DMA_Desc chains_write[10 + 1];
-    static inline volatile GPMI_DMA_Desc chains_erase[8 + 1];
+    static inline volatile GPMI_DMA_Desc chains_cmd[4] alignas(32);
+    static inline volatile GPMI_DMA_Desc chains_read[8 + 1] alignas(32);
+    static inline volatile GPMI_DMA_Desc chains_write[10 + 1] alignas(32);
+    static inline volatile GPMI_DMA_Desc chains_erase[8 + 1] alignas(32);
 
-    static inline uint32_t FlashSendCommandBuffer[8];
-    static inline uint32_t FlashSendParaBuffer[4];
-    static inline uint32_t FlashRecCommandBuffer[4];
+    static inline uint32_t FlashSendCommandBuffer[8] alignas(32);
+    static inline uint32_t FlashSendParaBuffer[4] alignas(32);
+    static inline uint32_t FlashRecCommandBuffer[4] alignas(32);
 
-    static inline uint32_t GPMI_DataBuffer[ 2048 / 4 ] __attribute__((aligned(4)));
-    static inline uint32_t GPMI_AuxiliaryBuffer[ 512 / 4 ] __attribute__((aligned(4)));
+    static inline uint32_t GPMI_AuxiliaryBuffer[128 / 4] alignas(32);
 
     // Group co-accessed .bss state into one aggregate for base+offset addressing.
     struct SharedState {
         volatile bool           ECC_FIN;
+        volatile bool           read_ecc_done;
+        volatile bool           read_dma_done;
+        volatile bool           copy_read_done;
+        volatile bool           copy_read_err;
         volatile GPMI_Operation GPMI_curOpa;
         volatile uint32_t       GPMI_CopyState;
-        uint32_t                ECCResult;
-        uint32_t                CopyECCResult;
+        volatile uint32_t       ECCResult;
+        volatile uint32_t       read_ecc_res;
+        volatile uint32_t       CopyECCResult;
+        volatile uint32_t       timeout_irq_cnt;
+        volatile uint32_t       dev_irq_cnt;
+        volatile uint32_t       dma_err_cnt;
+        uint8_t                 row_bytes;
+        uint32_t                pages_per_block;
         uint32_t                LastProgTime;
         uint32_t                LastEraseTime;
         uint32_t                LastReadTime;
@@ -108,8 +119,11 @@ private:
 
     static void GPMI_EnableDMAChannel(bool enable);
     static void GPMI_ResetDMAChannel();
+    static bool GPMI_WaitDMAPhore(uint32_t timeout_us);
+    static bool GPMI_WaitDMADebugIdle(uint32_t timeout_us);
     static void GPMI_SetAccessTiming(GPMI_Timing_t timing);
     static void GPMI_ClockConfigure();
+    static void GPMI_UpdateAddressCycles(uint8_t rowBytes);
     static void GPMI_DMAChainsInit();
     static void GPMIConfigure();
     static void waitLastOpa();

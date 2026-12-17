@@ -1,6 +1,6 @@
 /**
  * @file Bootloader/drivers/stmp_clkctrl.hpp
- * @brief STMP3770 clock-control driver.
+ * @brief STMP3770 clock-control driver with 3-floor DVFS/brownout arbitration.
  */
 #pragma once
 
@@ -14,9 +14,17 @@ public:
     static void getCoreFreqDIV(uint32_t *CPU_DIV, uint32_t *CPU_Frac, uint32_t *HCLK_DIV);
 
     static void setSlowMinFrac(uint8_t frac);
+    static bool isSlowdownEnabled();
     static void enterSlow();
     static void exitSlow();
     static void slowEnable(int mode);
+
+    static void setBootFloor(uint32_t min_div);
+    static void setPowerFloor(uint32_t min_div);
+    static void setBrownoutFloorIsr(uint32_t min_div);
+    static void brownoutThrottleIsr();
+    static void clearBrownoutFloor();
+    static uint32_t getEffectiveFloor();
 
     static void init();
 
@@ -24,6 +32,6 @@ private:
     static uint8_t min_cpu_frac_sd;
 
     [[gnu::always_inline]] static void PLLEnable(bool enable);
-    [[gnu::always_inline]] static void setCPU_HFreqDomain(bool enable);
+    static void setCPU_HFreqDomain(bool enable);
     [[gnu::always_inline]] static void enableUSBClock(bool enable);
 };

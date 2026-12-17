@@ -14,14 +14,14 @@ public:
     static Keys_t getChangedKey();
 
 private:
-    // Group co-accessed .bss arrays into one aggregate for base+offset addressing.
-    struct State {
-        uint8_t key_matrix[5][11];
-        uint8_t key_matrix_last[5][11];
-    };
-    static inline State st = {};
-    static inline Keys_t ChangedKey = (Keys_t)255;
+    static constexpr uint32_t kCols = 5u;
+    static constexpr uint32_t kRows = 11u;
 
-    [[gnu::always_inline]] static void set_row_line(int row_line);
-    [[gnu::always_inline]] static unsigned int read_col_line(int col_line);
+    static inline volatile uint8_t key_matrix[kCols][kRows] = {};
+    static inline uint8_t key_matrix_last[kCols][kRows] = {};
+
+    static void releaseAllRowLines();
+    static void prechargeColLines();
+    static void setRowLine(int row_line);
+    static unsigned int readColFromDin1(uint32_t din1, int col_line);
 };

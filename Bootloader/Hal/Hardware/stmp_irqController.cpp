@@ -136,8 +136,8 @@ void portAckIRQ(IRQNumber IRQNum)
 
 void portEnableIRQ(unsigned int IRQNum, unsigned int enable) 
 {
-    //if (IRQNum > 63)
-     //   return;
+    if (IRQNum > 63u)
+        return;
     volatile unsigned int *baseAddress = (unsigned int *)reg::ICOLL_PRIORITYn::address(IRQNum / 4);
     if (enable){
         baseAddress[1] = (0x4 << ((IRQNum % 4) * 8));

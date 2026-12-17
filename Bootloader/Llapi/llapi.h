@@ -74,6 +74,7 @@ void LL_Scheduler_(uint32_t exception, uint32_t *SYSContext);
 
 void LL_CheckIRQAndTrap();
 
+bool llapi_try_fast_swi_in_svc(uint32_t SWINum, uint32_t *pRegFrame);
 
 void LLIRQ_PostIRQ(uint32_t IRQNum, uint32_t par1, uint32_t par2, uint32_t par3);
 

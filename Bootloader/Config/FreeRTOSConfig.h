@@ -77,7 +77,7 @@
 #define portCRITICAL_NESTING_IN_TCB     1
 
 #define portCONTEXT_REGS_IN_TCB         1
-#define portCONTEXT_FRAME_SIZE          (17 * 4 * 4)
+#define portCONTEXT_FRAME_SIZE          (18 * 4 * 4)
 
 
 //extern volatile unsigned long ulHighFrequencyTimerTicks;
@@ -118,7 +118,7 @@ to exclude the API function. */
 #define INCLUDE_xResumeFromISR                  1
 #define INCLUDE_vTaskDelayUntil                 0
 #define INCLUDE_vTaskDelay                      1
-#define INCLUDE_xTaskGetSchedulerState          0
+#define INCLUDE_xTaskGetSchedulerState          1
 #define INCLUDE_xTaskGetCurrentTaskHandle       1
 #define INCLUDE_uxTaskGetStackHighWaterMark     0
 #define INCLUDE_xTaskGetIdleTaskHandle          1

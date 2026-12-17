@@ -3,85 +3,128 @@
  * @brief STMP3770 board initialization, timing, and power/reset implementation.
  */
 
-#include "stmp_board.hpp"
-#include "stmp_power.hpp"
-#include "stmp_lradc.hpp"
+#include <string.h>
+
+#include "FreeRTOS.h"
+#include "task.h"
+
 #include "reg_model.hpp"
 #include "reg_values.hpp"
+#include "FTL_up.hpp"
+#include "stmp_board.hpp"
 
-uint64_t nsToCycles(uint64_t nstime, uint64_t period, uint64_t min)
-{
-    uint64_t k = 0;
-    k = (nstime + period - 1) / period;
+extern bool g_chargeEnable;
+
+namespace {
+constexpr uint32_t kBoardSftrstTimeoutIters = 100000u;
+
+uint32_t __attribute__((target("arm"), noinline)) board_read_cpsr() {
+    uint32_t cpsr;
+    __asm volatile("mrs %0, cpsr" : "=r"(cpsr));
+    return cpsr;
+}
+
+void __attribute__((target("arm"), noinline)) board_disable_irqs() {
+    uint32_t cpsr;
+    __asm volatile(
+        "mrs %0, cpsr\n\t"
+        "orr %0, %0, #0xC0\n\t"
+        "msr cpsr_c, %0\n\t"
+        : "=&r"(cpsr)
+        :
+        : "memory"
+    );
+}
+
+void board_safe_ftl_sync() {
+    uint32_t cpsr = board_read_cpsr();
+    uint32_t mode = cpsr & 0x1Fu;
+    bool irq_enabled = ((cpsr & 0x80u) == 0u);
+
+    if ((mode == 0x1Fu || mode == 0x10u) &&
+        irq_enabled &&
+        (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) &&
+        (xTaskGetCurrentTaskHandle() != nullptr) &&
+        Ftl::isInited()) {
+        const char *name = pcTaskGetName(nullptr);
+        if (name != nullptr &&
+            strcmp(name, "FTL Svc") != 0 &&
+            strcmp(name, "MTD Svc") != 0) {
+            (void)Ftl::sync();
+        }
+    }
+}
+} // namespace
+
+uint64_t nsToCycles(uint64_t nstime, uint64_t period, uint64_t min) {
+    if (period == 0u) {
+        return min;
+    }
+    uint64_t k = (nstime + period - 1u) / period;
     return (k > min) ? k : min;
 }
 
-inline uint32_t Board::getTime_us() { return reg::DIGCTL_MICROSECONDS::rd(); }
-inline uint32_t Board::getTime_ms() { return reg::RTC_MILLISECONDS::rd(); }
-inline uint32_t Board::getTick()    { return getTime_ms() - boardTick; }
-inline void     Board::resetTick()  { boardTick = getTime_ms(); }
-inline void Board::reset()
-{
-    reg::CLKCTRL_RESET::wr(reg::CLKCTRL_RESET::rd() & ~reg::CLKCTRL_RESET_::CHIP::mask);
-    reg::CLKCTRL_RESET::wr(reg::CLKCTRL_RESET::rd() | reg::CLKCTRL_RESET_::CHIP::val(1));
+uint32_t Board::getTime_us() { return reg::DIGCTL_MICROSECONDS::rd(); }
+uint32_t Board::getTime_ms() { return reg::RTC_MILLISECONDS::rd(); }
+uint32_t Board::getTime_s()  { return reg::RTC_SECONDS::rd(); }
+uint32_t Board::getTick()    { return getTime_ms() - boardTick; }
+void     Board::resetTick()  { boardTick = getTime_ms(); }
+
+void Board::reset() {
+    reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
+    g_chargeEnable = false;
+
+    board_safe_ftl_sync();
+    board_disable_irqs();
+
+    reg::CLKCTRL_RESET::wr(reg::CLKCTRL_RESET_::CHIP::mask);
+    for (;;) {
+        __asm volatile("nop");
+    }
 }
 
-uint32_t Board::getTime_s() { return reg::RTC_SECONDS::rd(); }
-
-uint32_t Board::getBatteryVoltage_mv()
-{
-    //Lradc::convCh(7, 1);
+uint32_t Board::getBatteryVoltage_mv() {
     uint32_t ad_val = reg::POWER_BATTMONITOR::B().BATT_VAL;
-    return ad_val * 8;
+    return ad_val * 8u;
 }
 
 uint32_t Board::getBatteryMode() { return reg::POWER_STS::B().MODE; }
 
-
-inline void Board::AHBH_DMAInit()
-{
-
-
+inline void Board::AHBH_DMAInit() {
+    uint32_t timeout = kBoardSftrstTimeoutIters;
     reg::APBH_CTRL0::clr(reg::APBH_CTRL0_::SFTRST::mask);
     reg::APBH_CTRL0::clr(reg::APBH_CTRL0_::CLKGATE::mask);
-
     reg::APBH_CTRL0::set(reg::APBH_CTRL0_::SFTRST::mask);
-    while(reg::APBH_CTRL0::B().CLKGATE == 0){
+    while ((reg::APBH_CTRL0::B().CLKGATE == 0u) && (--timeout > 0u)) {
         ;
     }
-
     reg::APBH_CTRL0::clr(reg::APBH_CTRL0_::SFTRST::mask);
     reg::APBH_CTRL0::clr(reg::APBH_CTRL0_::CLKGATE::mask);
 }
 
-inline void Board::AHBX_DMAInit()
-{
+inline void Board::AHBX_DMAInit() {
+    uint32_t timeout = kBoardSftrstTimeoutIters;
     reg::APBX_CTRL0::clr(reg::APBX_CTRL0_::SFTRST::mask);
     reg::APBX_CTRL0::clr(reg::APBX_CTRL0_::CLKGATE::mask);
-
     reg::APBX_CTRL0::set(reg::APBX_CTRL0_::SFTRST::mask);
-    while(reg::APBX_CTRL0::B().CLKGATE == 0){
+    while ((reg::APBX_CTRL0::B().CLKGATE == 0u) && (--timeout > 0u)) {
         ;
     }
-
     reg::APBX_CTRL0::clr(reg::APBX_CTRL0_::SFTRST::mask);
     reg::APBX_CTRL0::clr(reg::APBX_CTRL0_::CLKGATE::mask);
 }
 
-inline void Board::GPMI_Init()
-{
+inline void Board::GPMI_Init() {
+    uint32_t timeout = kBoardSftrstTimeoutIters;
 
     reg::CLKCTRL_GPMI::wr(reg::CLKCTRL_GPMI::rd() & ~reg::CLKCTRL_GPMI_::CLKGATE::mask);
 
     reg::GPMI_CTRL0::clr(reg::GPMI_CTRL0_::SFTRST::mask);
     reg::GPMI_CTRL0::clr(reg::GPMI_CTRL0_::CLKGATE::mask);
-
     reg::GPMI_CTRL0::set(reg::GPMI_CTRL0_::SFTRST::mask);
-
-    while(reg::GPMI_CTRL0::B().CLKGATE == 0){
+    while ((reg::GPMI_CTRL0::B().CLKGATE == 0u) && (--timeout > 0u)) {
         ;
     }
-
     reg::GPMI_CTRL0::clr(reg::GPMI_CTRL0_::SFTRST::mask);
     reg::GPMI_CTRL0::clr(reg::GPMI_CTRL0_::CLKGATE::mask);
 
@@ -162,97 +205,69 @@ inline void Board::GPMI_Init()
     reg::PINCTRL_DRIVE3::set(
         reg::PINCTRL_DRIVE3_::BANK0_PIN25_MA::val(2) |
         reg::PINCTRL_DRIVE3_::BANK0_PIN24_MA::val(2));
-
 }
 
-inline void Board::HardECC8_Init()
-{
+inline void Board::HardECC8_Init() {
+    uint32_t timeout = kBoardSftrstTimeoutIters;
     reg::ECC8_CTRL::clr(reg::ECC8_CTRL_::SFTRST::mask);
     reg::ECC8_CTRL::clr(reg::ECC8_CTRL_::CLKGATE::mask);
-
     reg::ECC8_CTRL::set(reg::ECC8_CTRL_::SFTRST::mask);
-    while(reg::ECC8_CTRL::B().CLKGATE == 0)
-    {
+    while ((reg::ECC8_CTRL::B().CLKGATE == 0u) && (--timeout > 0u)) {
         ;
     }
-
     reg::ECC8_CTRL::clr(reg::ECC8_CTRL_::SFTRST::mask);
     reg::ECC8_CTRL::clr(reg::ECC8_CTRL_::CLKGATE::mask);
-
     reg::ECC8_CTRL::clr(reg::ECC8_CTRL_::AHBM_SFTRST::mask);
-
 }
 
-inline void Board::USBPHYInit()
-{
+inline void Board::USBPHYInit() {
+    uint32_t timeout = kBoardSftrstTimeoutIters;
     reg::USBPHY_CTRL::clr(reg::USBPHY_CTRL_::SFTRST::mask);
     reg::USBPHY_CTRL::clr(reg::USBPHY_CTRL_::CLKGATE::mask);
-
     reg::USBPHY_CTRL::set(reg::USBPHY_CTRL_::SFTRST::mask);
-    while(reg::USBPHY_CTRL::B().CLKGATE == 0)
-    {
+    while ((reg::USBPHY_CTRL::B().CLKGATE == 0u) && (--timeout > 0u)) {
         ;
     }
-
     reg::USBPHY_CTRL::clr(reg::USBPHY_CTRL_::SFTRST::mask);
     reg::USBPHY_CTRL::clr(reg::USBPHY_CTRL_::CLKGATE::mask);
 }
 
-inline void Board::LCDIF_Init()
-{
+inline void Board::LCDIF_Init() {
+    uint32_t timeout = kBoardSftrstTimeoutIters;
 
     reg::CLKCTRL_CLKSEQ::set(reg::CLKCTRL_CLKSEQ_::BYPASS_PIX::mask);
     reg::CLKCTRL_PIX::wr(reg::CLKCTRL_PIX::rd() & ~reg::CLKCTRL_PIX_::CLKGATE::mask);
 
     reg::LCDIF_CTRL::clr(reg::LCDIF_CTRL_::SFTRST::mask);
     reg::LCDIF_CTRL::clr(reg::LCDIF_CTRL_::CLKGATE::mask);
-
     reg::LCDIF_CTRL::set(reg::LCDIF_CTRL_::SFTRST::mask);
-    while(reg::LCDIF_CTRL::B().CLKGATE == 0)
-    {
+    while ((reg::LCDIF_CTRL::B().CLKGATE == 0u) && (--timeout > 0u)) {
         ;
     }
-
     reg::LCDIF_CTRL::clr(reg::LCDIF_CTRL_::SFTRST::mask);
     reg::LCDIF_CTRL::clr(reg::LCDIF_CTRL_::CLKGATE::mask);
 }
 
-inline void Board::RTC_Init()
-{
+inline void Board::RTC_Init() {
+    // Never pulse SFTRST=1 on a running RTC block; only release reset & clock gate
+    // so battery-backed RTC_SECONDS and PERSISTENT0..5 survive power cycles.
+    uint32_t timeout = kBoardSftrstTimeoutIters;
     reg::RTC_CTRL::clr(reg::RTC_CTRL_::SFTRST::mask);
-    reg::RTC_CTRL::clr(reg::RTC_CTRL_::CLKGATE::mask);
-
-    reg::RTC_CTRL::set(reg::RTC_CTRL_::SFTRST::mask);
-    while(reg::RTC_CTRL::B().CLKGATE == 0)
-    {
+    while ((reg::RTC_CTRL::B().SFTRST != 0u) && (--timeout > 0u)) {
         ;
     }
 
-    reg::RTC_CTRL::clr(reg::RTC_CTRL_::SFTRST::mask);
+    timeout = kBoardSftrstTimeoutIters;
     reg::RTC_CTRL::clr(reg::RTC_CTRL_::CLKGATE::mask);
-
-}
-
-inline void Board::LRADC_init()
-{
-    reg::LRADC_CTRL0::clr(reg::LRADC_CTRL0_::SFTRST::mask);
-    reg::LRADC_CTRL0::clr(reg::LRADC_CTRL0_::CLKGATE::mask);
-
-    reg::LRADC_CTRL0::set(reg::LRADC_CTRL0_::SFTRST::mask);
-    while(reg::LRADC_CTRL0::B().CLKGATE == 0)
-    {
+    while ((reg::RTC_CTRL::B().CLKGATE != 0u) && (--timeout > 0u)) {
         ;
     }
-
-    reg::LRADC_CTRL0::clr(reg::LRADC_CTRL0_::SFTRST::mask);
-    reg::LRADC_CTRL0::clr(reg::LRADC_CTRL0_::CLKGATE::mask);
-
 }
 
-uint32_t Board::getPWRSpeed()
-{
+uint32_t Board::getPWRSpeed() {
     uint8_t val = 0;
-    static uint8_t last_val;
+    static uint8_t last_val = 0;
+    static bool has_last = false;
 
     vTaskEnterCritical();
     reg::POWER_SPEED::B().CTRL = 0;
@@ -262,17 +277,17 @@ uint32_t Board::getPWRSpeed()
     reg::POWER_SPEED::B().CTRL = 3;
     val = reg::POWER_SPEED::B().STATUS;
     vTaskExitCritical();
+
+    if (!has_last) {
+        last_val = val;
+        has_last = true;
+    }
+    uint32_t avg = (static_cast<uint32_t>(val) + static_cast<uint32_t>(last_val)) / 2u;
     last_val = val;
-    return (val + last_val) / 2;
+    return avg;
 }
 
-inline void Board::init()
-{
-
-
-
-    Power::init();
-
+void Board::init() {
     USBPHYInit();
     AHBH_DMAInit();
     AHBX_DMAInit();
@@ -280,30 +295,19 @@ inline void Board::init()
     HardECC8_Init();
     LCDIF_Init();
     RTC_Init();
-    LRADC_init();
-    Lradc::init();
-
-
-
 }
 
-void portDelayus(uint32_t us)
-{
-    uint32_t start;
-    uint32_t cur;
-    start = cur = reg::DIGCTL_MICROSECONDS::rd();
-    while (cur < start + us) {
-        cur = reg::DIGCTL_MICROSECONDS::rd();
+void portDelayus(uint32_t us) {
+    uint32_t start = reg::DIGCTL_MICROSECONDS::rd();
+    while (static_cast<uint32_t>(reg::DIGCTL_MICROSECONDS::rd() - start) < us) {
+        ;
     }
 }
 
-void portDelayms(uint32_t ms)
-{
-    uint32_t start;
-    uint32_t cur;
-    start = cur = reg::RTC_MILLISECONDS::rd();
-    while (cur < start + ms) {
-        cur = reg::RTC_MILLISECONDS::rd();
+void portDelayms(uint32_t ms) {
+    uint32_t start = reg::RTC_MILLISECONDS::rd();
+    while (static_cast<uint32_t>(reg::RTC_MILLISECONDS::rd() - start) < ms) {
+        ;
     }
 }
 

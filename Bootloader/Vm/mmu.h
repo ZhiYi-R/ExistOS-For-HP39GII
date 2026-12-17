@@ -66,6 +66,7 @@ void mmu_drain_buffer(void);
 void mmu_dumpMapInfo(void);
 
 int reload_DFLPT_seg(uint32_t vseg);
+bool mmu_is_user_range_mapped(uint32_t addr, uint32_t len, bool need_write);
 
 #endif
 

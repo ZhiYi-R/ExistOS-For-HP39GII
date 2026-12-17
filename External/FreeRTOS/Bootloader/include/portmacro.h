@@ -102,12 +102,13 @@ extern volatile uint32_t ulCriticalNesting;\
 	__asm volatile ("STR	R1, [R2]");\
 \
 	__asm volatile ("LDMIA	LR!, {R0}");\
-	__asm volatile ("MSR	SPSR, R0");\
+	__asm volatile ("MSR	SPSR_cxsf, R0");\
 \
 	__asm volatile ("SUB	R4, LR, #8");\
 	__asm volatile ("STR	R4, [R3]");\
 \
 	__asm volatile ("LDMIA	LR, {R0-R14}^");\
+	__asm volatile ("NOP");\
 	__asm volatile ("LDR	LR, [LR, #+60]");\
 	__asm volatile ("SUBS 	PC, LR, #4");\
 \

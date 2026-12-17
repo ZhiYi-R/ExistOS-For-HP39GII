@@ -1,6 +1,6 @@
 /**
  * @file Bootloader/drivers/display/display_up.cpp
- * @brief Display graphics and operation-queue implementation.
+ * @brief Zero-malloc Display graphics and operation-queue implementation.
  */
 
 #include "FreeRTOS.h"
@@ -17,11 +17,17 @@
 #include "stmp_lcdif.hpp"
 #include "font_ascii.h"
 
-uint32_t g_lcd_contrast = 62;
+namespace {
+constexpr uint32_t kDispScreenWidth = 256u;
+constexpr uint32_t kDispScreenHeight = 127u;
+constexpr uint32_t kDispFontWidth = 8u;
+constexpr uint32_t kDispFontHeight = 16u;
+constexpr TickType_t kDispBlockTimeout = pdMS_TO_TICKS(1000);
 
-typedef enum {
+enum DispOpa {
     DISPOPA_CLEAN,
     DISPOPA_FLUSH_AREA,
+    DISPOPA_FLUSH_AREA_4BPP,
     DISPOPA_PUT_CHAR,
     DISPOPA_PUT_STR,
     DISPOPA_HLINE,
@@ -29,245 +35,331 @@ typedef enum {
     DISPOPA_BOX,
     DISPOPA_FILL_BOX,
     DISPOPA_SET_INDICATE,
+    DISPOPA_SET_CONTRAST,
     DISPOPA_READ_VRAM
-} DispOpa;
+};
 
-typedef struct DisplayOpaQueue_t {
+struct DisplayOpaQueue_t {
     DispOpa opa;
     uint32_t parNum;
-    uint32_t *pars;
-} DisplayOpaQueue_t;
+    uint32_t pars[6];
+};
 
-void Display::clean(void) {
-    DisplayOpaQueue_t opa;
+inline uint32_t disp_glyph_index(char c) {
+    unsigned char uc = static_cast<unsigned char>(c);
+    if (uc < 0x20u || uc > 0x7Eu) {
+        uc = static_cast<unsigned char>(' ');
+    }
+    return static_cast<uint32_t>(uc - 0x20u);
+}
+
+void innerDispHLine(uint32_t x0, uint32_t x1, uint32_t y, uint8_t c) {
+    if (x1 < x0 || x1 >= kDispScreenWidth || y >= kDispScreenHeight) {
+        return;
+    }
+    Lcdif::fillArea(x0, y, x1, y, c);
+}
+
+void innerDispVLine(uint32_t y0, uint32_t y1, uint32_t x, uint8_t c) {
+    if (y1 < y0 || y1 >= kDispScreenHeight || x >= kDispScreenWidth) {
+        return;
+    }
+    Lcdif::fillArea(x, y0, x, y1, c);
+}
+
+void render_glyph_stack(uint32_t x, uint32_t y, char c, uint8_t fg, uint8_t bg) {
+    uint8_t glyph_buf[kDispFontWidth * kDispFontHeight];
+    uint32_t n = disp_glyph_index(c);
+    const uint8_t *p = &VGA_Ascii_8x16[kDispFontHeight * n];
+    for (uint32_t py = 0u; py < kDispFontHeight; py++) {
+        uint8_t bits = p[py];
+        for (uint32_t px = 0u; px < kDispFontWidth; px++) {
+            glyph_buf[kDispFontWidth * py + px] = ((bits >> (7u - px)) & 1u) ? fg : bg;
+        }
+    }
+    Lcdif::flushAreaBuf(x, y, x + (kDispFontWidth - 1u), y + (kDispFontHeight - 1u), glyph_buf);
+}
+} // namespace
+
+uint32_t g_lcd_contrast = 62;
+
+void Display::clean() {
+    if (opaQueue == nullptr) {
+        return;
+    }
+    DisplayOpaQueue_t opa{};
     opa.opa = DISPOPA_CLEAN;
     opa.parNum = 0;
-    xQueueSend(opaQueue, &opa, portMAX_DELAY);
+    (void)xQueueSend(opaQueue, &opa, portMAX_DELAY);
 }
 
 void Display::readArea(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_t y_end, uint8_t *buf, bool *fin) {
-    *fin = false;
-    if ((x_end - x_start + 1) * (y_end - y_start + 1) > 4096) {
-        *fin = true;
+    if (fin != nullptr) {
+        *static_cast<volatile bool *>(fin) = false;
+    }
+
+    if (opaQueue == nullptr || buf == nullptr || x_end < x_start || y_end < y_start) {
+        if (fin != nullptr) {
+            *static_cast<volatile bool *>(fin) = true;
+        }
         return;
     }
-    DisplayOpaQueue_t opa;
-    uint32_t *pars = (uint32_t *)pvPortMalloc(6 * sizeof(uint32_t));
-    if (!pars)
+
+    uint32_t w = x_end - x_start + 1u;
+    uint32_t h = y_end - y_start + 1u;
+    if (w == 0u || h == 0u || w > 4096u || h > 4096u || w > (4096u / h)) {
+        if (fin != nullptr) {
+            *static_cast<volatile bool *>(fin) = true;
+        }
         return;
-    pars[0] = x_start;
-    pars[1] = y_start;
-    pars[2] = x_end;
-    pars[3] = y_end;
-    pars[4] = (uint32_t)buf;
-    pars[5] = (uint32_t)fin;
+    }
+
+    DisplayOpaQueue_t opa{};
     opa.opa = DISPOPA_READ_VRAM;
-    opa.parNum = 5;
-    opa.pars = pars;
-    xQueueSend(opaQueue, &opa, portMAX_DELAY);
-}
-
-void Display::flushArea(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_t y_end, uint8_t *buf, bool block) {
-    DisplayOpaQueue_t opa;
-    uint32_t *pars = (uint32_t *)pvPortMalloc(6 * sizeof(uint32_t));
-    if (!pars)
-        return;
-
-    volatile bool fin = false;
-
-    pars[0] = x_start;
-    pars[1] = y_start;
-    pars[2] = x_end;
-    pars[3] = y_end;
-    pars[4] = (uint32_t)buf;
-    pars[5] = block ? (uint32_t)&fin : 0;
-
-    opa.opa = DISPOPA_FLUSH_AREA;
     opa.parNum = 6;
-    opa.pars = pars;
-    xQueueSend(opaQueue, &opa, portMAX_DELAY);
-    if (block) {
-        while (!fin) {
-            vTaskDelay(2);
+    opa.pars[0] = x_start;
+    opa.pars[1] = y_start;
+    opa.pars[2] = x_end;
+    opa.pars[3] = y_end;
+    opa.pars[4] = reinterpret_cast<uint32_t>(buf);
+    opa.pars[5] = reinterpret_cast<uint32_t>(fin);
+    if (xQueueSend(opaQueue, &opa, portMAX_DELAY) != pdTRUE) {
+        if (fin != nullptr) {
+            *static_cast<volatile bool *>(fin) = true;
         }
     }
 }
 
-void Display::putChar(uint32_t x, uint32_t y, char c, uint8_t fg, uint8_t bg, uint8_t fontSize) {
-    DisplayOpaQueue_t opa;
-    uint32_t *pars = (uint32_t *)pvPortMalloc(6 * sizeof(uint32_t));
-    if (!pars)
+void Display::flushArea(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_t y_end, uint8_t *buf, bool block) {
+    if (opaQueue == nullptr || buf == nullptr || x_end < x_start || y_end < y_start) {
         return;
-    pars[0] = x;
-    pars[1] = y;
-    pars[2] = c;
-    pars[3] = fg;
-    pars[4] = bg;
-    pars[5] = fontSize;
+    }
+
+    DisplayOpaQueue_t opa{};
+    opa.opa = DISPOPA_FLUSH_AREA;
+    opa.parNum = 6;
+    opa.pars[0] = x_start;
+    opa.pars[1] = y_start;
+    opa.pars[2] = x_end;
+    opa.pars[3] = y_end;
+    opa.pars[4] = reinterpret_cast<uint32_t>(buf);
+    if (block) {
+        (void)ulTaskNotifyTake(pdTRUE, 0);
+        opa.pars[5] = reinterpret_cast<uint32_t>(xTaskGetCurrentTaskHandle());
+    } else {
+        opa.pars[5] = 0u;
+    }
+
+    if (xQueueSend(opaQueue, &opa, portMAX_DELAY) != pdTRUE) {
+        return;
+    }
+
+    if (block) {
+        (void)ulTaskNotifyTake(pdTRUE, kDispBlockTimeout);
+    }
+}
+
+void Display::flushArea4bpp(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_t y_end, const uint8_t *fb4bpp, bool block) {
+    if (opaQueue == nullptr || fb4bpp == nullptr || x_end < x_start || y_end < y_start) {
+        return;
+    }
+
+    DisplayOpaQueue_t opa{};
+    opa.opa = DISPOPA_FLUSH_AREA_4BPP;
+    opa.parNum = 6;
+    opa.pars[0] = x_start;
+    opa.pars[1] = y_start;
+    opa.pars[2] = x_end;
+    opa.pars[3] = y_end;
+    opa.pars[4] = reinterpret_cast<uint32_t>(fb4bpp);
+    if (block) {
+        (void)ulTaskNotifyTake(pdTRUE, 0);
+        opa.pars[5] = reinterpret_cast<uint32_t>(xTaskGetCurrentTaskHandle());
+    } else {
+        opa.pars[5] = 0u;
+    }
+
+    if (xQueueSend(opaQueue, &opa, portMAX_DELAY) != pdTRUE) {
+        return;
+    }
+
+    if (block) {
+        (void)ulTaskNotifyTake(pdTRUE, kDispBlockTimeout);
+    }
+}
+
+void Display::setContrast(uint8_t contrast) {
+    if (opaQueue == nullptr) {
+        Lcdif::setContrast(contrast);
+        return;
+    }
+    DisplayOpaQueue_t opa{};
+    opa.opa = DISPOPA_SET_CONTRAST;
+    opa.parNum = 1;
+    opa.pars[0] = contrast;
+    (void)xQueueSend(opaQueue, &opa, portMAX_DELAY);
+}
+
+void Display::putChar(uint32_t x, uint32_t y, char c, uint8_t fg, uint8_t bg, uint8_t fontSize) {
+    if (opaQueue == nullptr || fontSize != kDispFontHeight) {
+        return;
+    }
+
+    DisplayOpaQueue_t opa{};
     opa.opa = DISPOPA_PUT_CHAR;
     opa.parNum = 6;
-    opa.pars = pars;
-    xQueueSend(opaQueue, &opa, portMAX_DELAY);
+    opa.pars[0] = x;
+    opa.pars[1] = y;
+    opa.pars[2] = static_cast<uint32_t>(static_cast<unsigned char>(c));
+    opa.pars[3] = fg;
+    opa.pars[4] = bg;
+    opa.pars[5] = fontSize;
+    (void)xQueueSend(opaQueue, &opa, portMAX_DELAY);
 }
 
 bool Display::putStr(uint32_t x, uint32_t y, const char *s, uint8_t fg, uint8_t bg, uint8_t fontSize) {
-    if (!s)
-        return false;
-
-    DisplayOpaQueue_t opa;
-    uint32_t *pars = (uint32_t *)pvPortMalloc(6 * sizeof(uint32_t));
-    if (!pars)
-        return false;
-
-    const size_t len = strlen(s) + 1;
-    char *str = (char *)pvPortMalloc(len);
-    if (!str) {
-        vPortFree(pars);
+    if (opaQueue == nullptr || s == nullptr || fontSize != kDispFontHeight) {
         return false;
     }
-    memcpy(str, s, len);
 
-    pars[0] = x;
-    pars[1] = y;
-    pars[2] = (uint32_t)str;
-    pars[3] = fg;
-    pars[4] = bg;
-    pars[5] = fontSize;
+    const size_t str_len = strlen(s);
+    if (str_len == 0u) {
+        return true;
+    }
 
+    char *str = static_cast<char *>(pvPortMalloc(str_len + 1u));
+    if (str == nullptr) {
+        return false;
+    }
+    memcpy(str, s, str_len + 1u);
+
+    DisplayOpaQueue_t opa{};
     opa.opa = DISPOPA_PUT_STR;
     opa.parNum = 6;
-    opa.pars = pars;
-    xQueueSend(opaQueue, &opa, portMAX_DELAY);
+    opa.pars[0] = x;
+    opa.pars[1] = y;
+    opa.pars[2] = reinterpret_cast<uint32_t>(str);
+    opa.pars[3] = fg;
+    opa.pars[4] = bg;
+    opa.pars[5] = fontSize;
+    if (xQueueSend(opaQueue, &opa, portMAX_DELAY) != pdTRUE) {
+        vPortFree(str);
+        return false;
+    }
 
     return true;
 }
 
 void Display::hLine(uint32_t x0, uint32_t x1, uint32_t y, uint8_t c) {
-    DisplayOpaQueue_t opa;
-    uint32_t *pars = (uint32_t *)pvPortMalloc(4 * sizeof(uint32_t));
-    if (!pars)
+    if (opaQueue == nullptr || x1 < x0) {
         return;
-    pars[0] = x0;
-    pars[1] = x1;
-    pars[2] = y;
-    pars[3] = c;
+    }
+    DisplayOpaQueue_t opa{};
     opa.opa = DISPOPA_HLINE;
     opa.parNum = 4;
-    opa.pars = pars;
-    xQueueSend(opaQueue, &opa, portMAX_DELAY);
+    opa.pars[0] = x0;
+    opa.pars[1] = x1;
+    opa.pars[2] = y;
+    opa.pars[3] = c;
+    (void)xQueueSend(opaQueue, &opa, portMAX_DELAY);
 }
 
 void Display::vLine(uint32_t y0, uint32_t y1, uint32_t x, uint8_t c) {
-    DisplayOpaQueue_t opa;
-    uint32_t *pars = (uint32_t *)pvPortMalloc(4 * sizeof(uint32_t));
-    if (!pars)
+    if (opaQueue == nullptr || y1 < y0) {
         return;
-    pars[0] = y0;
-    pars[1] = y1;
-    pars[2] = x;
-    pars[3] = c;
+    }
+    DisplayOpaQueue_t opa{};
     opa.opa = DISPOPA_VLINE;
     opa.parNum = 4;
-    opa.pars = pars;
-    xQueueSend(opaQueue, &opa, portMAX_DELAY);
+    opa.pars[0] = y0;
+    opa.pars[1] = y1;
+    opa.pars[2] = x;
+    opa.pars[3] = c;
+    (void)xQueueSend(opaQueue, &opa, portMAX_DELAY);
 }
 
 void Display::boxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c) {
-    DisplayOpaQueue_t opa;
-    volatile bool fin = false;
-    uint32_t *pars = (uint32_t *)pvPortMalloc(6 * sizeof(uint32_t));
-    if (!pars)
+    if (opaQueue == nullptr || x1 < x0 || y1 < y0) {
         return;
-    pars[0] = x0;
-    pars[1] = y0;
-    pars[2] = x1;
-    pars[3] = y1;
-    pars[4] = c;
-    pars[5] = (uint32_t)&fin;
+    }
+    DisplayOpaQueue_t opa{};
+    (void)ulTaskNotifyTake(pdTRUE, 0);
     opa.opa = DISPOPA_BOX;
     opa.parNum = 6;
-    opa.pars = pars;
-    xQueueSend(opaQueue, &opa, portMAX_DELAY);
-    while (!fin) {
-        vTaskDelay(2);
+    opa.pars[0] = x0;
+    opa.pars[1] = y0;
+    opa.pars[2] = x1;
+    opa.pars[3] = y1;
+    opa.pars[4] = c;
+    opa.pars[5] = reinterpret_cast<uint32_t>(xTaskGetCurrentTaskHandle());
+    if (xQueueSend(opaQueue, &opa, portMAX_DELAY) != pdTRUE) {
+        return;
     }
+    (void)ulTaskNotifyTake(pdTRUE, kDispBlockTimeout);
 }
 
 void Display::box(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c) {
-    DisplayOpaQueue_t opa;
-    uint32_t *pars = (uint32_t *)pvPortMalloc(6 * sizeof(uint32_t));
-    if (!pars)
+    if (opaQueue == nullptr || x1 < x0 || y1 < y0) {
         return;
-    pars[0] = x0;
-    pars[1] = y0;
-    pars[2] = x1;
-    pars[3] = y1;
-    pars[4] = c;
-    pars[5] = 0;
+    }
+    DisplayOpaQueue_t opa{};
     opa.opa = DISPOPA_BOX;
     opa.parNum = 6;
-    opa.pars = pars;
-    xQueueSend(opaQueue, &opa, portMAX_DELAY);
+    opa.pars[0] = x0;
+    opa.pars[1] = y0;
+    opa.pars[2] = x1;
+    opa.pars[3] = y1;
+    opa.pars[4] = c;
+    opa.pars[5] = 0u;
+    (void)xQueueSend(opaQueue, &opa, portMAX_DELAY);
 }
 
 void Display::fillBoxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c) {
-    DisplayOpaQueue_t opa;
-    volatile bool fin = false;
-    uint32_t *pars = (uint32_t *)pvPortMalloc(6 * sizeof(uint32_t));
-    if (!pars)
+    if (opaQueue == nullptr || x1 < x0 || y1 < y0) {
         return;
-    pars[0] = x0;
-    pars[1] = y0;
-    pars[2] = x1;
-    pars[3] = y1;
-    pars[4] = c;
-    pars[5] = (uint32_t)&fin;
+    }
+    DisplayOpaQueue_t opa{};
+    (void)ulTaskNotifyTake(pdTRUE, 0);
     opa.opa = DISPOPA_FILL_BOX;
     opa.parNum = 6;
-    opa.pars = pars;
-    xQueueSend(opaQueue, &opa, portMAX_DELAY);
-    while (!fin) {
-        vTaskDelay(2);
+    opa.pars[0] = x0;
+    opa.pars[1] = y0;
+    opa.pars[2] = x1;
+    opa.pars[3] = y1;
+    opa.pars[4] = c;
+    opa.pars[5] = reinterpret_cast<uint32_t>(xTaskGetCurrentTaskHandle());
+    if (xQueueSend(opaQueue, &opa, portMAX_DELAY) != pdTRUE) {
+        return;
     }
+    (void)ulTaskNotifyTake(pdTRUE, kDispBlockTimeout);
 }
 
 void Display::fillBox(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c) {
-    DisplayOpaQueue_t opa;
-    uint32_t *pars = (uint32_t *)pvPortMalloc(6 * sizeof(uint32_t));
-    if (!pars)
+    if (opaQueue == nullptr || x1 < x0 || y1 < y0) {
         return;
-    pars[0] = x0;
-    pars[1] = y0;
-    pars[2] = x1;
-    pars[3] = y1;
-    pars[4] = c;
-    pars[5] = 0;
+    }
+    DisplayOpaQueue_t opa{};
     opa.opa = DISPOPA_FILL_BOX;
     opa.parNum = 6;
-    opa.pars = pars;
-    xQueueSend(opaQueue, &opa, portMAX_DELAY);
+    opa.pars[0] = x0;
+    opa.pars[1] = y0;
+    opa.pars[2] = x1;
+    opa.pars[3] = y1;
+    opa.pars[4] = c;
+    opa.pars[5] = 0u;
+    (void)xQueueSend(opaQueue, &opa, portMAX_DELAY);
 }
 
 void Display::setIndicate(int Indicate, int batInd) {
-    ind.indicator = Indicate;
-    ind.battery = batInd;
-}
-
-static void innerDispHLine(uint32_t x0, uint32_t x1, uint32_t y, uint8_t c) {
-    if (x1 < x0) {
-        return;
+    bool changed = (static_cast<uint32_t>(Indicate) != ind.indicator) ||
+                   (static_cast<uint32_t>(batInd) != ind.battery);
+    ind.indicator = static_cast<uint32_t>(Indicate);
+    ind.battery = static_cast<uint32_t>(batInd);
+    if (changed && opaQueue != nullptr) {
+        DisplayOpaQueue_t opa{};
+        opa.opa = DISPOPA_SET_INDICATE;
+        (void)xQueueSend(opaQueue, &opa, 0);
     }
-    uint8_t *buf = (uint8_t *)pvPortMalloc(x1 - x0 + 1);
-    memset(buf, c, x1 - x0 + 1);
-    Lcdif::flushAreaBuf(x0, y, x1, y, buf);
-    vPortFree(buf);
-}
-
-static void innerDispVLine(uint32_t y0, uint32_t y1, uint32_t x, uint8_t c) {
-    uint8_t *buf = (uint8_t *)pvPortMalloc(y1 - y0 + 1);
-    memset(buf, c, y1 - y0 + 1);
-    Lcdif::flushAreaBuf(x, y0, x, y1, buf);
-    vPortFree(buf);
 }
 
 void Display::interfaceInit() {
@@ -278,182 +370,166 @@ void Display::task() {
     DisplayOpaQueue_t curOpa;
 
     for (;;) {
-        if ((ind.lastBattery != ind.battery) || (ind.lastIndicator != ind.indicator)) {
-            Lcdif::setIndicate(ind.indicator, ind.battery);
+        uint32_t curInd = ind.indicator;
+        uint32_t curBat = ind.battery;
+        if ((ind.lastBattery != curBat) || (ind.lastIndicator != curInd)) {
+            Lcdif::setIndicate(static_cast<int>(curInd), static_cast<int>(curBat));
+            ind.lastBattery = curBat;
+            ind.lastIndicator = curInd;
         }
-        ind.lastBattery = ind.battery;
-        ind.lastIndicator = ind.indicator;
 
-        if (xQueueReceive(opaQueue, &curOpa, pdMS_TO_TICKS(50)) == pdTRUE) {
+        if (xQueueReceive(opaQueue, &curOpa, portMAX_DELAY) == pdTRUE) {
             switch (curOpa.opa) {
             case DISPOPA_CLEAN:
                 Lcdif::clean();
                 break;
+
             case DISPOPA_FLUSH_AREA: {
                 uint32_t x_start = curOpa.pars[0];
                 uint32_t y_start = curOpa.pars[1];
                 uint32_t x_end = curOpa.pars[2];
                 uint32_t y_end = curOpa.pars[3];
-                uint8_t *buf = (uint8_t *)curOpa.pars[4];
+                uint8_t *buf = reinterpret_cast<uint8_t *>(curOpa.pars[4]);
+                TaskHandle_t waiter = reinterpret_cast<TaskHandle_t>(curOpa.pars[5]);
 
-                Lcdif::flushAreaBuf(x_start, y_start, x_end, y_end, buf);
-
-                if (curOpa.pars[5] != 0) {
-                    volatile bool *fin = (volatile bool *)curOpa.pars[5];
-                    *fin = true;
+                if (buf != nullptr && x_end >= x_start && y_end >= y_start) {
+                    Lcdif::flushAreaBuf(x_start, y_start, x_end, y_end, buf);
                 }
+                if (waiter != nullptr) {
+                    xTaskNotifyGive(waiter);
+                }
+            } break;
 
-                vPortFree(curOpa.pars);
-            }
+            case DISPOPA_FLUSH_AREA_4BPP: {
+                uint32_t x_start = curOpa.pars[0];
+                uint32_t y_start = curOpa.pars[1];
+                uint32_t x_end = curOpa.pars[2];
+                uint32_t y_end = curOpa.pars[3];
+                const uint8_t *fb4bpp = reinterpret_cast<const uint8_t *>(curOpa.pars[4]);
+                TaskHandle_t waiter = reinterpret_cast<TaskHandle_t>(curOpa.pars[5]);
 
-            break;
+                if (fb4bpp != nullptr && x_end >= x_start && y_end >= y_start) {
+                    Lcdif::flushAreaBuf4bpp(x_start, y_start, x_end, y_end, fb4bpp);
+                }
+                if (waiter != nullptr) {
+                    xTaskNotifyGive(waiter);
+                }
+            } break;
+
             case DISPOPA_PUT_CHAR: {
-                if (curOpa.parNum != 6) {
-                    break;
-                }
-                uint32_t x = curOpa.pars[0];
-                uint32_t y = curOpa.pars[1];
-                char c = curOpa.pars[2];
-                uint8_t fg = curOpa.pars[3];
-                uint8_t bg = curOpa.pars[4];
-                uint8_t fontSize = curOpa.pars[5];
-                if ((fontSize == 0) || (fontSize > 16)) {
-                    fontSize = 16;
-                }
-                if ((c < ' ') || (c > '~')) {
-                    c = '?';
-                }
+                if (curOpa.parNum == 6u) {
+                    uint32_t x = curOpa.pars[0];
+                    uint32_t y = curOpa.pars[1];
+                    char c = static_cast<char>(curOpa.pars[2]);
+                    uint8_t fg = static_cast<uint8_t>(curOpa.pars[3]);
+                    uint8_t bg = static_cast<uint8_t>(curOpa.pars[4]);
+                    uint8_t fontSize = static_cast<uint8_t>(curOpa.pars[5]);
 
-                uint32_t n = c - ' ';
-                const uint8_t *p = &VGA_Ascii_8x16[16 * n];
-                uint8_t *buf = (uint8_t *)pvPortMalloc(8 * fontSize);
-                if (buf) {
-                    for (int y = 0; y < fontSize; y++) {
-                        for (int x = 0; x < 8; x++) {
-                            buf[8 * y + x] = ((p[y] >> (7 - x)) & 1) ? fg : bg;
-                        }
+                    if (fontSize == kDispFontHeight &&
+                        x <= (kDispScreenWidth - kDispFontWidth) &&
+                        y <= (kDispScreenHeight - kDispFontHeight)) {
+                        render_glyph_stack(x, y, c, fg, bg);
                     }
-                    Lcdif::flushAreaBuf(x, y, x + (8 - 1), y + (fontSize - 1), buf);
-                    vPortFree(buf);
                 }
-                vPortFree(curOpa.pars);
-            }
+            } break;
 
-            break;
             case DISPOPA_PUT_STR: {
-                if (curOpa.parNum != 6) {
-                    break;
-                }
-                uint32_t x = curOpa.pars[0];
-                uint32_t y = curOpa.pars[1];
-                char *s = (char *)curOpa.pars[2];
-                uint8_t fg = curOpa.pars[3];
-                uint8_t bg = curOpa.pars[4];
-                uint8_t fontSize = curOpa.pars[5];
-                if ((fontSize == 0) || (fontSize > 16)) {
-                    fontSize = 16;
-                }
+                char *s = reinterpret_cast<char *>(curOpa.pars[2]);
+                if (curOpa.parNum == 6u && s != nullptr) {
+                    uint32_t x = curOpa.pars[0];
+                    uint32_t y = curOpa.pars[1];
+                    uint8_t fg = static_cast<uint8_t>(curOpa.pars[3]);
+                    uint8_t bg = static_cast<uint8_t>(curOpa.pars[4]);
+                    uint8_t fontSize = static_cast<uint8_t>(curOpa.pars[5]);
+                    uint32_t str_len = static_cast<uint32_t>(strlen(s));
 
-                uint32_t str_len = strlen(s);
-                const uint8_t *font = VGA_Ascii_8x16;
-                const uint32_t fontWidth = 8;
-
-                if (str_len == 0) {
-                    vPortFree(curOpa.pars);
-                    vPortFree(s);
-                    break;
-                }
-
-                uint8_t *buf = (uint8_t *)pvPortMalloc(fontWidth * str_len * fontSize);
-                if (buf) {
-                    uint32_t x0 = 0;
-                    for (uint32_t n = 0; n < str_len; n++) {
-                        char c = s[n];
-                        if ((c < ' ') || (c > '~')) {
-                            c = '?';
+                    if (fontSize == kDispFontHeight && str_len > 0u &&
+                        x < kDispScreenWidth &&
+                        y <= (kDispScreenHeight - kDispFontHeight)) {
+                        uint32_t max_chars = (kDispScreenWidth - x) / kDispFontWidth;
+                        if (str_len > max_chars) {
+                            str_len = max_chars;
                         }
-                        uint32_t ch = c - ' ';
-                        const uint8_t *p = &font[16 * ch];
-                        for (int y_ = 0; y_ < fontSize; y_++) {
-                            for (uint32_t x_ = x0; x_ < x0 + fontWidth; x_++) {
-                                buf[fontWidth * str_len * y_ + x_] = ((p[y_] >> (7 - (x_ - x0))) & 1) ? fg : bg;
-                            }
+                        for (uint32_t n = 0u; n < str_len; n++) {
+                            render_glyph_stack(x + n * kDispFontWidth, y, s[n], fg, bg);
                         }
-                        x0 += fontWidth;
                     }
-
-                    Lcdif::flushAreaBuf(x, y, x + fontWidth * str_len - 1, y + (fontSize - 1), buf);
-                    vPortFree(buf);
                 }
-                vPortFree(curOpa.pars);
-                vPortFree(s);
+                if (s != nullptr) {
+                    vPortFree(s);
+                }
             } break;
-            case DISPOPA_HLINE: {
-                uint32_t x0 = curOpa.pars[0];
-                uint32_t x1 = curOpa.pars[1];
-                uint32_t y = curOpa.pars[2];
-                uint8_t c = curOpa.pars[3];
-                innerDispHLine(x0, x1, y, c);
-                vPortFree(curOpa.pars);
-            } break;
-            case DISPOPA_VLINE: {
-                uint32_t y0 = curOpa.pars[0];
-                uint32_t y1 = curOpa.pars[1];
-                uint32_t x = curOpa.pars[2];
-                uint8_t c = curOpa.pars[3];
-                innerDispVLine(y0, y1, x, c);
-                vPortFree(curOpa.pars);
-            } break;
+
+            case DISPOPA_HLINE:
+                innerDispHLine(curOpa.pars[0], curOpa.pars[1], curOpa.pars[2], static_cast<uint8_t>(curOpa.pars[3]));
+                break;
+
+            case DISPOPA_VLINE:
+                innerDispVLine(curOpa.pars[0], curOpa.pars[1], curOpa.pars[2], static_cast<uint8_t>(curOpa.pars[3]));
+                break;
+
             case DISPOPA_BOX: {
                 uint32_t x0 = curOpa.pars[0];
                 uint32_t y0 = curOpa.pars[1];
                 uint32_t x1 = curOpa.pars[2];
                 uint32_t y1 = curOpa.pars[3];
-                uint8_t c = curOpa.pars[4];
+                uint8_t c = static_cast<uint8_t>(curOpa.pars[4]);
+                TaskHandle_t waiter = reinterpret_cast<TaskHandle_t>(curOpa.pars[5]);
 
-                innerDispHLine(x0, x1, y0, c);
-                innerDispHLine(x0, x1, y1, c);
-                innerDispVLine(y0, y1, x0, c);
-                innerDispVLine(y0, y1, x1, c);
-
-                if (curOpa.pars[5] != 0) {
-                    bool *fin = (bool *)curOpa.pars[5];
-                    *fin = true;
+                if (x1 >= x0 && y1 >= y0) {
+                    innerDispHLine(x0, x1, y0, c);
+                    innerDispHLine(x0, x1, y1, c);
+                    innerDispVLine(y0, y1, x0, c);
+                    innerDispVLine(y0, y1, x1, c);
                 }
-                vPortFree(curOpa.pars);
-
+                if (waiter != nullptr) {
+                    xTaskNotifyGive(waiter);
+                }
             } break;
+
             case DISPOPA_FILL_BOX: {
                 uint32_t x0 = curOpa.pars[0];
                 uint32_t y0 = curOpa.pars[1];
                 uint32_t x1 = curOpa.pars[2];
                 uint32_t y1 = curOpa.pars[3];
-                uint8_t c = curOpa.pars[4];
-                for (int y = y0; y <= y1; y++) {
-                    innerDispHLine(x0, x1, y, c);
-                }
+                uint8_t c = static_cast<uint8_t>(curOpa.pars[4]);
+                TaskHandle_t waiter = reinterpret_cast<TaskHandle_t>(curOpa.pars[5]);
 
-                if (curOpa.pars[5] != 0) {
-                    bool *fin = (bool *)curOpa.pars[5];
-                    *fin = true;
+                if (x1 >= x0 && y1 >= y0 && y0 < kDispScreenHeight) {
+                    uint32_t y_max = (y1 < kDispScreenHeight) ? y1 : (kDispScreenHeight - 1u);
+                    uint32_t x_max = (x1 < kDispScreenWidth) ? x1 : (kDispScreenWidth - 1u);
+                    if (x0 <= x_max) {
+                        Lcdif::fillArea(x0, y0, x_max, y_max, c);
+                    }
                 }
-                vPortFree(curOpa.pars);
+                if (waiter != nullptr) {
+                    xTaskNotifyGive(waiter);
+                }
             } break;
-            case DISPOPA_SET_INDICATE: {
-                vPortFree(curOpa.pars);
-            } break;
+
+            case DISPOPA_SET_INDICATE:
+                break;
+
+            case DISPOPA_SET_CONTRAST:
+                Lcdif::setContrast(static_cast<uint8_t>(curOpa.pars[0]));
+                break;
+
             case DISPOPA_READ_VRAM: {
                 uint32_t x_start = curOpa.pars[0];
                 uint32_t y_start = curOpa.pars[1];
                 uint32_t x_end = curOpa.pars[2];
                 uint32_t y_end = curOpa.pars[3];
-                uint8_t *buf = (uint8_t *)curOpa.pars[4];
-                bool *fin = (bool *)curOpa.pars[5];
-                Lcdif::readBackVRAM(x_start, y_start, x_end, y_end, buf);
+                uint8_t *buf = reinterpret_cast<uint8_t *>(curOpa.pars[4]);
+                volatile bool *fin = reinterpret_cast<volatile bool *>(curOpa.pars[5]);
 
-                vPortFree(curOpa.pars);
-                *fin = true;
+                if (buf != nullptr && x_end >= x_start && y_end >= y_start) {
+                    Lcdif::readBackVRAM(x_start, y_start, x_end, y_end, buf);
+                }
+                if (fin != nullptr) {
+                    *fin = true;
+                }
             } break;
+
             default:
                 break;
             }

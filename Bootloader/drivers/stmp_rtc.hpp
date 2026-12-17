@@ -11,6 +11,7 @@
 class Rtc {
 public:
     static void init();
+    static void syncBeforePowerOff();
 
     static uint32_t getSeconds();
     static void     setSeconds(uint32_t s);
@@ -19,8 +20,9 @@ public:
 extern "C" {
 #endif
 
-uint32_t rtc_get_seconds();
+uint32_t rtc_get_seconds(void);
 void     rtc_set_seconds(uint32_t s);
+void     rtc_sync_before_poweroff(void);
 
 #ifdef __cplusplus
 }
