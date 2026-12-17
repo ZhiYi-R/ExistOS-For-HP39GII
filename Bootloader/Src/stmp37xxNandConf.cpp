@@ -14,6 +14,14 @@
 #include "FTL_up.hpp"
 #include "display_up.hpp"
 #include "keyboard_up.h"
+#include "vmMgr.h"
+
+namespace {
+// MKNCB only runs from EDB after VMSuspend(); reuse idle VM cache SRAM past
+// the 32 KiB EDB transfer window so NAND header writes never trigger _sbrk OOM.
+uint8_t *nandConfPageBuf() { return VMMGR_GetCacheAddress() + 32768; }
+uint8_t *nandConfMetaBuf(uint32_t pageSize) { return nandConfPageBuf() + pageSize; }
+} // namespace
 
 uint8_t LDLB2[144] = {
 	0x03, 0x02, 0x01, 0x00, 0x0B, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x06, 0x00, 0x00, 0x00, 
@@ -32,10 +40,8 @@ uint8_t LDLB2[144] = {
 void mkNCB(uint32_t inBlock)
 {
   mtdInfo_t *info = Mtd::getDeviceInfo();
-  
-  uint8_t *pageBuff = (uint8_t *)pvPortMalloc(info->PageSize_B);
-  
-  uint8_t *metaBuff = (uint8_t *)pvPortMalloc(info->MetaSize_B);
+  uint8_t *pageBuff = nandConfPageBuf();
+  uint8_t *metaBuff = nandConfMetaBuf(info->PageSize_B);
 
 	memset(pageBuff, 0xff, info->PageSize_B);
 	memset(metaBuff, 0xff, info->MetaSize_B);
@@ -81,16 +87,13 @@ void mkNCB(uint32_t inBlock)
 
   Mtd::writePhyPageWithMeta(inBlock * info->PagesPerBlock, info->MetaSize_B, pageBuff, metaBuff);
 
-  vPortFree(pageBuff);
-  vPortFree(metaBuff);
-
 }
 
 void mkDBBT(uint32_t inBlock)
 {
   mtdInfo_t *info = Mtd::getDeviceInfo();
-  uint8_t *pageBuff = (uint8_t *)pvPortMalloc(info->PageSize_B);
-  uint8_t *metaBuff = (uint8_t *)pvPortMalloc(info->MetaSize_B);
+  uint8_t *pageBuff = nandConfPageBuf();
+  uint8_t *metaBuff = nandConfMetaBuf(info->PageSize_B);
 
 	memset(pageBuff, 0x00, info->PageSize_B);
 	memset(metaBuff, 0xff, info->MetaSize_B);
@@ -112,16 +115,13 @@ void mkDBBT(uint32_t inBlock)
 
   Mtd::writePhyPageWithMeta(inBlock * info->PagesPerBlock, info->MetaSize_B, pageBuff, metaBuff);
 
-  vPortFree(pageBuff);
-  vPortFree(metaBuff);
-
 }
 
 void mkLDLB(uint32_t inBlock, uint32_t fwPageOffset, uint32_t fwPageTotal, uint32_t DBBT1_page, uint32_t DBBT2_page)
 {
   mtdInfo_t *info = Mtd::getDeviceInfo();
-  uint8_t *pageBuff = (uint8_t *)pvPortMalloc(info->PageSize_B);
-  uint8_t *metaBuff = (uint8_t *)pvPortMalloc(info->MetaSize_B);
+  uint8_t *pageBuff = nandConfPageBuf();
+  uint8_t *metaBuff = nandConfMetaBuf(info->PageSize_B);
 
 	memset(pageBuff, 0xff, info->PageSize_B);
 	memset(metaBuff, 0xff, info->MetaSize_B);
@@ -162,17 +162,14 @@ void mkLDLB(uint32_t inBlock, uint32_t fwPageOffset, uint32_t fwPageTotal, uint3
 
   Mtd::writePhyPageWithMeta(inBlock * info->PagesPerBlock, info->MetaSize_B, pageBuff, metaBuff);
 
-  vPortFree(pageBuff);
-  vPortFree(metaBuff);
-
 }
 
 
 void RestoreLDLB2()
 {
     mtdInfo_t *nand_info = Mtd::getDeviceInfo();
-    uint8_t *pgbuff = (uint8_t *)pvPortMalloc(nand_info->PageSize_B);
-    uint8_t *mtbuff = (uint8_t *)pvPortMalloc(nand_info->MetaSize_B);
+    uint8_t *pgbuff = nandConfPageBuf();
+    uint8_t *mtbuff = nandConfMetaBuf(nand_info->PageSize_B);
 
 
     memset(pgbuff, 0xFF, nand_info->PageSize_B);
@@ -184,9 +181,6 @@ void RestoreLDLB2()
 	mtbuff[5] = 0x20; //' ' 
     Mtd::writePhyPageWithMeta(8*64+1, nand_info->MetaSize_B, pgbuff, mtbuff);
     Mtd::writePhyPageWithMeta(12*64+1, nand_info->MetaSize_B, pgbuff, mtbuff);
-
-    vPortFree(pgbuff);
-    vPortFree(mtbuff);
 
 }
 

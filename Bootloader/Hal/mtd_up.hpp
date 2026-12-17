@@ -75,6 +75,8 @@ private:
     };
     static inline State st{};
 
-    static inline uint8_t pageBuffer[2048];
+    // GPMI/ECC8 DMA target: must remain 4-byte aligned even when .bss is
+    // sorted by alignment in the linker script.
+    static inline uint8_t pageBuffer[2048] __attribute__((aligned(4)));
     static inline uint32_t lastReadPage = 0xFFFFFFFF;
 };

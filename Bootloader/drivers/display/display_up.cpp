@@ -80,14 +80,14 @@ void Display::flushArea(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint
     pars[2] = x_end;
     pars[3] = y_end;
     pars[4] = (uint32_t)buf;
-    pars[5] = (uint32_t)&fin;
+    pars[5] = block ? (uint32_t)&fin : 0;
 
     opa.opa = DISPOPA_FLUSH_AREA;
     opa.parNum = 6;
     opa.pars = pars;
     xQueueSend(opaQueue, &opa, portMAX_DELAY);
     if (block) {
-        while ((int)fin == false) {
+        while (!fin) {
             vTaskDelay(2);
         }
     }
@@ -174,7 +174,7 @@ void Display::vLine(uint32_t y0, uint32_t y1, uint32_t x, uint8_t c) {
 
 void Display::boxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c) {
     DisplayOpaQueue_t opa;
-    bool fin = false;
+    volatile bool fin = false;
     uint32_t *pars = (uint32_t *)pvPortMalloc(6 * sizeof(uint32_t));
     if (!pars)
         return;
@@ -188,8 +188,9 @@ void Display::boxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8
     opa.parNum = 6;
     opa.pars = pars;
     xQueueSend(opaQueue, &opa, portMAX_DELAY);
-    while ((int)fin == false)
-        ;
+    while (!fin) {
+        vTaskDelay(2);
+    }
 }
 
 void Display::box(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c) {
@@ -211,7 +212,7 @@ void Display::box(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c)
 
 void Display::fillBoxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c) {
     DisplayOpaQueue_t opa;
-    bool fin = false;
+    volatile bool fin = false;
     uint32_t *pars = (uint32_t *)pvPortMalloc(6 * sizeof(uint32_t));
     if (!pars)
         return;
@@ -225,8 +226,9 @@ void Display::fillBoxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, u
     opa.parNum = 6;
     opa.pars = pars;
     xQueueSend(opaQueue, &opa, portMAX_DELAY);
-    while ((int)fin == false)
-        ;
+    while (!fin) {
+        vTaskDelay(2);
+    }
 }
 
 void Display::fillBox(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c) {
@@ -296,8 +298,10 @@ void Display::task() {
 
                 Lcdif::flushAreaBuf(x_start, y_start, x_end, y_end, buf);
 
-                bool *fin = (bool *)curOpa.pars[5];
-                *fin = true;
+                if (curOpa.pars[5] != 0) {
+                    volatile bool *fin = (volatile bool *)curOpa.pars[5];
+                    *fin = true;
+                }
 
                 vPortFree(curOpa.pars);
             }

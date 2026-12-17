@@ -85,11 +85,26 @@ bool g_sysfault_auto_reboot = true;
 uint32_t g_MSC_Configuration = MSC_CONF_OSLOADER_EDB;
 
 enum : UBaseType_t {
-    PRIORITY_BACKGROUND = tskIDLE_PRIORITY,
-    PRIORITY_NORMAL = 1,
-    PRIORITY_SERVICE = 2,
-    PRIORITY_DRIVER = 3,
-    PRIORITY_DISPLAY = configMAX_PRIORITIES - 1
+    // Guest VM task and periodic background services share priority 2 so
+    // time-slicing still runs battery/log updates while ExistOS.sys is active.
+    PRIORITY_SYSTEM = 2,
+    PRIORITY_BACKGROUND = 2,
+    // Virtual IRQ delivery sits between System and LLAPI.
+    PRIORITY_LLIRQ = 3,
+    // Tasks that may dereference guest VM addresses MUST stay strictly below
+    // PRIORITY_VM so Data/Prefetch Aborts immediately preempt into vVMMgrSvc.
+    PRIORITY_LLAPI = 4,
+    PRIORITY_DISPLAY_RUN = 4,
+    // Input/hotkey monitoring stays responsive above LLAPI/System.
+    PRIORITY_INPUT = 5,
+    // VM page-fault server and USB stack stay above all VM-touching tasks and
+    // below the storage drivers they call.
+    PRIORITY_VM = 6,
+    PRIORITY_USB = 6,
+    PRIORITY_FTL = 7,
+    PRIORITY_MTD = 8,
+    // Boot splash runs on physical RAM only before handing off to ExistOS.sys.
+    PRIORITY_DISPLAY_BOOT = configMAX_PRIORITIES - 1
 };
 
 extern uint32_t volatile g_latest_key_status;
@@ -294,7 +309,7 @@ void System(void *par) {
     for (int i = 180; i <= 202; ++i)
         Display::fillBox(i - 2, 84, i, 92, 72);
 
-    vTaskPrioritySet(pDispTask, PRIORITY_BACKGROUND);
+    vTaskPrioritySet(pDispTask, PRIORITY_DISPLAY_RUN);
 
     __asm volatile("mrs r1,cpsr_all");
     __asm volatile("bic r1,r1,#0x1f");
@@ -1063,25 +1078,25 @@ void _startup() {
     printf("booting .....\n");
 
     xTaskCreate(vTask1, "Status Print", configMINIMAL_STACK_SIZE, NULL, PRIORITY_BACKGROUND, &pStatusPrintTask);
-    xTaskCreate(vMTDSvc, "MTD Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DRIVER, NULL);
-    xTaskCreate(vFTLSvc, "FTL Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DRIVER, NULL);
-    xTaskCreate(vDispSvc, "Display Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DISPLAY, &pDispTask);
+    xTaskCreate(vMTDSvc, "MTD Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_MTD, NULL);
+    xTaskCreate(vFTLSvc, "FTL Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_FTL, NULL);
+    xTaskCreate(vDispSvc, "Display Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DISPLAY_BOOT, &pDispTask);
 
-    xTaskCreate(TaskUSBLog, "USB Log", configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY, &pUSBLOGTask);
-    xTaskCreate(vTaskTinyUSB, "TinyUSB", configMINIMAL_STACK_SIZE, NULL, PRIORITY_SERVICE, NULL);
+    xTaskCreate(TaskUSBLog, "USB Log", configMINIMAL_STACK_SIZE, NULL, PRIORITY_BACKGROUND, &pUSBLOGTask);
+    xTaskCreate(vTaskTinyUSB, "TinyUSB", configMINIMAL_STACK_SIZE, NULL, PRIORITY_USB, NULL);
 
-    xTaskCreate(vVMMgrSvc, "VM Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_SERVICE, NULL);
+    xTaskCreate(vVMMgrSvc, "VM Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_VM, NULL);
 
-    xTaskCreate(vKeysSvc, "Keys Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DRIVER, &pKevSvcTask);
+    xTaskCreate(vKeysSvc, "Keys Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_INPUT, &pKevSvcTask);
 
-    xTaskCreate(vLLAPISvc, "LLAPI Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DRIVER, &pLLAPITask);
-    xTaskCreate(LLIRQ_task, "LLIRQ Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DRIVER, &pLLIRQTask);
-    // xTaskCreate(LLIO_ScanTask, "LLIO Svc", configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY, &pLLIOTask);
+    xTaskCreate(vLLAPISvc, "LLAPI Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_LLAPI, &pLLAPITask);
+    xTaskCreate(LLIRQ_task, "LLIRQ Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_LLIRQ, &pLLIRQTask);
+    // xTaskCreate(LLIO_ScanTask, "LLIO Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_BACKGROUND, &pLLIOTask);
 
-    xTaskCreate(System, "System", configMINIMAL_STACK_SIZE, NULL, PRIORITY_NORMAL, &pSysTask);
+    xTaskCreate(System, "System", configMINIMAL_STACK_SIZE, NULL, PRIORITY_SYSTEM, &pSysTask);
 
-    xTaskCreate((TaskFunction_t)vBatteryMon, "Battery Mon", configMINIMAL_STACK_SIZE, NULL, PRIORITY_NORMAL, &pBattmon);
-    xTaskCreate((TaskFunction_t)vMainThread, "Main Thread", configMINIMAL_STACK_SIZE, NULL, PRIORITY_SERVICE, &pMainThread);
+    xTaskCreate((TaskFunction_t)vBatteryMon, "Battery Mon", configMINIMAL_STACK_SIZE, NULL, PRIORITY_BACKGROUND, &pBattmon);
+    xTaskCreate((TaskFunction_t)vMainThread, "Main Thread", configMINIMAL_STACK_SIZE, NULL, PRIORITY_INPUT, &pMainThread);
 
     // pSysTask = xTaskCreateStatic( (TaskFunction_t)0x00100000, "System", VM_RAM_SIZE, NULL, 1, VM_RAM_BASE, pvPortMalloc(sizeof(StaticTask_t)));
 

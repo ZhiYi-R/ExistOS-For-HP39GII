@@ -309,7 +309,7 @@ static uint32_t *MTD_GetStatusBuf()
 
 int Mtd::readPhyPage(uint32_t page, uint32_t offset, uint32_t len, uint8_t *buffer)
 {
-    MTD_Operates newOpa;
+    MTD_Operates newOpa{};
     int retVal = 0;
 
     newOpa.opa = MTD_PHY_READ;
@@ -348,7 +348,7 @@ int Mtd::readPhyPage(uint32_t page, uint32_t offset, uint32_t len, uint8_t *buff
 
 int Mtd::writePhyPage(uint32_t page,uint8_t *buffer)
 {
-    MTD_Operates newOpa;
+    MTD_Operates newOpa{};
     int retVal = 0;
 
     newOpa.opa = MTD_PHY_WRITE;
@@ -400,7 +400,7 @@ int Mtd::writePhyPage(uint32_t page,uint8_t *buffer)
 
 int Mtd::erasePhyBlock(uint32_t block)
 {
-    MTD_Operates newOpa;
+    MTD_Operates newOpa{};
     int retVal = 0;
 
     newOpa.opa = MTD_PHY_ERASE;
@@ -445,7 +445,7 @@ int Mtd::eraseAllBlock(void)
 
 int Mtd::readPhyPageMeta(uint32_t page, uint32_t len, uint8_t *buffer)
 {
-    MTD_Operates newOpa;
+    MTD_Operates newOpa{};
     int retVal = 0;
 
     newOpa.opa = MTD_PHY_READ_META;
@@ -506,7 +506,7 @@ int MTD_WritePhyPageMeta(uint32_t page, uint32_t len, uint8_t *buffer)
 
 int Mtd::writePhyPageWithMeta(uint32_t page, uint32_t meta_len, uint8_t *buffer, uint8_t *meta)
 {
-    MTD_Operates newOpa;
+    MTD_Operates newOpa{};
     int retVal = 0;
 
     newOpa.opa = MTD_PHY_WRITE_META;
@@ -548,7 +548,7 @@ int Mtd::copyPhyPage(uint32_t srcPage, uint32_t dstPage)
 {
 
 
-    MTD_Operates newOpa;
+    MTD_Operates newOpa{};
     int retVal = 0;
 
     newOpa.opa = MTD_PHY_COPY;

@@ -93,7 +93,7 @@ void pcm_buffer_load(void *pcmdat);
 void volatile arm_do_swi(uint32_t SWINum, uint32_t *pRegFrame) {
 
     LLAPI_CallInfo_t currentCall;
-    BaseType_t SwitchContext;
+    BaseType_t SwitchContext = pdFALSE;
 
     switch (SWINum >> 8) {
     case 0xEF:
@@ -305,7 +305,7 @@ void volatile arm_do_dab(uint32_t *context) {
 
     FAULT_INFO("TASK [%s] DAB. AT:%08x access %08x, FSR:%08x\n", pcTaskGetName(NULL), context[15 + 2], faultAddress, FSR);
 
-    BaseType_t SwitchContext;
+    BaseType_t SwitchContext = pdFALSE;
     g_vm_in_pagefault = true;
     xQueueSendFromISR(PageFaultQueue, &FaultInfo, &SwitchContext);
 
@@ -336,7 +336,7 @@ void volatile arm_do_pab(uint32_t *context) {
     // printf("TASK [%s] PAB. AT:%08x\n", pcTaskGetName(NULL),context[15 + 2] - 4);
     // printf("TASK [%s] PAB. AT:%08x access %08x, FSR:%08x\n", pcTaskGetName(NULL), DAB_REGS_Frame[16], faultAddress, FSR);
 
-    BaseType_t SwitchContext;
+    BaseType_t SwitchContext = pdFALSE;
     // printf("\n");
     // printf("TASK [%s] PAB Sent\n", pcTaskGetName(NULL) );
     // vTaskSuspend(FaultInfo.FaultTask);
