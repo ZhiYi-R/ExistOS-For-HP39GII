@@ -12,10 +12,9 @@
 
 - Bootloader 与 HAL 使用 C++20、类型安全寄存器模型和静态驱动类；
 - System 端通过内联 C++ 包装接口调用 LLAPI；
-- KhiCAS GUI 从源码编译，菜单与命令帮助已汉化；
+- KhiCAS（含 giac CAS 核心、GUI 及 LibTomMath）全部从源码编译，菜单与命令帮助已汉化，不再依赖预编译 `.libcpp` 静态库或 GMP；
 - 构建时从 GNU Unifont 生成紧凑的 CJK 字形表，嵌入固件只读数据段；
-- 移除独立的 MicroPython 应用、Emu48、LittleFS 与 QuickLZ，目前内置用户应用为 KhiCAS；
-- giac/GMP/libtommath 的 CAS 核心仍链接预编译静态库（`External/KhiCAS/libcas.libcpp`、`External/GMP/libgmp.libcpp`、`External/LibTomMath/libtommath.libcpp`）。
+- 移除独立的 MicroPython 应用、Emu48、LittleFS 与 QuickLZ，目前内置用户应用为 KhiCAS。
 
 ## 功能概览
 
@@ -253,7 +252,7 @@ cmake --build build-charging --parallel
 
 - 固定内存布局属于 System 与 KhiCAS 的 ABI 约定：`0x02000000..0x02007FFF` 保留给 KhiCAS 1bpp 屏幕缓冲和 giac `tab16`/`tab24`/`tab48`，System `.data`/`.bss` 从 `0x02008000` 开始；修改该区域需同步更新 `Script/sys_ld.script.in` 与 `Scripts/check_memory_layout.py`。
 - `Scripts/check_memory_layout.py` 用于在构建主机上回归检查上述 ELF 内存布局。
-- KhiCAS CAS 核心目前链接预编译库：`External/KhiCAS/libcas.libcpp`、`External/GMP/libgmp.libcpp` 和 `External/LibTomMath/libtommath.libcpp`。
+- KhiCAS CAS 核心（`cas_lib`）和 LibTomMath（`tommath_lib`）由 `System/Apps/user/khicas/CMakeLists.txt` 从源码构建。
 - `Tests/host` 中的主机回归测试由 CMake 构建并通过 CTest 执行。
 - 仓库提供 `default.nix` 和 `shell.nix` 以声明当前构建依赖。
 

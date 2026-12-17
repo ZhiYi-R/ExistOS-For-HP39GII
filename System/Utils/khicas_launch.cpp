@@ -3,14 +3,13 @@
  * @brief KhiCAS launcher: runs a full KhiCAS session from System/Core/main.cpp.
  */
 
-#include <stdlib.h>
+#include <cstdio>
+#include <cstdlib>
+#include <iostream>
 
 #include "ff.h"
 #include "Apps/user/khicas/kcasporing_gl.h"
-
-#include "../External/KhiCAS/khicas/iostream_sub.h"
-#include "giac.h"
-#include "gen.h"
+#include "iostream_sub.h"
 
 #include "sys_llapi.h"
 

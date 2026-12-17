@@ -12,10 +12,9 @@ Main changes in this fork:
 
 - Bootloader and HAL use C++20, a type-safe register model, and static driver classes;
 - System code calls LLAPI through inline C++ wrapper functions;
-- KhiCAS GUI is compiled from source with Chinese menu and command help text;
+- KhiCAS (including the giac CAS core, GUI, and LibTomMath) is compiled from source with Chinese menu and command help text, with no prebuilt `.libcpp` archives or GMP dependency;
 - Build-time scripts generate a compact CJK glyph table from GNU Unifont and embed it in `.rodata`;
-- Standalone MicroPython, Emu48, LittleFS, and QuickLZ have been removed; KhiCAS is the built-in user application;
-- The giac/GMP/libtommath CAS core links prebuilt static libraries (`External/KhiCAS/libcas.libcpp`, `External/GMP/libgmp.libcpp`, and `External/LibTomMath/libtommath.libcpp`).
+- Standalone MicroPython, Emu48, LittleFS, and QuickLZ have been removed; KhiCAS is the built-in user application.
 
 ## Feature overview
 
@@ -253,7 +252,7 @@ Enter the `ON + F5` menu in OSLoader or ExistOS and choose full-chip erase. **Th
 
 - The fixed memory layout is part of the System/KhiCAS ABI: `0x02000000..0x02007FFF` is reserved for the KhiCAS 1bpp screen buffer and giac `tab16`/`tab24`/`tab48`; System `.data`/`.bss` starts at `0x02008000`. Keep `Script/sys_ld.script.in` and `Scripts/check_memory_layout.py` aligned when changing these ranges.
 - `Scripts/check_memory_layout.py` validates the ELF memory layout on the build host.
-- The KhiCAS CAS core links prebuilt libraries: `External/KhiCAS/libcas.libcpp`, `External/GMP/libgmp.libcpp`, and `External/LibTomMath/libtommath.libcpp`.
+- The KhiCAS CAS core (`cas_lib`) and LibTomMath (`tommath_lib`) are built from source in `System/Apps/user/khicas/CMakeLists.txt`.
 - `Tests/host` contains CMake/CTest regression tests and is run with `cmake --build build --target host-tests`.
 - `default.nix` and `shell.nix` declare the current build dependencies for Nix.
 

@@ -15,11 +15,13 @@ include_directories(${CMAKE_SOURCE_DIR}/External/FreeRTOS/System/core)
 include_directories(${CMAKE_SOURCE_DIR}/External/FreeRTOS/System/port)
 include_directories(${CMAKE_SOURCE_DIR}/External/FreeRTOS/System/include)
 
+set(TOMMATH_SRC_DIR ${CMAKE_SOURCE_DIR}/External/LibTomMath/libtommath-0.39)
+set(KHICAS_SRC_DIR  ${CMAKE_SOURCE_DIR}/External/KhiCAS/khicas)
+
 include_directories(${CMAKE_SOURCE_DIR}/External/FatFs)
-include_directories(${CMAKE_SOURCE_DIR}/External/LibTomMath/libtommath-0.39/)
-include_directories(${CMAKE_SOURCE_DIR}/External/KhiCAS/khicas/)
+include_directories(${TOMMATH_SRC_DIR})
+include_directories(${KHICAS_SRC_DIR})
 include_directories(./Apps/user/khicas)
-include_directories(${CMAKE_SOURCE_DIR}/External/GMP/include/)
 
 
 aux_source_directory(./Core                                          SYS_SRCS)
@@ -60,11 +62,11 @@ add_custom_command(
           ${CMAKE_SOURCE_DIR}/Scripts/gen_cjk_font.py
           --source ${CMAKE_CURRENT_SOURCE_DIR}/UI/Lang/UI_Chinese.h
           --source ${CMAKE_CURRENT_SOURCE_DIR}/Apps/user/khicas/khicas_zh.h
-          --source ${CMAKE_SOURCE_DIR}/External/KhiCAS/khicas/kdisplay.cc
+          --source ${KHICAS_SRC_DIR}/kdisplay.cc
           --write ${CJK_GEN_DIR}/cjk_font_data.h
   DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/UI/Lang/UI_Chinese.h
           ${CMAKE_CURRENT_SOURCE_DIR}/Apps/user/khicas/khicas_zh.h
-          ${CMAKE_SOURCE_DIR}/External/KhiCAS/khicas/kdisplay.cc
+          ${KHICAS_SRC_DIR}/kdisplay.cc
           ${CMAKE_SOURCE_DIR}/Scripts/gen_cjk_font.py
   COMMENT "Generating CJK glyph table cjk_font_data.h from UI_Chinese.h (UTF-8)"
   VERBATIM
@@ -110,11 +112,10 @@ set_property(TARGET sys.elf PROPERTY CXX_STANDARD_REQUIRED ON)
 
 target_link_libraries(sys.elf -lm -lc -lrdimon -lgcc -lstdc++ -nostartfiles
 tjpgd
-# Prebuilt KhiCAS/CAS archives and khicas_lib have cyclic symbol references.
+# KhiCAS CAS core, LibTomMath, and khicas_lib have cyclic symbol references.
 -Wl,--start-group
-${CMAKE_SOURCE_DIR}/External/KhiCAS/libcas.libcpp
-${CMAKE_SOURCE_DIR}/External/LibTomMath/libtommath.libcpp
-${CMAKE_SOURCE_DIR}/External/GMP/libgmp.libcpp
+cas_lib
+tommath_lib
 khicas_lib
 -Wl,--end-group
 )

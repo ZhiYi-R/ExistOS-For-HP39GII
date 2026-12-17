@@ -5,7 +5,7 @@
  * Replaces kcas_main() in External/KhiCAS/khicas/kdisplay.cc, which treats a
  * NULL return from Console_GetLine() (Home/MENU -> Quit) as a memory error and
  * loops indefinitely. Must be compiled with -DKHICAS -DHAVE_CONFIG_H to match
- * the prebuilt libcas/libgmp/libtommath ABI.
+ * the source-built KhiCAS/LibTomMath ABI.
  */
 
 #include "config.h"
