@@ -58,11 +58,11 @@ sudo apt-get install -y cmake make g++ gcc-arm-none-eabi pkg-config \
 python3 -m pip install --user uv
 ```
 
-Fedora 示例（包名可能随版本略有差异）：
+Fedora 示例：
 
 ```bash
 sudo dnf install cmake make gcc-c++ arm-none-eabi-gcc pkgconf-pkg-config \
-  libusb1-devel crypto++-devel python3 uv
+  libusb1-devel cryptopp-devel python3 uv
 ```
 
 Windows 需要安装 ARM GCC、CMake、Ninja 和 uv，并确保它们在 `PATH` 中。Windows 下使用仓库内预编译的 `edb.exe`、`elftosb.exe` 和 `sb_loader.exe`；非 Windows 平台会在构建目录中自动编译主机侧 `edb` 和 `sbtools`。

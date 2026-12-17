@@ -58,11 +58,11 @@ sudo apt-get install -y cmake make g++ gcc-arm-none-eabi pkg-config \
 python3 -m pip install --user uv
 ```
 
-Fedora example (package names may vary slightly by release):
+Fedora example:
 
 ```bash
 sudo dnf install cmake make gcc-c++ arm-none-eabi-gcc pkgconf-pkg-config \
-  libusb1-devel crypto++-devel python3 uv
+  libusb1-devel cryptopp-devel python3 uv
 ```
 
 On Windows, install ARM GCC, CMake, Ninja, and uv, and make sure they are on `PATH`. Windows builds use the prebuilt `edb.exe`, `elftosb.exe`, and `sb_loader.exe` in this repository. On non-Windows hosts, CMake builds the host-side `edb` and `sbtools` inside the build tree automatically.
