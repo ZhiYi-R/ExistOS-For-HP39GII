@@ -1,27 +1,19 @@
 """Generate ASCII bitmap glyphs from Unifont for ExistOS UI.
 
-Strategy: render each printable ASCII glyph at Unifont's native 16 px, then
-DOWNSCALE (not crop) into the target cell. A single shared vertical band —
-the union of every glyph's ink, computed once — is cropped identically for
-all glyphs, so every size keeps one common baseline. The band is then
-resampled to (target_w, target_h) and thresholded to 1 bit.
+Renders each printable ASCII glyph at Unifont's native 16 px, computes a single
+shared vertical ink band across all printable ASCII to preserve a common
+baseline, and resamples that band into the target cell sizes.
 
-Why not crop: Unifont is a 16 px design. Cropping a 16 px glyph into an 8 px
-cell chops the tops off tall glyphs and, when the crop window is chosen per
-glyph, scrambles the shared baseline. Downscaling keeps the whole glyph and a
-single band keeps the baseline consistent.
+Cell convention (matches draw_char_ascii / System/Apps/user/khicas/kcasporing_gl.cpp):
+glyph N starts at (ch - ' ') * target_h, one byte per row, MSB = leftmost
+pixel. Ink is left-aligned into the first target_w columns.
 
-Cell convention (matches draw_char_ascii / khicas kcasporing_gl.c): glyph N =
-(ch - ' ') * target_h, one byte per row, MSB = leftmost pixel. Ink is packed
-left-aligned into the first target_w columns; the remaining columns stay blank
-so adjacent glyphs (advance 6/6/7/8 px for 5x8/6x12/7x14/8x16) do not collide.
-
-For 8x16 the full 16 px render is emitted verbatim (target == native).
+For 8x16, the 16 px render is emitted directly.
 
 Run from the repository root::
 
-    uv run -q --project Scripts python Scripts/gen_ascii.py --preview   # eyeball
-    uv run -q --project Scripts python Scripts/gen_ascii.py --write     # write vgafont.c
+    uv run -q --project Scripts python Scripts/gen_ascii.py --preview   # ASCII preview
+    uv run -q --project Scripts python Scripts/gen_ascii.py --write     # write fonts/vgafont.c
     uv run -q --project Scripts python Scripts/gen_ascii.py             # print to stdout
 """
 
