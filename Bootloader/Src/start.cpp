@@ -83,6 +83,15 @@ uint32_t CurMount = 0;
 uint32_t g_FTL_status = 10;
 bool g_sysfault_auto_reboot = true;
 uint32_t g_MSC_Configuration = MSC_CONF_OSLOADER_EDB;
+
+enum : UBaseType_t {
+    PRIORITY_BACKGROUND = tskIDLE_PRIORITY,
+    PRIORITY_NORMAL = 1,
+    PRIORITY_SERVICE = 2,
+    PRIORITY_DRIVER = 3,
+    PRIORITY_DISPLAY = configMAX_PRIORITIES - 1
+};
+
 extern uint32_t volatile g_latest_key_status;
 volatile uint32_t g_vm_status = VM_STATUS_SUSPEND;
 bool vm_needto_reset = false;
@@ -285,7 +294,7 @@ void System(void *par) {
     for (int i = 180; i <= 202; ++i)
         Display::fillBox(i - 2, 84, i, 92, 72);
 
-    vTaskPrioritySet(pDispTask, configMAX_PRIORITIES - 5);
+    vTaskPrioritySet(pDispTask, PRIORITY_BACKGROUND);
 
     __asm volatile("mrs r1,cpsr_all");
     __asm volatile("bic r1,r1,#0x1f");
@@ -1053,26 +1062,26 @@ void _startup() {
     boardInit();
     printf("booting .....\n");
 
-    xTaskCreate(vTask1, "Status Print", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 1, &pStatusPrintTask);
-    xTaskCreate(vMTDSvc, "MTD Svc", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 2, NULL);
-    xTaskCreate(vFTLSvc, "FTL Svc", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 3, NULL);
-    xTaskCreate(vDispSvc, "Display Svc", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 1, &pDispTask);
+    xTaskCreate(vTask1, "Status Print", configMINIMAL_STACK_SIZE, NULL, PRIORITY_BACKGROUND, &pStatusPrintTask);
+    xTaskCreate(vMTDSvc, "MTD Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DRIVER, NULL);
+    xTaskCreate(vFTLSvc, "FTL Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DRIVER, NULL);
+    xTaskCreate(vDispSvc, "Display Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DISPLAY, &pDispTask);
 
-    xTaskCreate(TaskUSBLog, "USB Log", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 7, &pUSBLOGTask);
-    xTaskCreate(vTaskTinyUSB, "TinyUSB", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 4, NULL);
+    xTaskCreate(TaskUSBLog, "USB Log", configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY, &pUSBLOGTask);
+    xTaskCreate(vTaskTinyUSB, "TinyUSB", configMINIMAL_STACK_SIZE, NULL, PRIORITY_SERVICE, NULL);
 
-    xTaskCreate(vVMMgrSvc, "VM Svc", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 4, NULL);
+    xTaskCreate(vVMMgrSvc, "VM Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_SERVICE, NULL);
 
-    xTaskCreate(vKeysSvc, "Keys Svc", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 1, &pKevSvcTask);
+    xTaskCreate(vKeysSvc, "Keys Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DRIVER, &pKevSvcTask);
 
-    xTaskCreate(vLLAPISvc, "LLAPI Svc", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 5, &pLLAPITask);
-    xTaskCreate(LLIRQ_task, "LLIRQ Svc", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 6, &pLLIRQTask);
-    // xTaskCreate(LLIO_ScanTask, "LLIO Svc", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 6, &pLLIOTask);
+    xTaskCreate(vLLAPISvc, "LLAPI Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DRIVER, &pLLAPITask);
+    xTaskCreate(LLIRQ_task, "LLIRQ Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DRIVER, &pLLIRQTask);
+    // xTaskCreate(LLIO_ScanTask, "LLIO Svc", configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY, &pLLIOTask);
 
-    xTaskCreate(System, "System", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 7, &pSysTask);
+    xTaskCreate(System, "System", configMINIMAL_STACK_SIZE, NULL, PRIORITY_NORMAL, &pSysTask);
 
-    xTaskCreate((TaskFunction_t)vBatteryMon, "Battery Mon", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 1, &pBattmon);
-    xTaskCreate((TaskFunction_t)vMainThread, "Main Thread", configMINIMAL_STACK_SIZE, NULL, configMAX_PRIORITIES - 1, &pMainThread);
+    xTaskCreate((TaskFunction_t)vBatteryMon, "Battery Mon", configMINIMAL_STACK_SIZE, NULL, PRIORITY_NORMAL, &pBattmon);
+    xTaskCreate((TaskFunction_t)vMainThread, "Main Thread", configMINIMAL_STACK_SIZE, NULL, PRIORITY_SERVICE, &pMainThread);
 
     // pSysTask = xTaskCreateStatic( (TaskFunction_t)0x00100000, "System", VM_RAM_SIZE, NULL, 1, VM_RAM_BASE, pvPortMalloc(sizeof(StaticTask_t)));
 

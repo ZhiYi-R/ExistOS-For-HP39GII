@@ -42,6 +42,8 @@ add_subdirectory(Scheduler)
 add_subdirectory(Vm)
 
 add_executable(rom.elf ${LOADER_SRCS})
+set_property(TARGET rom.elf APPEND PROPERTY LINK_DEPENDS
+    ${CMAKE_SOURCE_DIR}/Script/ldr_ld.script)
 
 target_compile_options(kernel PRIVATE -mtune=arm926ej-s -mcpu=arm926ej-s -mlittle-endian -mfloat-abi=soft -marm -Os)
 target_compile_options(hal PRIVATE -mtune=arm926ej-s -mcpu=arm926ej-s -mlittle-endian -mfloat-abi=soft -mthumb  -Os )

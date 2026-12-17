@@ -18,6 +18,26 @@ def run_tool(tool_prefix: str, tool: str, args: list[str]) -> str:
     return proc.stdout
 
 
+def check_no_writable_executable_segments(errors: list[str], tool_prefix: str, elf: str) -> None:
+    readelf = run_tool(tool_prefix, "readelf", ["-W", "-l", elf])
+    load_segments: list[list[str]] = []
+    for line in readelf.splitlines():
+        fields = line.split()
+        if fields and fields[0] == "LOAD":
+            load_segments.append(fields)
+    if not load_segments:
+        errors.append("no LOAD segments found")
+        return
+
+    for segment in load_segments:
+        if len(segment) < 8:
+            errors.append(f"could not parse LOAD segment flags: {' '.join(segment)}")
+            continue
+        flags = "".join(segment[6:-1])
+        if ("W" in flags) and (("E" in flags) or ("X" in flags)):
+            errors.append(f"RWX LOAD segment: {' '.join(segment)}")
+
+
 def symbol_body(objdump: str, symbol: str) -> list[str]:
     marker = f"<{symbol}>:"
     lines = objdump.splitlines()
@@ -70,6 +90,7 @@ def main() -> int:
 
     objdump = run_tool(args.tool_prefix, "objdump", ["-d", args.elf])
     errors: list[str] = []
+    check_no_writable_executable_segments(errors, args.tool_prefix, args.elf)
 
     set_rs = symbol_body(objdump, "_Z10mmu_set_rsm")
     if not set_rs:
@@ -93,7 +114,7 @@ def main() -> int:
             print(f"error: {error}")
         return 1
 
-    print("mmu asm OK: CP15 c1/c2 read-modify-write and SBO bits preserved")
+    print("bootloader ELF OK: no RWX LOAD segments, CP15 c1/c2 and SBO checks passed")
     return 0
 
 

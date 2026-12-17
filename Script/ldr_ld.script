@@ -2,36 +2,41 @@ OUTPUT_ARCH(arm)
 
 ENTRY(_init)
 
+PHDRS
+{
+  code PT_LOAD FLAGS(5);
+  data PT_LOAD FLAGS(6);
+}
+
 SECTIONS
 {
 	.init.text : AT(0x0000) 
 	{ 
 		*(.init)
-	}
+	} :code
 	.init.data :
 	{
 		*(.init.data)
-	}
+	} :code
 	
 	.text :	{
 		*(.text)
-	}
+	} :code
 	
-
-	__data_start__ = .;
-	
-	.data : 
-	{
-		*(.data) 
-	}
-	
-	__data_end__ = .;
-
-
 	.rodata :
 	{
 		*(.rodata)
-	}
+	} :code
+
+	. = ALIGN(0x1000);
+	__data_start__ = .;
+	.data : 
+	{
+		*(.data) 
+	} :data
+	
+	__data_end__ = .;
+
 
 	/* Bootloader startup (_boot in boot_manager.c) clears BSS and branches
 	   straight to _startup without calling __libc_init_array, so C++ global
@@ -43,22 +48,22 @@ SECTIONS
 		KEEP(*(SORT(.init_array.*)))
 		KEEP(*(.init_array))
 		__init_array_end = .;
-	}
+	} :code
 	.fini_array :
 	{
 		KEEP(*(.fini_array))
 		KEEP(*(SORT(.fini_array.*)))
-	}
+	} :code
 	.ctors :
 	{
 		KEEP(*(SORT(.ctors.*)))
 		KEEP(*(.ctors))
-	}
+	} :code
 	.dtors :
 	{
 		KEEP(*(SORT(.dtors.*)))
 		KEEP(*(.dtors))
-	}
+	} :code
 	ASSERT(__init_array_end - __init_array_start == 0,
 	       "bootloader: C++ global constructors are not supported (.init_array non-empty)")
 
@@ -76,7 +81,7 @@ SECTIONS
       .bss section disappears because there are no input sections.  */
    . = ALIGN(32 / 8);
    __bss_end = .;
-  }
+  } :data
   . = ALIGN(32 / 8);
   
 	
