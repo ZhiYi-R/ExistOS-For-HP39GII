@@ -15,8 +15,8 @@ include_directories(${CMAKE_SOURCE_DIR}/External/FreeRTOS/System/core)
 include_directories(${CMAKE_SOURCE_DIR}/External/FreeRTOS/System/port)
 include_directories(${CMAKE_SOURCE_DIR}/External/FreeRTOS/System/include)
 
-set(TOMMATH_SRC_DIR ${CMAKE_SOURCE_DIR}/External/LibTomMath/libtommath-0.39)
-set(KHICAS_SRC_DIR  ${CMAKE_SOURCE_DIR}/External/KhiCAS/khicas)
+set(TOMMATH_SRC_DIR ${CMAKE_SOURCE_DIR}/External/LibTomMath)
+set(KHICAS_SRC_DIR  ${CMAKE_SOURCE_DIR}/External/KhiCAS)
 
 include_directories(${CMAKE_SOURCE_DIR}/External/FatFs)
 include_directories(${TOMMATH_SRC_DIR})

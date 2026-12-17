@@ -252,7 +252,7 @@ cmake --build build-charging --parallel
 
 - 固定内存布局属于 System 与 KhiCAS 的 ABI 约定：`0x02000000..0x02007FFF` 保留给 KhiCAS 1bpp 屏幕缓冲和 giac `tab16`/`tab24`/`tab48`，System `.data`/`.bss` 从 `0x02008000` 开始；修改该区域需同步更新 `Script/sys_ld.script.in` 与 `Scripts/check_memory_layout.py`。
 - `Scripts/check_memory_layout.py` 用于在构建主机上回归检查上述 ELF 内存布局。
-- KhiCAS CAS 核心（`cas_lib`）和 LibTomMath（`tommath_lib`）由 `System/Apps/user/khicas/CMakeLists.txt` 从源码构建。
+- KhiCAS CAS 核心（`cas_lib`）和 LibTomMath（`tommath_lib`）通过 Git Submodule 托管在 `External/KhiCAS` 与 `External/LibTomMath`，由 `System/Apps/user/khicas/CMakeLists.txt` 从源码构建。
 - `Tests/host` 中的主机回归测试由 CMake 构建并通过 CTest 执行。
 - 仓库提供 `default.nix` 和 `shell.nix` 以声明当前构建依赖。
 

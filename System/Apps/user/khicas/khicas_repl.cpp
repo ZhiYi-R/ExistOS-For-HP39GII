@@ -2,7 +2,7 @@
  * @file System/Apps/user/khicas/khicas_repl.cpp
  * @brief KhiCAS console REPL entry point.
  *
- * Replaces kcas_main() in External/KhiCAS/khicas/kdisplay.cc, which treats a
+ * Replaces kcas_main() in External/KhiCAS/kdisplay.cc, which treats a
  * NULL return from Console_GetLine() (Home/MENU -> Quit) as a memory error and
  * loops indefinitely. Must be compiled with -DKHICAS -DHAVE_CONFIG_H to match
  * the source-built KhiCAS/LibTomMath ABI.
@@ -16,7 +16,7 @@
 using namespace std;
 using namespace giac;
 
-// Defined in External/KhiCAS/khicas/kdisplay.cc (compiled into khicas_lib).
+// Defined in External/KhiCAS/kdisplay.cc (compiled into khicas_lib).
 extern giac::context *contextptr;
 void quit_save_session();
 extern "C" void SetQuitHandler(void (*callback)(void)); // syscalls.h

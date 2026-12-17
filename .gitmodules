@@ -1,3 +1,11 @@
 [submodule "tools/edb-unix"]
 	path = tools/edb-unix
 	url = https://github.com/ExistOS-Team/edb-unix
+[submodule "External/LibTomMath"]
+	path = External/LibTomMath
+	url = https://github.com/ZhiYi-R/libtommath.git
+	branch = hp39gii-0.39
+[submodule "External/KhiCAS"]
+	path = External/KhiCAS
+	url = https://github.com/ZhiYi-R/khicas-hp39gii.git
+	branch = main

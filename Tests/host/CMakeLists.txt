@@ -17,11 +17,11 @@ add_custom_command(
         ${REPOSITORY_ROOT}/Scripts/gen_cjk_font.py
         --source ${REPOSITORY_ROOT}/System/UI/Lang/UI_Chinese.h
         --source ${REPOSITORY_ROOT}/System/Apps/user/khicas/khicas_zh.h
-        --source ${REPOSITORY_ROOT}/External/KhiCAS/khicas/kdisplay.cc
+        --source ${REPOSITORY_ROOT}/External/KhiCAS/kdisplay.cc
         --write ${CJK_GEN_DIR}/cjk_font_data.h
     DEPENDS ${REPOSITORY_ROOT}/System/UI/Lang/UI_Chinese.h
         ${REPOSITORY_ROOT}/System/Apps/user/khicas/khicas_zh.h
-        ${REPOSITORY_ROOT}/External/KhiCAS/khicas/kdisplay.cc
+        ${REPOSITORY_ROOT}/External/KhiCAS/kdisplay.cc
         ${REPOSITORY_ROOT}/Scripts/gen_cjk_font.py
     VERBATIM)
 add_custom_target(host_test_cjk_data DEPENDS ${CJK_GEN_DIR}/cjk_font_data.h)

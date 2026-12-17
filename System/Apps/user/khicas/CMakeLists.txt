@@ -1,10 +1,10 @@
 # KhiCAS application, CAS core (giac), and LibTomMath CMakeLists.txt
 
 if(NOT DEFINED TOMMATH_SRC_DIR)
-    set(TOMMATH_SRC_DIR ${CMAKE_SOURCE_DIR}/External/LibTomMath/libtommath-0.39)
+    set(TOMMATH_SRC_DIR ${CMAKE_SOURCE_DIR}/External/LibTomMath)
 endif()
 if(NOT DEFINED KHICAS_SRC_DIR)
-    set(KHICAS_SRC_DIR ${CMAKE_SOURCE_DIR}/External/KhiCAS/khicas)
+    set(KHICAS_SRC_DIR ${CMAKE_SOURCE_DIR}/External/KhiCAS)
 endif()
 
 # -----------------------------------------------------------------------------
