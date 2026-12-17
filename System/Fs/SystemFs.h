@@ -5,11 +5,15 @@
 
 #pragma once
 
+#include "ff.h"
+
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-void SystemFSInit() ;
+FRESULT SystemFSInit(void);
+FRESULT SystemFSFormat(void);
+void SystemFSDeInit(void);
 #ifdef __cplusplus
 }
 #endif

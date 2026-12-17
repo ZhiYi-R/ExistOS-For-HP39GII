@@ -25,9 +25,7 @@
 //#include "ff.h"
 
 #include "debug.h"
-#include "Crash/CrashLog.h"
 
-#include "SystemFs.h"
 #include "SystemUI.h"
 
 #include "VROMLoader.h"
@@ -146,10 +144,6 @@ void main_thread(void *) {
     // printf("R13:%08x\n", get_stack());
 
     SystemUIInit();
-    SystemFSInit();
-    
-    // 初始化崩溃日志系统
-    crash_log_init();
 
     // StartKhiCAS();
 

@@ -25,6 +25,7 @@
 #include "UI_Language.h"
 #include "UI_build_stamp.h"
 #include "SystemConfig.h"
+#include "Crash/CrashLog.h"
 
 void enableMemSwap(bool enable);
 
@@ -906,8 +907,9 @@ void keyMsg(uint32_t key, int state) {
                     printf("enableMemSwap\n");
                     void enableMemSwap(bool enable);
                     if (ll_mem_swap_size() != 0u) {
-                        enableMemSwap(false);
                         config_set_enable_mem_swap(false);
+                        ll_power_off();
+                        return;
                     } else {
                         enableMemSwap(true);
                         config_set_enable_mem_swap(true);
@@ -1053,11 +1055,14 @@ void keyMsg(uint32_t key, int state) {
 static void checkFS() {
     uint32_t disp_off_y = DISPY + 2;
     FRESULT fres;
-    FATFS *fs = (FATFS *)pvPortMalloc(sizeof(FATFS));
     uint32_t keys = ll_vm_check_key() & 0xFFFF;
 
-    fres = f_mount(fs, FS_FLASH_PATH, 1);
-    if (fres != FR_OK) {
+    for (;;) {
+        fres = SystemFSInit();
+        if (fres == FR_OK) {
+            return;
+        }
+
         uidisp->draw_text(0, disp_off_y + 16 * 0, 16, 0, -1, "The flash is not initialized.");
         uidisp->draw_text(0, disp_off_y + 16 * 1, 16, 0, -1, "Press [F2] to format.");
 
@@ -1072,10 +1077,16 @@ static void checkFS() {
         uidisp->draw_text(0, disp_off_y + 16 * 5, 16, 0, -1, "Formatting...");
         uidisp->draw_text(0, disp_off_y + 16 * 6, 16, 0, -1, UI_FS_init3);
 
-        BYTE *work = (BYTE *)pvPortMalloc(FF_MAX_SS);
-        fres = f_mkfs(FS_FLASH_PATH, 0, work, FF_MAX_SS);
-        // printf("mkfs:%d\n", fres);
-        vPortFree(work);
+        fres = SystemFSFormat();
+        if (fres == FR_OK) {
+            return;
+        }
+
+        uidisp->draw_text(0, disp_off_y + 16 * 7, 16, 0, -1, "Formatting failed. Press [F2] to retry.");
+        while ((ll_vm_check_key() & 0xFFFF) == KEY_F2) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+        keys = 0;
     }
 }
 #define CONSH (DISPH / 8) /* 11 */
@@ -1240,15 +1251,12 @@ void getSuffix(TCHAR *ret, TCHAR *filename) {
 }
 
 void UI_Task(void *) {
-
-    config_init();
-
     uidisp = new UI_Display(LCD_PIX_W, LCD_PIX_H, ll_disp_put_area);
     mainw = new UI_Window(NULL, NULL, MAIN_WIN_TITLE, uidisp, 0, 0, LCD_PIX_W, LCD_PIX_H);
 
     checkFS();
-    
-    config_load();
+    config_init();
+    crash_log_init();
 
     UI_SetLang(config_get_language());
     

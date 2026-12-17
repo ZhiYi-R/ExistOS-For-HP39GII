@@ -1,79 +1,45 @@
 /**
  * @file System/Drivers/SystemFs.cpp
- * @brief Filesystem initialization
+ * @brief Filesystem initialization and formatting
  */
 
-#include <stdio.h>
+#include "SystemFs.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
 
+static FATFS *g_filesystem;
 
-#include "SysConf.h"
-
-#include "ff.h"
-
-
-//#include "lvgl.h"
-
-#include "debug.h"
-
-#include "SystemFs.h"
-#include "SystemUI.h"
-
-
-FATFS *fs;
-
-void SystemFSInit() {
-    uint32_t sel = 0;
-    int err  = 0;
-
-
-    FRESULT fres;
-    fs = static_cast<FATFS *>(pvPortMalloc(sizeof(FATFS)));
-
-
-/*
-    fres = f_mount(fs, FS_FLASH_PATH, 1);
-
-    printf("f_mount res:%d\n", fres);
-    if (fres != FR_OK) {
-        sprintf(textbuf, "Mount Fatfs Failed:-%d, would you like to format the flash?", fres);
-        sel = SystemUIMsgBox(NULL, textbuf, "Mount " FS_FLASH_PATH " Failed", SYSTEMUI_MSGBOX_BUTTON_CANCAL | SYSTEMUI_MSGBOX_BUTTON_OK);
-        if (sel == 0) {
-
-            lv_obj_t *spinner = lv_spinner_create(lv_scr_act(), 1000, 60);
-            lv_obj_set_size(spinner, 50, 50);
-            lv_obj_center(spinner);
-
-            BYTE *work = pvPortMalloc(FF_MAX_SS);
-            fres = f_mkfs(FS_FLASH_PATH, 0, work, FF_MAX_SS);
-            printf("mkfs:%d\n", fres);
-
-            lv_obj_del(spinner);
-
-            vPortFree(work);
-
-            if (fres == FR_OK) {
-                SystemUIMsgBox(NULL,"Format " FS_FLASH_PATH " Succeeded.", "Format", 0);
-            } else {
-                SystemUIMsgBox(NULL,"Format " FS_FLASH_PATH " Failed.", "Format", 0);
-            }
+FRESULT SystemFSInit(void) {
+    if (g_filesystem == nullptr) {
+        g_filesystem = static_cast<FATFS *>(pvPortMalloc(sizeof(FATFS)));
+        if (g_filesystem == nullptr) {
+            return FR_NOT_ENOUGH_CORE;
         }
-        goto mount_flash;
     }
 
-    */
-
-
-
-
+    return f_mount(g_filesystem, FS_FLASH_PATH, 1);
 }
 
+FRESULT SystemFSFormat(void) {
+    BYTE *work = static_cast<BYTE *>(pvPortMalloc(FF_MAX_SS));
+    if (work == nullptr) {
+        return FR_NOT_ENOUGH_CORE;
+    }
 
-void SystemFSDeInit() 
-{
+    FRESULT result = f_mkfs(FS_FLASH_PATH, nullptr, work, FF_MAX_SS);
+    vPortFree(work);
+    if (result != FR_OK) {
+        return result;
+    }
 
+    return SystemFSInit();
+}
 
-
+void SystemFSDeInit(void) {
+    if (g_filesystem != nullptr) {
+        f_mount(nullptr, FS_FLASH_PATH, 0);
+        vPortFree(g_filesystem);
+        g_filesystem = nullptr;
+    }
 }
