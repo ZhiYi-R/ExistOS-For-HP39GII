@@ -2,44 +2,36 @@
 
 [中文 README](./README.md)
 
-An open-source firmware project for the HP39GII calculator. This repository is the `ZhiYi-R/ExistOS-For-HP39GII` fork, based on the original ExistOS-Team project at <https://github.com/ExistOS-Team/ExistOS-For-HP39GII>.
+An open-source firmware project for the HP39GII calculator. `ZhiYi-R/ExistOS-For-HP39GII` is an experimental refactoring fork of [ExistOS-Team/ExistOS-For-HP39GII](https://github.com/ExistOS-Team/ExistOS-For-HP39GII).
 
-> **Important**: this is a research/refactoring branch, not a copy of the upstream stable line. Flashing custom firmware carries risk. Make sure you can accept data loss or a bricked device and keep a recovery path available.
+> **Important**: flashing custom firmware carries the risk of data loss or bricking the device. Back up important data and keep a recovery path available.
 
 ## Current branch status
 
-This fork currently focuses on:
+Main changes in this fork:
 
-- migrating the Bootloader/HAL towards C++20, type-safe generated registers, and static driver interfaces;
-- a zero-overhead C++ LLAPI facade on the System side;
-- building the KhiCAS GUI from source, including Chinese menu/help text;
-- generating a compact CJK glyph table from GNU Unifont at build time instead of shipping the old complete HZK font blob;
-- removal of the old standalone MicroPython app, Emu48, LittleFS, QuickLZ, and other legacy modules;
-- KhiCAS as the main user application;
-- the giac/GMP/libtommath CAS core is still linked from prebuilt binary libraries, so the firmware is not yet fully reproducible from source.
-
-This document describes the **current tree only**. Old documentation about the standalone MicroPython app, Emu48, old build paths, and `sys_signer` no longer applies.
+- Bootloader and HAL use C++20, a type-safe register model, and static driver classes;
+- System code calls LLAPI through inline C++ wrapper functions;
+- KhiCAS GUI is compiled from source with Chinese menu and command help text;
+- Build-time scripts generate a compact CJK glyph table from GNU Unifont and embed it in `.rodata`;
+- Standalone MicroPython, Emu48, LittleFS, and QuickLZ have been removed; KhiCAS is the built-in user application;
+- The giac/GMP/libtommath CAS core links prebuilt static libraries (`External/KhiCAS/libcas.libcpp`, `External/GMP/libgmp.libcpp`, and `External/LibTomMath/libtommath.libcpp`).
 
 ## Feature overview
 
-Implemented low-level functionality includes:
+Low-level and system features:
 
-- STMP3770 boot, clocks, interrupts, timers, RTC, and GPIO keyboard;
+- STMP3770 boot, clocks, interrupts, timers, RTC, and GPIO keyboard scanning;
 - 256-level grayscale LCD driver;
 - NAND/GPMI driver and dhara FTL;
 - FatFs filesystem;
 - FreeRTOS multitasking;
-- MMU virtual memory and ZRAM/compressed swap support;
-- USB MSC/CDC/HID composite functionality;
-- USB mass-storage mode;
+- MMU virtual memory and ZRAM compressed swap (experimental);
+- USB CDC serial debug console and USB MSC mass-storage mode;
 - LLAPI/SWI system service interface;
-- the KhiCAS computer-algebra application.
+- KhiCAS computer-algebra application.
 
-Experimental or limited functionality:
-
-- USB NiMH battery charging: **disabled at compile time by default**; see “USB charging” below;
-- memory swap/compression is still experimental;
-- newer GCC versions can compile the tree, but GCC ARM Embedded 10.3 remains the recommended baseline for on-device OSLoader validation.
+USB NiMH battery charging is disabled at compile time by default (see “USB charging” below).
 
 ## Build
 
@@ -81,7 +73,7 @@ Recommended GCC ARM Embedded 10.3 download:
 https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2
 ```
 
-Add its `bin` directory to `PATH`. Newer `arm-none-eabi-gcc` releases usually compile the tree, but boot/MMU/bare-metal linking behavior on hardware should still be validated against the 10.3 build.
+Add its `bin` directory to `PATH`. CI builds with GCC ARM Embedded 10.3-2021.10, which is the validated toolchain baseline for hardware testing.
 
 ### Get the source
 
@@ -133,9 +125,9 @@ cmake --build build --target check-mmu-asm
 
 Where:
 
-- `reg_verify` compiles the static assertions for the typed register model;
-- `check-memory-layout` verifies that `sys.elf` `.data/.bss` does not overlap the fixed KhiCAS memory range `0x02000000..0x02007FFF`, and that the System ELF has no RWX LOAD segment;
-- `check-mmu-asm` verifies that the OSLoader CP15 c1/c2 read-modify-write sequence and the ARM926EJ-S required-one bits do not regress.
+- `reg_verify` compiles the `static_assert` checks for the typed register model;
+- `check-memory-layout` verifies that `sys.elf` `.data`/`.bss` does not overlap the fixed KhiCAS range `0x02000000..0x02007FFF` and that `sys.elf` has no writable+executable (`RWX`) `LOAD` segment;
+- `check-mmu-asm` verifies the OSLoader CP15 c1/c2 read-modify-write sequences and ARM926EJ-S CP15 c1 SBO bits (`[6:3]`).
 
 On non-Windows hosts you can also validate the host flashing tool:
 
@@ -257,11 +249,11 @@ Enter the `ON + F5` menu in OSLoader or ExistOS and choose full-chip erase. **Th
 
 ## Developer notes
 
-- The fixed memory layout is part of the System/KhiCAS ABI: `0x02000000..0x02007FFF` is reserved for the KhiCAS 1bpp screen buffer and giac `tab16/tab24/tab48`; System `.data/.bss` currently starts at `0x02008000`. Do not move these ranges without updating the linker script and checks together.
-- `Scripts/check_memory_layout.py` is the host-side regression check for that layout.
-- The KhiCAS CAS core still uses prebuilt libraries: `External/KhiCAS/libcas.libcpp`, `External/GMP/libgmp.libcpp`, and `External/LibTomMath/libtommath.libcpp`.
-- `Tests/host` still contains test sources written for the old directory layout and does not represent the current effective test coverage. Treat the CMake build, `reg_verify`, `check-memory-layout`, and `check-mmu-asm` as the minimum quality gate.
-- `default.nix`/`shell.nix` have been statically updated for the current dependencies, but they have no Nix CI or local validation coverage yet; verify them separately before relying on them.
+- The fixed memory layout is part of the System/KhiCAS ABI: `0x02000000..0x02007FFF` is reserved for the KhiCAS 1bpp screen buffer and giac `tab16`/`tab24`/`tab48`; System `.data`/`.bss` starts at `0x02008000`. Keep `Script/sys_ld.script.in` and `Scripts/check_memory_layout.py` aligned when changing these ranges.
+- `Scripts/check_memory_layout.py` validates the ELF memory layout on the build host.
+- The KhiCAS CAS core links prebuilt libraries: `External/KhiCAS/libcas.libcpp`, `External/GMP/libgmp.libcpp`, and `External/LibTomMath/libtommath.libcpp`.
+- `Tests/host` contains stale host tests targeting the retired directory layout, LittleFS, and `sys_signer`. Current build and static verification rely on the CMake build, `reg_verify`, `check-memory-layout`, and `check-mmu-asm`.
+- `default.nix` and `shell.nix` declare the current build dependencies for Nix.
 
 ## Contributors
 

@@ -2,44 +2,36 @@
 
 [English README](./README_en.md)
 
-一个面向 HP39GII 的开源固件项目。本仓库是 `ZhiYi-R/ExistOS-For-HP39GII` fork，基于 ExistOS-Team 原项目继续实验；上游项目地址为 <https://github.com/ExistOS-Team/ExistOS-For-HP39GII>。
+一个面向 HP39GII 的开源固件项目。本仓库 `ZhiYi-R/ExistOS-For-HP39GII` 是基于 [ExistOS-Team/ExistOS-For-HP39GII](https://github.com/ExistOS-Team/ExistOS-For-HP39GII) 的实验性重构分支。
 
-> **重要提示**：这是一个研究/重构分支，不是上游稳定版本的简单复制。刷写自定义固件有风险，请先确认自己能够承受设备变砖、数据丢失等后果，并保留恢复手段。
+> **重要提示**：刷写自定义固件存在设备变砖和数据丢失风险，操作前请保留恢复手段并备份重要数据。
 
 ## 当前分支状态
 
-本 fork 当前的主要特点是：
+本分支主要包含以下改动：
 
-- Bootloader/HAL 正在向 C++20、类型安全寄存器模型和静态驱动接口迁移；
-- System 侧使用零开销 C++ LLAPI facade；
-- KhiCAS GUI 从源码编译，并包含中文菜单/帮助文本；
-- CJK 字形不再依赖旧的完整 HZK 字库二进制，而是在构建时从 GNU Unifont 生成压缩字形表；
-- MicroPython 独立应用、Emu48、LittleFS、QuickLZ 等旧模块已经移除；
-- 目前系统应用主要是 KhiCAS；
-- giac/GMP/libtommath 的 CAS 核心仍以预编译二进制库形式链接，尚不能完全从源码复现。
-
-因此，本文档只描述**当前仓库的真实状态**。旧版本 README 中关于 MicroPython 独立应用、Emu48、旧构建目录和 sys_signer 的内容已不再适用。
+- Bootloader 与 HAL 使用 C++20、类型安全寄存器模型和静态驱动类；
+- System 端通过内联 C++ 包装接口调用 LLAPI；
+- KhiCAS GUI 从源码编译，菜单与命令帮助已汉化；
+- 构建时从 GNU Unifont 生成紧凑的 CJK 字形表，嵌入固件只读数据段；
+- 移除独立的 MicroPython 应用、Emu48、LittleFS 与 QuickLZ，目前内置用户应用为 KhiCAS；
+- giac/GMP/libtommath 的 CAS 核心仍链接预编译静态库（`External/KhiCAS/libcas.libcpp`、`External/GMP/libgmp.libcpp`、`External/LibTomMath/libtommath.libcpp`）。
 
 ## 功能概览
 
-已实现的主要底层功能包括：
+底层与系统功能：
 
-- STMP3770 启动、时钟、中断、定时器、RTC 和 GPIO 键盘；
+- STMP3770 启动引导、时钟、中断、定时器、RTC 与 GPIO 键盘扫描；
 - 256 级灰度 LCD 驱动；
-- NAND/GPMI 驱动和 dhara FTL；
+- NAND/GPMI 驱动与 dhara FTL；
 - FatFs 文件系统；
-- FreeRTOS 多任务；
-- MMU 虚拟内存、ZRAM/压缩交换支持；
-- USB MSC/CDC/HID 复合功能；
-- USB 大容量存储模式；
+- FreeRTOS 多任务调度；
+- MMU 虚拟内存与 ZRAM 压缩交换（实验性）；
+- USB CDC 调试串口与 USB MSC 大容量存储模式；
 - LLAPI/SWI 系统服务接口；
-- KhiCAS 代数计算应用。
+- KhiCAS 符号计算应用。
 
-实验性/受限功能：
-
-- USB 镍氢电池充电：**默认编译为关闭**，详见下文“USB 充电”；
-- 内存交换/压缩：仍属于实验性功能；
-- 新版 GCC 可以完成编译，但 OSLoader 实机运行仍建议以 GCC ARM Embedded 10.3 为基准验证。
+USB 镍氢电池充电默认在编译期关闭，需显式开启（见下文“USB 充电”）。
 
 ## 构建
 
@@ -81,7 +73,7 @@ Windows 需要安装 ARM GCC、CMake、Ninja 和 uv，并确保它们在 `PATH` 
 https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2
 ```
 
-然后将其 `bin` 目录加入 `PATH`。新版 `arm-none-eabi-gcc` 通常也能完成编译，但启动/MMU/裸机链接相关的实机行为仍应以 10.3 构建为准。
+然后将其 `bin` 目录加入 `PATH`。CI 使用 GCC ARM Embedded 10.3-2021.10 构建并在实机上以该工具链版本作为验证基准。
 
 ### 获取源码
 
@@ -133,9 +125,9 @@ cmake --build build --target check-mmu-asm
 
 其中：
 
-- `reg_verify` 编译类型化寄存器模型的静态断言；
-- `check-memory-layout` 检查 `sys.elf` 的 `.data/.bss` 不与 KhiCAS 固定内存区 `0x02000000..0x02007FFF` 重叠，并检查 System ELF 不存在 RWX LOAD 段；
-- `check-mmu-asm` 检查 OSLoader 中 CP15 c1/c2 的读-改-写序列和 ARM926EJ-S 必需保留位没有回归。
+- `reg_verify` 编译类型化寄存器模型的 `static_assert` 自检；
+- `check-memory-layout` 检查 `sys.elf` 的 `.data`/`.bss` 不与 KhiCAS 固定内存区 `0x02000000..0x02007FFF` 重叠，并检查 `sys.elf` 不含同时可写可执行的 `LOAD` 段；
+- `check-mmu-asm` 检查 OSLoader 中 CP15 c1/c2 的读-改-写序列以及 ARM926EJ-S CP15 c1 必须置 1 的控制位（SBO，`[6:3]`）。
 
 非 Windows 平台还可以单独验证主机刷写工具：
 
@@ -257,11 +249,11 @@ cmake --build build-charging --parallel
 
 ## 开发者说明
 
-- 固定内存布局是 System/KhiCAS 的 ABI 约束：`0x02000000..0x02007FFF` 保留给 KhiCAS 1bpp 屏幕缓冲和 giac `tab16/tab24/tab48`，System `.data/.bss` 当前从 `0x02008000` 开始；不要在不检查链接脚本的情况下移动这些区域。
-- `Scripts/check_memory_layout.py` 是防止该布局回归的 host-side 检查。
-- KhiCAS CAS 核心目前仍使用预编译库：`External/KhiCAS/libcas.libcpp`、`External/GMP/libgmp.libcpp` 和 `External/LibTomMath/libtommath.libcpp`。
-- `Tests/host` 中仍存在一些面向旧目录结构的测试源码，不能代表当前树的有效测试状态；请以当前 CMake 构建、`reg_verify`、`check-memory-layout` 和 `check-mmu-asm` 为最低质量门。
-- `default.nix`/`shell.nix` 已按当前依赖做静态修正，但当前没有 Nix CI 或本机验证记录；正式使用前请在 Nix 环境中单独验证。
+- 固定内存布局属于 System 与 KhiCAS 的 ABI 约定：`0x02000000..0x02007FFF` 保留给 KhiCAS 1bpp 屏幕缓冲和 giac `tab16`/`tab24`/`tab48`，System `.data`/`.bss` 从 `0x02008000` 开始；修改该区域需同步更新 `Script/sys_ld.script.in` 与 `Scripts/check_memory_layout.py`。
+- `Scripts/check_memory_layout.py` 用于在构建主机上回归检查上述 ELF 内存布局。
+- KhiCAS CAS 核心目前链接预编译库：`External/KhiCAS/libcas.libcpp`、`External/GMP/libgmp.libcpp` 和 `External/LibTomMath/libtommath.libcpp`。
+- `Tests/host` 中的旧主机测试源码对应早期目录结构与 LittleFS/`sys_signer` 模块，已失效；当前的构建与静态检查以 CMake 编译、`reg_verify`、`check-memory-layout` 和 `check-mmu-asm` 为准。
+- 仓库提供 `default.nix` 和 `shell.nix` 以声明当前构建依赖。
 
 ## 贡献者
 
