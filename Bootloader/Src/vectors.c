@@ -178,7 +178,10 @@ void volatile arm_do_swi(uint32_t SWINum, uint32_t *pRegFrame) {
         case LL_FAST_SWI_MEM_ENABLE_SWAP: {
 #if SEPARATE_VMM_CACHE
             extern bool mem_swap_enable;
-            mem_swap_enable = pRegFrame[0 + 2];
+            /* Swap backing pages and heap allocations remain live until reboot. */
+            if (pRegFrame[0 + 2] != 0u) {
+                mem_swap_enable = true;
+            }
 #endif
             break;
         }

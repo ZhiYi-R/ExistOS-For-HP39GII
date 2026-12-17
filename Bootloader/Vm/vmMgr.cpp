@@ -76,6 +76,9 @@ static inline uint32_t mapList_AddPartitionMap(int part, uint32_t perm, uint32_t
 static inline MapList_t *mapList_findVirtAddrInWhichMap(uint32_t Addr)
 {
     MapList_t *chain = maplist;
+    if (chain == NULL) {
+        return NULL;
+    }
 
     if(  (Addr >= chain->VMemStartAddr) && (Addr < (chain->VMemStartAddr + chain->memSize))  ){
          return chain;
@@ -199,6 +202,9 @@ static void taskAccessFaultAddr(pageFaultInfo_t *info, const char *res) {
     case FSR_SWAP_NOTENABLE:
         VM_Unconscious(info->FaultTask, "[SWAP NOT ENABLE]", info->FaultMemAddr);
         break;    
+    case FSR_FTL_IO:
+        VM_Unconscious(info->FaultTask, "[FLASH I/O ERROR]", info->FaultMemAddr);
+        break;
     default:
         VM_Unconscious(info->FaultTask, "[???]", info->FaultMemAddr);
         break;
@@ -414,9 +420,15 @@ static inline int save_cache_page(CachePageInfo_t *cache_page) {
         } else {
             // printf("TO SWAP AREA\n");
             if (mem_swap_enable) {
-                Ftl::readSector(cache_page->onSector, 1, (uint8_t *)compress_buffer);
+                ret = Ftl::readSector(cache_page->onSector, 1, (uint8_t *)compress_buffer);
+                if (ret != 0) {
+                    return -4;
+                }
                 memcpy((void *)((uint32_t)compress_buffer + cache_page->sectorOffset), (uint8_t *)cache_page->PageOnPhyAddr, PAGE_SIZE);
-                Ftl::writeSector(cache_page->onSector, 1, (uint8_t *)compress_buffer);
+                ret = Ftl::writeSector(cache_page->onSector, 1, (uint8_t *)compress_buffer);
+                if (ret != 0) {
+                    return -4;
+                }
 
             } else {
                 printf("SWAP IS NOT ENABLE!!\n");
@@ -543,6 +555,33 @@ bool __attribute__((target("thumb"))) vmMgr_checkAddressValid(uint32_t address, 
         }
     }
     return false;
+}
+
+bool __attribute__((target("thumb"))) vmMgr_checkAddressRangeValid(
+    uint32_t address, uint32_t size, uint32_t perm) {
+    if (size == 0u || size - 1u > UINT32_MAX - address) {
+        return false;
+    }
+
+    const uint32_t last_address = address + size - 1u;
+    if (address < MEMORY_SIZE) {
+        return last_address < MEMORY_SIZE;
+    }
+
+#if (VMRAM_USE_FTL == 0)
+    if ((address >= VM_RAM_BASE) &&
+        (last_address < VM_RAM_BASE + VM_RAM_SIZE_NONE_FTL)) {
+        return true;
+    }
+#endif
+
+    MapList_t *map = mapList_findVirtAddrInWhichMap(address);
+    if ((map == NULL) || ((map->perm & perm) != perm)) {
+        return false;
+    }
+
+    return (last_address >= map->VMemStartAddr) &&
+           (last_address - map->VMemStartAddr < map->memSize);
 }
 
 // volatile uint8_t m_test_read;
@@ -750,6 +789,11 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                             currentFault.FSR = FSR_SWAP_NOTENABLE;
                             taskAccessFaultAddr(&currentFault, "SWAP NOT ENABLE");
                             break;
+                        }else if(ret == -4)
+                        {
+                            currentFault.FSR = FSR_FTL_IO;
+                            taskAccessFaultAddr(&currentFault, "SWAP PAGE WRITE FAILED");
+                            break;
                         }
                         if (CachePageVRAMCur->mapToVirtAddr) {
                             mmu_unmap_page(CachePageVRAMCur->mapToVirtAddr);
@@ -799,7 +843,13 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                             }
                         } else {
                             if (mem_swap_enable) {
-                                Ftl::readSector(CachePageVRAMCur->onSector, 1, (uint8_t *)compress_buffer);
+                                int read_result = Ftl::readSector(
+                                    CachePageVRAMCur->onSector, 1, (uint8_t *)compress_buffer);
+                                if (read_result != 0) {
+                                    currentFault.FSR = FSR_FTL_IO;
+                                    taskAccessFaultAddr(&currentFault, "SWAP PAGE READ FAILED");
+                                    break;
+                                }
                                 memcpy((uint8_t *)CachePageVRAMCur->PageOnPhyAddr, (void *)((uint32_t)compress_buffer + CachePageVRAMCur->sectorOffset), PAGE_SIZE);
 
                             } else {

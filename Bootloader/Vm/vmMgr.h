@@ -33,6 +33,7 @@
 #define    FSR_INST_FETCH               5
 #define    FSR_ZRAM_OOM                 6
 #define    FSR_SWAP_NOTENABLE           7
+#define    FSR_FTL_IO                   8
 #define    FSR_UNKNOWN                  0xF
 
 typedef struct pageFaultInfo_t
@@ -59,6 +60,7 @@ uint32_t vmMgr_LoadPageGetPAddr(uint32_t vaddr);
 //int vmMgr_unlockMap(uint32_t vaddr);
 uint8_t *VMMGR_GetCacheAddress(void);
 bool vmMgr_checkAddressValid(uint32_t address, uint32_t perm);
+bool vmMgr_checkAddressRangeValid(uint32_t address, uint32_t size, uint32_t perm);
 void vmMgr_ReleaseAllPage();
 
 void zram_info(uint32_t *free, uint32_t *total);

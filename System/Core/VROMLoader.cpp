@@ -74,7 +74,7 @@ int VROMLoaderCreateFileMap(FIL *f, uint32_t inFileStart, uint32_t memAddress, u
     {
         UINT br = 0;
         f_lseek(f, inFileStart);
-        f_read(f, (void *)memAddress, mapSize, &br);
+        f_read(f, (void *)(uintptr_t)memAddress, mapSize, &br);
         f_lseek(f, 0);
     }
 
@@ -128,7 +128,7 @@ int VROMIRQLoad(uint32_t vaddr) {
     VROMMapInfo_t *map = findMappedMap(vaddr);
     if (map && (vaddr + MEM_PAGE_SIZE <= map->map_vm_addr + map->map_size)) {
         f_lseek(map->map_f, vaddr - map->map_vm_addr + map->map_file_start);
-        f_read(map->map_f, (uint8_t *)vaddr, MEM_PAGE_SIZE, &br);
+        f_read(map->map_f, (uint8_t *)(uintptr_t)vaddr, MEM_PAGE_SIZE, &br);
         return 0;
     }
 

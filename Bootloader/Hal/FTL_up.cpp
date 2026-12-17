@@ -182,7 +182,17 @@ bool Ftl::isInited() {
 }
 
 void Ftl::clearAllSector() {
-    dhara_map_clear(&st.ftlMap);
+    if (!isInited()) {
+        return;
+    }
+
+    FTL_Operates operation{};
+    operation.opa = FTL_CLEAR;
+    operation.task = xTaskGetCurrentTaskHandle();
+    xTaskNotifyStateClear(NULL);
+    xQueueSend(st.opQueue, &operation, portMAX_DELAY);
+    uint32_t result = 0;
+    xTaskNotifyWait(0, 0xFFFFFFFF, &result, portMAX_DELAY);
 }
 
 int Ftl::mapInit() {
@@ -203,6 +213,9 @@ int Ftl::init() {
     int ret = 0;
 
     st.opQueue = xQueueCreate(32, sizeof(FTL_Operates));
+    if (st.opQueue == nullptr) {
+        return -1;
+    }
     // FTLLockEventGroup = xEventGroupCreate();
 
     while (!Mtd::isDeviceInited()) {
@@ -233,6 +246,8 @@ int Ftl::init() {
         pFTLStatus = 0;
     */
 
+    // A freshly erased NAND has no journal to resume yet, but map_init still
+    // leaves a valid map that Dhara can populate on the first write.
     st.inited = true;
 
     return ret;
@@ -243,6 +258,7 @@ void Ftl::task() {
     int ret = 0;
     while (1) {
         if (xQueueReceive(st.opQueue, &st.curOpa, portMAX_DELAY) == pdTRUE) {
+            ret = 0;
             switch (st.curOpa.opa) {
             case FTL_SECTOR_READ:
                 for (int i = 0; i < st.curOpa.num; i++) {
@@ -298,6 +314,11 @@ void Ftl::task() {
                 xTaskNotify(st.curOpa.task, ret, eSetValueWithOverwrite);
                 break;
 
+            case FTL_CLEAR:
+                dhara_map_clear(&st.ftlMap);
+                xTaskNotify(st.curOpa.task, 0, eSetValueWithOverwrite);
+                break;
+
             default:
                 break;
             }
@@ -308,11 +329,11 @@ void Ftl::task() {
 }
 
 int Ftl::getSectorCount() {
-    return dhara_map_capacity(&st.ftlMap);
+    return isInited() ? static_cast<int>(dhara_map_capacity(&st.ftlMap)) : 0;
 }
 
 int Ftl::getSectorSize() {
-    return st.mtdinfo->PageSize_B;
+    return st.mtdinfo != nullptr ? static_cast<int>(st.mtdinfo->PageSize_B) : 0;
 }
 
 int Ftl::readSector(uint32_t sector, uint32_t num, uint8_t *buf) {
@@ -324,7 +345,10 @@ int Ftl::readSector(uint32_t sector, uint32_t num, uint8_t *buf) {
         return -1;
     }
 
-    if (sector + num > st.maxFtlPages) {
+    if (num == 0) {
+        return 0;
+    }
+    if ((buf == nullptr) || (sector > st.maxFtlPages) || (num > st.maxFtlPages - sector)) {
         INFO("sector + num > max_ftl_pages, %u, %u, %u\n", sector, num, st.maxFtlPages);
         return -1;
     }
@@ -349,7 +373,10 @@ int Ftl::writeSector(uint32_t sector, uint32_t num, uint8_t *buf) {
         return -1;
     }
 
-    if (sector + num > st.maxFtlPages) {
+    if (num == 0) {
+        return 0;
+    }
+    if ((buf == nullptr) || (sector > st.maxFtlPages) || (num > st.maxFtlPages - sector)) {
         return -1;
     }
 
@@ -379,6 +406,9 @@ int Ftl::trimSector(uint32_t sector) {
         INFO("FTL Not Inited.\n");
         return -1;
     }
+    if (sector >= st.maxFtlPages) {
+        return -1;
+    }
 
     newOpa.opa = FTL_SECTOR_TRIM;
     newOpa.sector = sector;
@@ -400,35 +430,19 @@ int Ftl::trimSector(uint32_t sector) {
 }
 
 int Ftl::sync() {
-    //FTL_Operates newOpa;
-    dhara_error_t err;
-    int ret = 0;
-
-    int retVal = 0;
     if (!isInited()) {
         return -1;
     }
 
-    ret = dhara_map_sync(&st.ftlMap, &err);
-    if (ret) {
-        FTL_WARN("FTL SYNC FAIL:%d,%s\n", ret, dhara_strerror(err));
-    }
-    INFO("Sync.\n");
-    return ret;
+    FTL_Operates operation{};
+    operation.opa = FTL_SYNC;
+    operation.task = xTaskGetCurrentTaskHandle();
+    xTaskNotifyStateClear(NULL);
+    xQueueSend(st.opQueue, &operation, portMAX_DELAY);
 
-    /*
-        newOpa.opa = FTL_SYNC;
-        newOpa.task = xTaskGetCurrentTaskHandle();
-        //newOpa.BLock = FTL_getLock();
-        //newOpa.StatusBuf = FTL_GetStatusBuf();
-        xTaskNotifyStateClear(NULL);
-        xQueueSend(FTL_Operates_Queue, &newOpa, portMAX_DELAY);
-
-
-        xTaskNotifyWait(0, 0xFFFFFFFF, (uint32_t *)&retVal, portMAX_DELAY);
-    */
-
-    return retVal;
+    int result = 0;
+    xTaskNotifyWait(0, 0xFFFFFFFF, (uint32_t *)&result, portMAX_DELAY);
+    return result;
 }
 
 PartitionInfo_t *Ftl::getPartitionInfo() {

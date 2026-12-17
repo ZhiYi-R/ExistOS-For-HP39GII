@@ -19,6 +19,7 @@
 
 #include "llapi.h"
 #include "llapi_code.h"
+#include "flash_range.h"
 
 #include "debug.h"
 
@@ -499,47 +500,66 @@ void __attribute__((target("thumb"))) LLAPI_Task_thumb_entry() {
             } break;
 
             case LL_SWI_FLASH_PAGE_READ: { // start page, pages, buf
-                int ret = 0;
+                int ret = -1;
                 uint32_t spage = currentCall.para0;
                 uint32_t pages = currentCall.para1;
                 uint32_t *buffer = (uint32_t *)currentCall.para2;
-                if ((!vmMgr_checkAddressValid(currentCall.para2, PERM_R)) ||
-                    (!vmMgr_checkAddressValid(currentCall.para2 + (currentCall.para1 + 1) * 2048 - 1, PERM_R))) {
+                if (pages == 0u) {
+                    *currentCall.pRet = 0;
                     break;
                 }
+
+                const uint32_t total_pages = static_cast<uint32_t>(Ftl::getSectorCount());
+                if ((pages > UINT32_MAX / 2048u) ||
+                    !flash_data_range_valid(spage, pages, FLASH_FTL_DATA_SECTOR, total_pages) ||
+                    !vmMgr_checkAddressRangeValid(currentCall.para2, pages * 2048u, PERM_W)) {
+                    *currentCall.pRet = -1;
+                    break;
+                }
+
                 LLAPI_INFO("VM Read:%d, pages:%d, buf:%08x\n", currentCall.para0, currentCall.para1, currentCall.para2);
+                ret = 0;
                 while (pages) {
                     ret = Ftl::readSector(FLASH_FTL_DATA_SECTOR + spage, 1, (uint8_t *)data_page_buffer);
+                    if (ret != 0) {
+                        INFO("LL_SWI_FLASH_PAGE_READ FAIL:%d\n", ret);
+                        break;
+                    }
                     memcpy(buffer, data_page_buffer, 2048);
                     buffer += (2048 / sizeof(uint32_t));
                     spage++;
                     pages--;
-                    if (ret) {
-                        INFO("LL_SWI_FLASH_PAGE_READ FAIL:%d\n", ret);
-                        *currentCall.pRet = ret;
-                        break;
-                    }
                 }
                 *currentCall.pRet = ret;
             } break;
 
             case LL_SWI_FLASH_PAGE_WRITE: { // start page, pages, buf
-                int ret = 0;
+                int ret = -1;
                 uint32_t spage = currentCall.para0;
                 uint32_t pages = currentCall.para1;
                 uint32_t *buffer = (uint32_t *)currentCall.para2;
-                if ((!vmMgr_checkAddressValid(currentCall.para2, PERM_R)) ||
-                    (!vmMgr_checkAddressValid(currentCall.para2 + (currentCall.para1 + 1) * 2048 - 1, PERM_R))) {
+                if (pages == 0u) {
+                    *currentCall.pRet = 0;
                     break;
                 }
+
+                const uint32_t total_pages = static_cast<uint32_t>(Ftl::getSectorCount());
+                if ((pages > UINT32_MAX / 2048u) ||
+                    !flash_data_range_valid(spage, pages, FLASH_FTL_DATA_SECTOR, total_pages) ||
+                    !vmMgr_checkAddressRangeValid(currentCall.para2, pages * 2048u, PERM_R)) {
+                    *currentCall.pRet = -1;
+                    break;
+                }
+
                 LLAPI_INFO("VM Write:%d, pages:%d, buf:%08x\n", currentCall.para0, currentCall.para1, currentCall.para2);
+                ret = 0;
                 while (pages) {
                     memcpy(data_page_buffer, buffer, 2048);
                     ret = Ftl::writeSector(FLASH_FTL_DATA_SECTOR + spage, 1, (uint8_t *)data_page_buffer);
                     buffer += (2048 / sizeof(uint32_t));
                     spage++;
                     pages--;
-                    if (ret) {
+                    if (ret != 0) {
                         INFO("LL_SWI_FLASH_PAGE_WRITE FAIL:%d\n", ret);
                         *currentCall.pRet = ret;
                         break;
@@ -549,11 +569,18 @@ void __attribute__((target("thumb"))) LLAPI_Task_thumb_entry() {
             } break;
 
             case LL_SWI_FLASH_PAGE_TRIM: {
-                Ftl::trimSector(FLASH_FTL_DATA_SECTOR + currentCall.para0);
+                const uint32_t total_pages = static_cast<uint32_t>(Ftl::getSectorCount());
+                if (flash_data_range_valid(currentCall.para0, 1,
+                                           FLASH_FTL_DATA_SECTOR, total_pages)) {
+                    Ftl::trimSector(FLASH_FTL_DATA_SECTOR + currentCall.para0);
+                }
             } break;
 
             case LL_SWI_FLASH_PAGE_NUM: {
-                *currentCall.pRet = Ftl::getSectorCount() - FLASH_FTL_DATA_SECTOR;
+                const int total_pages = Ftl::getSectorCount();
+                *currentCall.pRet = total_pages > FLASH_FTL_DATA_SECTOR
+                                        ? static_cast<uint32_t>(total_pages - FLASH_FTL_DATA_SECTOR)
+                                        : 0u;
             } break;
 
             case LL_SWI_FLASH_PAGE_SIZE_B: {
