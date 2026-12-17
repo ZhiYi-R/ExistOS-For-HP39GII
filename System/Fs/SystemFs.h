@@ -5,15 +5,18 @@
 
 #pragma once
 
-#include "ff.h"
-
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-FRESULT SystemFSInit(void);
-FRESULT SystemFSFormat(void);
+
+void SystemFSInit(void);
 void SystemFSDeInit(void);
+void *GetFsObj(void);
+bool SystemFSIsMounted(void);
+void SystemFSSetMounted(bool mounted);
+
 #ifdef __cplusplus
 }
 #endif
@@ -23,4 +26,3 @@ void SystemFSDeInit(void);
 
 #define FS_SYSTEM_PATH       "System"
 #define FS_FONTS_PATH        "fonts"
-

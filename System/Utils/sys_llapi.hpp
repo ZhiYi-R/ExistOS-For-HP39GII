@@ -47,11 +47,19 @@ LL_FWD std::uint32_t time_ms() { return ll_get_time_ms(); }
 LL_FWD void vm_sleep_ms(std::uint32_t ms) { ll_vm_sleep_ms(ms); }
 
 LL_FWD std::uint32_t vm_check_key() { return ll_vm_check_key(); }
+LL_FWD std::uint32_t vm_pop_key() { return ll_vm_pop_key(); }
+LL_FWD bool vm_is_key_down(std::uint32_t key) { return ll_vm_is_key_down(key) != 0U; }
 LL_FWD void set_keyboard(bool enable_report) { ll_set_keyboard(enable_report); }
 
 /// Area bounds (x0, y0, x1, y1) are inclusive.
 LL_FWD void disp_flush(std::span<std::uint8_t> vram, Rect area) {
     ll_disp_put_area(vram.data(), area.x0, area.y0, area.x1, area.y1);
+}
+LL_FWD void disp_flush_4bpp(std::span<const std::uint8_t> fb4bpp, Rect area) {
+    ll_disp_put_area_4bpp(fb4bpp.data(), area.x0, area.y0, area.x1, area.y1);
+}
+LL_FWD void disp_set_contrast(std::uint32_t contrast) {
+    ll_disp_set_contrast(contrast);
 }
 LL_FWD void disp_set_indicator(int indicate_bit, int bat_int) {
     ll_disp_set_indicator(indicate_bit, bat_int);
@@ -84,7 +92,7 @@ LL_FWD int flash_page_write(std::uint32_t start_page, std::uint32_t pages,
                             std::span<const std::uint8_t> buffer) {
     return ll_flash_page_write(start_page, pages, const_cast<std::uint8_t *>(buffer.data()));
 }
-LL_FWD void flash_sync() { ll_flash_sync(); }
+LL_FWD int flash_sync() { return ll_flash_sync(); }
 LL_FWD std::uint32_t flash_pages() { return ll_flash_get_pages(); }
 LL_FWD std::uint32_t flash_page_size() { return ll_flash_get_page_size(); }
 

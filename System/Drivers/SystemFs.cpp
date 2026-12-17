@@ -1,45 +1,62 @@
 /**
  * @file System/Drivers/SystemFs.cpp
- * @brief Filesystem initialization and formatting
+ * @brief Filesystem initialization and mount state
  */
 
-#include "SystemFs.h"
+#include <stdio.h>
+#include <stdbool.h>
 
 #include "FreeRTOS.h"
 #include "task.h"
 
-static FATFS *g_filesystem;
+#include "SysConf.h"
+#include "sys_llapi.h"
 
-FRESULT SystemFSInit(void) {
-    if (g_filesystem == nullptr) {
-        g_filesystem = static_cast<FATFS *>(pvPortMalloc(sizeof(FATFS)));
-        if (g_filesystem == nullptr) {
-            return FR_NOT_ENOUGH_CORE;
-        }
-    }
+#if FS_TYPE == FS_FATFS
+    #include "ff.h"
+#else
+    #error "Only FatFs is supported"
+#endif
 
-    return f_mount(g_filesystem, FS_FLASH_PATH, 1);
+#include "SystemFs.h"
+
+static volatile bool g_fs_mounted = false;
+static FATFS g_fatfs;
+
+extern "C" {
+
+void *GetFsObj(void) {
+    return static_cast<void *>(&g_fatfs);
 }
 
-FRESULT SystemFSFormat(void) {
-    BYTE *work = static_cast<BYTE *>(pvPortMalloc(FF_MAX_SS));
-    if (work == nullptr) {
-        return FR_NOT_ENOUGH_CORE;
-    }
+bool SystemFSIsMounted(void) {
+    return g_fs_mounted;
+}
 
-    FRESULT result = f_mkfs(FS_FLASH_PATH, nullptr, work, FF_MAX_SS);
-    vPortFree(work);
-    if (result != FR_OK) {
-        return result;
-    }
+void SystemFSSetMounted(bool mounted) {
+    g_fs_mounted = mounted;
+}
 
-    return SystemFSInit();
+void SystemFSInit(void) {
+    if (g_fs_mounted) {
+        return;
+    }
+    FRESULT fres = f_mount(&g_fatfs, FS_FLASH_PATH, 1);
+    if (fres == FR_OK) {
+        g_fs_mounted = true;
+        printf("FATFS mounted successfully.\n");
+    } else {
+        g_fs_mounted = false;
+        printf("FATFS initial mount returned %d (UI checkFS will handle format).\n", static_cast<int>(fres));
+    }
 }
 
 void SystemFSDeInit(void) {
-    if (g_filesystem != nullptr) {
-        f_mount(nullptr, FS_FLASH_PATH, 0);
-        vPortFree(g_filesystem);
-        g_filesystem = nullptr;
+    if (g_fs_mounted) {
+        (void)f_mount(NULL, FS_FLASH_PATH, 0);
+        (void)ll_flash_sync();
+        g_fs_mounted = false;
     }
 }
+
+}  // extern "C"

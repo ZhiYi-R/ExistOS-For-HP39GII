@@ -1,6 +1,6 @@
 /**
  * @file System/UI/Core/cjk_font.h
- * @brief Compile-time CJK glyph lookup: UTF-8 code point -> 16x16 bitmap.
+ * @brief Compile-time CJK glyph lookup: UTF-8 code point -> 16x16 (1bpp) or 12x12 (4bpp AA).
  *
  * Uses the generated cjk_font_data.h table (Scripts/gen_cjk_font.py) to build
  * a compile-time open-addressing hash table in .rodata for O(1) lookup.
@@ -42,7 +42,7 @@ constexpr unsigned hash_cp(uint32_t cp) {
 
 struct Slot {
     uint32_t cp;   ///< stored code point (0 = empty)
-    int16_t idx;   ///< index into CJK_GLYPHS, or -1 if empty
+    int16_t idx;   ///< index into CJK_GLYPHS / CJK_GLYPHS_12, or -1 if empty
 };
 
 /// Build the open-addressing table from CJK_CODEPOINTS at compile time.
@@ -70,7 +70,7 @@ constexpr int glyph_index(uint32_t cp) {
     for (unsigned probes = 0; probes < CAP; ++probes) {
         const Slot &s = TABLE[h];
         if (s.idx == -1) {
-            return -1;  // empty slot: cp absent (open addressing invariant)
+            return -1;
         }
         if (s.cp == cp) {
             return s.idx;
@@ -80,17 +80,19 @@ constexpr int glyph_index(uint32_t cp) {
     return -1;
 }
 
-/// 32-byte 16x16 glyph for a code point, or nullptr if not in the table.
+/// 32-byte 16x16 1bpp glyph for a code point, or nullptr if absent.
 inline const uint8_t *glyph(uint32_t cp) {
     int i = glyph_index(cp);
     return i < 0 ? nullptr : CJK_GLYPHS[i];
 }
 
+/// 72-byte 12x12 4bpp alpha glyph for a code point, or nullptr if absent.
+inline const uint8_t *glyph12(uint32_t cp) {
+    int i = glyph_index(cp);
+    return i < 0 ? nullptr : CJK_GLYPHS_12[i];
+}
+
 /// Decode one UTF-8 scalar at p, advance p past it, return the code point.
-/// Handles 1/2/3-byte forms; a truncated or invalid sequence advances one
-/// byte and returns that byte (which won't match any CJK glyph). Never reads
-/// past a NUL terminator: a continuation byte is checked before the next byte
-/// is fetched.
 inline uint32_t utf8_next(const char *&p) {
     unsigned char c = (unsigned char)*p;
     if (c < 0x80) {
@@ -118,7 +120,7 @@ inline uint32_t utf8_next(const char *&p) {
         ++p;
         return c;
     }
-    ++p;  // 4-byte lead or invalid byte: skip, won't match a CJK glyph
+    ++p;
     return c;
 }
 

@@ -1,15 +1,10 @@
-/* Reserve 0x02000000..0x02007FFF (32 KiB) for KhiCAS/Giac fixed storage:
- *   0x02000000..0x02000FFF (4 KiB)  : screen_1bpp
- *   0x02001000..0x02001FFF (4 KiB)  : giac::tab16  (ALLOC16=256 * 16B)
- *   0x02002000..0x02004FFF (12 KiB) : giac::tab24  (ALLOC24=512 * 24B)
- *   0x02005000..0x02007FFF (12 KiB) : giac::tab48  (ALLOC48=256 * 48B)
- * System .data/.bss must start after this range; placing them at the old
- * 0x02004000 origin overlapped tab24/tab48 and corrupted the running system.
+/* Reserve 0x02000000..0x02007FFF (32 KiB) for KhiCAS/Giac fixed storage
+ * (will shrink to 28 KiB 0x02000000..0x02006FFF when Giac ALLOC32 slab lands).
  */
 MEMORY
 {
-  vmRAM    (rwx) : ORIGIN = 0x02008000, LENGTH = 200K
-  vmROM    (rx ) : ORIGIN = 0x00100000, LENGTH = 6M
+  vmRAM    (rwx) : ORIGIN = 0x02008000, LENGTH = 304K
+  vmROM    (rx ) : ORIGIN = 0x00100000, LENGTH = 4M
 }
 
 /* Raw images use section load addresses. Device access is set by the MMU;
@@ -27,130 +22,116 @@ ENTRY(_init)
 
 SECTIONS
 {
-
 	.init.text :
-	{ 
+	{
 		KEEP(*(.init))
-
 	} >vmROM :code
 
 	.sysinfo.data :
 	{
-		KEEP(*(.sysinfo .sysinfo.data))
-
+		KEEP(*(.sysinfo .sysinfo.* .sysinfo.data))
 	} >vmROM :code
 
-/*
-  	.dtors          :
-  	{
-    	KEEP (*(SORT(.dtors.*)))
-    	KEEP (*(.dtors))
-  	} >vmROM
-*/
 	.init.data :
 	{
-		*(.init.data)
-	} >vmROM :code
-	
- 	.fini_array    :
- 	{
- 	  PROVIDE (__fini_array_start = .);
- 	  KEEP (*(SORT_BY_INIT_PRIORITY(.fini_array.*) SORT_BY_INIT_PRIORITY(.dtors.*)))
- 	  KEEP (*(.fini_array EXCLUDE_FILE (*crtbegin.o *crtbegin?.o *crtend.o *crtend?.o ) .dtors))
- 	  PROVIDE (__fini_array_end = .);
+		KEEP(*(.init.data))
 	} >vmROM :code
 
-  	.ctors          :
-  	{
+	.fini_array :
+	{
+		PROVIDE (__fini_array_start = .);
+		KEEP (*(SORT_BY_INIT_PRIORITY(.fini_array.*) SORT_BY_INIT_PRIORITY(.dtors.*)))
+		KEEP (*(.fini_array EXCLUDE_FILE (*crtbegin.o *crtbegin?.o *crtend.o *crtend?.o ) .dtors))
+		PROVIDE (__fini_array_end = .);
+	} >vmROM :code
+
+	.ctors :
+	{
 		PROVIDE(__ctors_start__ = .);
-		
 		KEEP (*(SORT(.init_array.*)))
 		KEEP (*(.init_array))
-		PROVIDE(__ctors_end__ = .);	
-		  
+		PROVIDE(__ctors_end__ = .);
 	} >vmROM :code
 
 	. = ALIGN(4);
-	.text :	
+	.text :
 	{
-		/* Pack hot kernel, syscall, UI, display, font, and filesystem code at
-		 * the front of VROM to maximize 2 KiB page locality. */
-		*init.c.obj(.text .text.*)
+		/* Tier 1 (pinned first 16 KB of VROM): IRQ/SWI, FreeRTOS, LLAPI, malloc lock, libgcc */
+		*sys_startup.S.obj(.text .text.*)
 		*SysIRQ.c.obj(.text .text.*)
+		*port.c.obj(.text .text.*)
+		*portISR.c.obj(.text .text.*)
 		*sys_llapi.c.obj(.text .text.*)
-		*FreeRTOS*(.text .text.*)
-		*UI*(.text .text.*)
-		*Drivers*(.text .text.*)
-		*fonts*(.text .text.*)
-		*Utils*(.text .text.*)
-		*Fs*(.text .text.*)
-		*FatFs*(.text .text.*)
+		*tasks.c.obj(.text .text.*)
+		*queue.c.obj(.text .text.*)
+		*list.c.obj(.text .text.*)
+		*memMang.c.obj(.text .text.*)
+		*newlib_stub.cpp.obj(.text .text.*)
+		*libgcc.a:*(.text .text.*)
+		*(.glue_7 .glue_7t)
+		*(.vfp11_veneer .v4_bx)
+
+		*UICore.cpp.obj(.text .text.*)
+		*SystemUI.cpp.obj(.text .text.*)
 		*main.cpp.obj(.text .text.*)
 		*(.text.hot .text.hot.*)
 		*(.text .text.* .gnu.linkonce.t.*)
-		*(.glue_7)
-		*(.glue_7t)
 	} >vmROM :code
 
 	. = ALIGN(8);
 	.rodata :
 	{
 		. = ALIGN(4);
-		*UI*(.rodata .rodata.*)
-		*fonts*(.rodata .rodata.*)
-		*khicas_cjk*(.rodata .rodata.*)
+		*vgafont.c.obj(.rodata .rodata.*)
+		*UICore*(.rodata .rodata.*)
 		*(.rodata .rodata.* .gnu.linkonce.r.*)
+		. = ALIGN(4);
 	} >vmROM :code
 
 	.ARM.extab :
-    {
-        *(.ARM.extab* .gnu.linkonce.armextab.*)
+	{
+		*(.ARM.extab* .gnu.linkonce.armextab.*)
 	} >vmROM :code
 
-	.ARM.exidx : {
-	    __exidx_start = .;
-	    *(.ARM.exidx* .gnu.linkonce.armexidx.*)
-	    __exidx_end = .;
+	.ARM.exidx :
+	{
+		__exidx_start = .;
+		*(.ARM.exidx* .gnu.linkonce.armexidx.*)
+		__exidx_end = .;
 	} >vmROM :code
 
-	.data : 
+	.data :
 	{
 		. = ALIGN(4);
 		__data_start = .;
-		*(.data .data.*)
-		*(.gnu.linkonce.d.*)
+		*(.data .data.* .gnu.linkonce.d.*)
 		CONSTRUCTORS
 		. = ALIGN(4);
 		__data_end = .;
 	} >vmRAM AT >vmROM :ram
 	__init_data = LOADADDR(.data);
+
 	. = ALIGN(8);
-    .bss (NOLOAD) : AT(ADDR(.bss)) {
+	.bss (NOLOAD) : AT(ADDR(.bss))
+	{
 		. = ALIGN(8);
-        _sbss = .;
-        *(.bss .bss.*)
-        *(.gnu.linkonce.b.*)
-        *(COMMON)
-        . = ALIGN(8);
-        _ebss = .;
-    } > vmRAM :zero
+		_sbss = .;
+		*(.bss .bss.* .gnu.linkonce.b.*)
+		*(COMMON)
+		. = ALIGN(8);
+		_ebss = .;
+	} > vmRAM :zero
+
 	. = ALIGN(8);
-	.sys_stack (NOLOAD) : AT(ADDR(.sys_stack)) {
+	.sys_stack (NOLOAD) : AT(ADDR(.sys_stack))
+	{
 		. = . + 0x1000;
 		. = ALIGN(8);
 		SYSTEM_STACK = .;
 	} > vmRAM :zero
 
-	/* Reserve the panic/OOM frame buffer as a NOLOAD region outside .bss so
-	 * startup neither clears it nor faults in backing pages, and the heap
-	 * avoids it (32 KiB 8-bpp framebuffer + 1 KiB trailing margin). */
-	.emergency_fb (NOLOAD) : AT(ADDR(.emergency_fb)) {
-		. = ALIGN(1024);
-		__emergency_fb_start = .;
-		. = . + 33 * 1024;
-		__emergency_fb_end = .;
-	} > vmRAM :zero
-	.heap (NOLOAD) : AT(ADDR(.heap)) {
+	.heap (NOLOAD) : AT(ADDR(.heap))
+	{
 		. = ALIGN(16);
 	} > vmRAM :zero
 	__HEAP_START = .;

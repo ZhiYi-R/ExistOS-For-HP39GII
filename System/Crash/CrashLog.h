@@ -1,6 +1,6 @@
 /**
  * @file System/Crash/CrashLog.h
- * @brief Crash logging subsystem
+ * @brief Crash logging and handler declarations
  */
 
 #pragma once
@@ -37,14 +37,14 @@ typedef struct {
 } crash_log_t;
 
 void crash_log_init(void);
-void crash_log_save(crash_type_t type, const char* file, int line, const char* description, 
-                   uint32_t pc, uint32_t lr, uint32_t sp, uint32_t psr, const char* task_name);
+void crash_log_save(crash_type_t type, const char *file, int line, const char *description,
+                    uint32_t pc, uint32_t lr, uint32_t sp, uint32_t psr, const char *task_name);
 int crash_log_get_count(void);
-bool crash_log_get(int index, crash_log_t* log);
+bool crash_log_get(int index, crash_log_t *log);
 void crash_log_clear_all(void);
-bool crash_log_create_file(const crash_log_t* log);
-void crash_handler(crash_type_t type, const char* file, int line, const char* description, ...);
-uint32_t crash_log_get_stack_trace(uint8_t* buffer, uint32_t buffer_size);
+bool crash_log_create_file(const crash_log_t *log);
+void crash_handler(crash_type_t type, const char *file, int line, const char *description, ...);
+uint32_t crash_log_get_stack_trace(uint8_t *buffer, uint32_t buffer_size);
 
 #ifdef __cplusplus
 }

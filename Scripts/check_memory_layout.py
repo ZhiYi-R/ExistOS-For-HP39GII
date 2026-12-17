@@ -97,8 +97,6 @@ def main() -> int:
         "_sbss",
         "_ebss",
         "SYSTEM_STACK",
-        "__emergency_fb_start",
-        "__emergency_fb_end",
         "__HEAP_START",
     ]
     errors: list[str] = []
@@ -134,8 +132,6 @@ def main() -> int:
     bss_start = symbols["_sbss"]
     bss_end = symbols["_ebss"]
     system_stack = symbols["SYSTEM_STACK"]
-    emergency_start = symbols["__emergency_fb_start"]
-    emergency_end = symbols["__emergency_fb_end"]
     heap_start = symbols["__HEAP_START"]
     init_data = symbols["__init_data"]
 
@@ -156,22 +152,6 @@ def main() -> int:
     if heap_start < system_stack:
         errors.append(
             f"heap starts below SYSTEM_STACK: heap 0x{heap_start:08x}, stack 0x{system_stack:08x}"
-        )
-
-    if emergency_start % 1024:
-        errors.append(f"emergency frame buffer is not page aligned: 0x{emergency_start:08x}")
-
-    if emergency_end - emergency_start != 33 * 1024:
-        errors.append(
-            "emergency frame buffer has unexpected size: "
-            f"0x{emergency_end - emergency_start:x} bytes at 0x{emergency_start:08x}"
-        )
-
-    if not system_stack <= emergency_start < emergency_end <= heap_start:
-        errors.append(
-            "unexpected stack/emergency-buffer/heap ordering: "
-            f"stack 0x{system_stack:08x}, emergency 0x{emergency_start:08x}..0x{emergency_end:08x}, "
-            f"heap 0x{heap_start:08x}"
         )
 
     data_segment = None
@@ -212,7 +192,6 @@ def main() -> int:
         "memory layout OK: "
         f"data=0x{data_start:08x}..0x{data_end:08x}, "
         f"bss=0x{bss_start:08x}..0x{bss_end:08x}, "
-        f"emergency_fb=0x{emergency_start:08x}..0x{emergency_end:08x}, "
         f"heap=0x{heap_start:08x}, reserved KhiCAS slab untouched"
     )
     return 0

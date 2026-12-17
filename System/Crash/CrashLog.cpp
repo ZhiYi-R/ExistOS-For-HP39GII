@@ -1,89 +1,212 @@
 /**
  * @file System/Crash/CrashLog.cpp
- * @brief Crash logging subsystem
+ * @brief Crash logging and ARM register capture
  */
 
 #include "CrashLog.h"
+#include "SysConf.h"
 #include "SystemFs.h"
-#include "debug.h"
+#include "sys_llapi.h"
+#include "FreeRTOS.h"
+#include "task.h"
+
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
-#include <time.h>
+#include <stdint.h>
 
 #include "ff.h"
 
-extern "C" {
-uint32_t ll_get_time_ms(void);
-TaskHandle_t xTaskGetCurrentTaskHandle(void);
-char *pcTaskGetName(TaskHandle_t xTaskToQuery);
-}
-
-#define CRASH_LOG_MAX_COUNT 10
-#define CRASH_LOG_FILE_PREFIX "crash_"
+/* Keep 1 in-RAM record to minimize static SRAM usage */
+#define CRASH_LOG_MAX_COUNT      1
+#define CRASH_LOG_FILE_PREFIX    "crash_"
 #define CRASH_LOG_FILE_EXTENSION ".log"
-#define CRASH_LOG_DIR "/crash"
+#define CRASH_LOG_DIR            "/crash"
+
+extern "C" {
+
+extern uint32_t TotalAllocatableSize;
+extern void UI_CrashScreen(const char *desc, const char *task, uint32_t pc, uint32_t lr);
 
 static crash_log_t crash_logs[CRASH_LOG_MAX_COUNT];
 static int crash_log_count = 0;
 static bool crash_log_initialized = false;
+static uint32_t crash_seq_counter = 0;
+static volatile bool g_in_crash_handler = false;
+
+/* Static emergency I/O buffers so crash logging never puts large frames on a failing task stack */
+static FIL g_crash_file;
+static char g_crash_io_buf[512];
+static char g_crash_desc_buf[128];
+static char g_crash_task_buf[16];
 
 static uint32_t get_timestamp(void) {
-    // Uses system uptime; switch to RTC if wall-clock timestamps are needed.
-    return ll_get_time_ms() / 1000;
+    uint32_t rtc = ll_rtc_get_sec();
+    if (rtc != 0U) {
+        return rtc;
+    }
+    return ll_get_time_ms() / 1000U;
 }
 
 void crash_log_init(void) {
     if (crash_log_initialized) {
         return;
     }
-    
+
     memset(crash_logs, 0, sizeof(crash_logs));
     crash_log_count = 0;
-    
-    FRESULT res;
-    res = f_mkdir(CRASH_LOG_DIR);
-    if (res != FR_OK && res != FR_EXIST) {
-        printf("Failed to create crash directory: %d\n", res);
+
+    if (!SystemFSIsMounted()) {
+        return;
     }
-    
+
+    /* Defer f_mkdir("/crash") until an actual crash occurs to avoid boot NAND I/O */
     crash_log_initialized = true;
-    printf("Crash log system initialized\n");
 }
 
-uint32_t crash_log_get_stack_trace(uint8_t* buffer, uint32_t buffer_size) {
-    if (!buffer || buffer_size == 0) {
-        return 0;
+static uint32_t crash_copy_stack_from(uint32_t sp, uint8_t *buffer, uint32_t buffer_size) {
+    if (buffer == NULL || buffer_size == 0U) {
+        return 0U;
     }
-    
-    uint32_t sp = 0;
-    __asm volatile ("mov %0, sp" : "=r" (sp));
-    
+
+    uintptr_t ram_lo = static_cast<uintptr_t>(RAM_BASE);
+    uintptr_t ram_hi = static_cast<uintptr_t>(RAM_BASE) + static_cast<uintptr_t>(TotalAllocatableSize);
+    if (sp < ram_lo || sp >= ram_hi) {
+        return 0U;
+    }
+
+    uint32_t max_avail = static_cast<uint32_t>(ram_hi - sp);
     uint32_t stack_size = buffer_size;
-    if (stack_size > 256) {
-        stack_size = 256;
+    if (stack_size > 256U) {
+        stack_size = 256U;
     }
-    
-    memcpy(buffer, (void*)sp, stack_size);
+    if (stack_size > max_avail) {
+        stack_size = max_avail;
+    }
+
+    memcpy(buffer, reinterpret_cast<const void *>(static_cast<uintptr_t>(sp)), stack_size);
     return stack_size;
 }
 
-void crash_log_save(crash_type_t type, const char* file, int line, const char* description, 
-                   uint32_t pc, uint32_t lr, uint32_t sp, uint32_t psr, const char* task_name) {
+uint32_t crash_log_get_stack_trace(uint8_t *buffer, uint32_t buffer_size) {
+    uint32_t sp = 0U;
+    __asm volatile("mov %0, sp" : "=r"(sp));
+    return crash_copy_stack_from(sp, buffer, buffer_size);
+}
+
+static bool crash_log_write_buf(FIL *fp, const char *data, size_t len) {
+    if (len == 0U) {
+        return true;
+    }
+    UINT bw = 0;
+    FRESULT res = f_write(fp, data, static_cast<UINT>(len), &bw);
+    return (res == FR_OK && bw == static_cast<UINT>(len));
+}
+
+bool crash_log_create_file(const crash_log_t *log) {
+    if (log == NULL || !SystemFSIsMounted()) {
+        return false;
+    }
     if (!crash_log_initialized) {
         crash_log_init();
+        if (!crash_log_initialized) {
+            return false;
+        }
     }
-    
+
+    char filename[64];
+    crash_seq_counter++;
+    snprintf(filename, sizeof(filename), "%s/%s%lu_%lu%s",
+             CRASH_LOG_DIR, CRASH_LOG_FILE_PREFIX,
+             static_cast<unsigned long>(log->timestamp),
+             static_cast<unsigned long>(crash_seq_counter),
+             CRASH_LOG_FILE_EXTENSION);
+
+    (void)f_mkdir(CRASH_LOG_DIR);
+    FRESULT res = f_open(&g_crash_file, filename, FA_CREATE_ALWAYS | FA_WRITE);
+    if (res != FR_OK) {
+        printf("Failed to create crash log file: %s, error: %d\n", filename, static_cast<int>(res));
+        return false;
+    }
+
+    int hdr_len = snprintf(g_crash_io_buf, sizeof(g_crash_io_buf),
+                           "=== ExistOS Crash Log ===\n"
+                           "Timestamp: %lu\n"
+                           "Type: %d\n"
+                           "PC: 0x%08lX\n"
+                           "LR: 0x%08lX\n"
+                           "SP: 0x%08lX\n"
+                           "PSR: 0x%08lX\n"
+                           "Task: %s\n"
+                           "File: %s\n"
+                           "Line: %d\n"
+                           "Description: %s\n"
+                           "Stack Trace Size: %lu\n",
+                           static_cast<unsigned long>(log->timestamp), static_cast<int>(log->type),
+                           static_cast<unsigned long>(log->pc), static_cast<unsigned long>(log->lr),
+                           static_cast<unsigned long>(log->sp), static_cast<unsigned long>(log->psr),
+                           log->task_name, log->file, log->line, log->description,
+                           static_cast<unsigned long>(log->stack_trace_size));
+
+    bool ok = true;
+    if (hdr_len > 0) {
+        size_t n = (static_cast<size_t>(hdr_len) < sizeof(g_crash_io_buf))
+                       ? static_cast<size_t>(hdr_len)
+                       : (sizeof(g_crash_io_buf) - 1U);
+        ok = crash_log_write_buf(&g_crash_file, g_crash_io_buf, n);
+    }
+
+    if (ok && log->stack_trace_size > 0U) {
+        ok = crash_log_write_buf(&g_crash_file, "Stack Trace:\n", 13U);
+
+        for (uint32_t i = 0U; ok && i < log->stack_trace_size; i += 16U) {
+            size_t pos = 0U;
+            int w = snprintf(g_crash_io_buf, sizeof(g_crash_io_buf), "%08lX: ",
+                             static_cast<unsigned long>(log->sp + i));
+            if (w > 0 && static_cast<size_t>(w) < sizeof(g_crash_io_buf)) {
+                pos = static_cast<size_t>(w);
+            }
+            for (uint32_t j = 0U; j < 16U && (i + j) < log->stack_trace_size; j++) {
+                if (pos + 4U >= sizeof(g_crash_io_buf)) {
+                    break;
+                }
+                w = snprintf(g_crash_io_buf + pos, sizeof(g_crash_io_buf) - pos,
+                             "%02X ", static_cast<unsigned>(log->stack_trace[i + j]));
+                if (w > 0 && static_cast<size_t>(w) < (sizeof(g_crash_io_buf) - pos)) {
+                    pos += static_cast<size_t>(w);
+                }
+            }
+            if (pos + 1U < sizeof(g_crash_io_buf)) {
+                g_crash_io_buf[pos++] = '\n';
+            }
+            ok = crash_log_write_buf(&g_crash_file, g_crash_io_buf, pos);
+        }
+    }
+
+    if (ok) {
+        ok = f_sync(&g_crash_file) == FR_OK;
+    }
+    if (f_close(&g_crash_file) != FR_OK) {
+        ok = false;
+    }
+    if (ok) {
+        printf("Crash log file created: %s\n", filename);
+    }
+    return ok;
+}
+
+void crash_log_save(crash_type_t type, const char *file, int line, const char *description,
+                    uint32_t pc, uint32_t lr, uint32_t sp, uint32_t psr, const char *task_name) {
     if (crash_log_count >= CRASH_LOG_MAX_COUNT) {
         for (int i = 0; i < CRASH_LOG_MAX_COUNT - 1; i++) {
-            memcpy(&crash_logs[i], &crash_logs[i + 1], sizeof(crash_log_t));
+            crash_logs[i] = crash_logs[i + 1];
         }
-        crash_log_count--;
+        crash_log_count = CRASH_LOG_MAX_COUNT - 1;
     }
-    
-    crash_log_t* log = &crash_logs[crash_log_count];
+
+    crash_log_t *log = &crash_logs[crash_log_count];
     memset(log, 0, sizeof(crash_log_t));
-    
+
     log->timestamp = get_timestamp();
     log->type = type;
     log->pc = pc;
@@ -91,116 +214,42 @@ void crash_log_save(crash_type_t type, const char* file, int line, const char* d
     log->sp = sp;
     log->psr = psr;
     log->line = line;
-    
-    if (file) {
-        strncpy(log->file, file, sizeof(log->file) - 1);
-        log->file[sizeof(log->file) - 1] = '\0';
+
+    if (file != NULL) {
+        strncpy(log->file, file, sizeof(log->file) - 1U);
+        log->file[sizeof(log->file) - 1U] = '\0';
     }
-    
-    if (description) {
-        strncpy(log->description, description, sizeof(log->description) - 1);
-        log->description[sizeof(log->description) - 1] = '\0';
+    if (description != NULL) {
+        strncpy(log->description, description, sizeof(log->description) - 1U);
+        log->description[sizeof(log->description) - 1U] = '\0';
     }
-    
-    if (task_name) {
-        strncpy(log->task_name, task_name, sizeof(log->task_name) - 1);
-        log->task_name[sizeof(log->task_name) - 1] = '\0';
+    if (task_name != NULL) {
+        strncpy(log->task_name, task_name, sizeof(log->task_name) - 1U);
+        log->task_name[sizeof(log->task_name) - 1U] = '\0';
     }
-    
-    log->stack_trace_size = crash_log_get_stack_trace(log->stack_trace, sizeof(log->stack_trace));
-    crash_log_create_file(log);
-    
+
+    log->stack_trace_size = crash_copy_stack_from(sp, log->stack_trace, sizeof(log->stack_trace));
     crash_log_count++;
-    
-    printf("Crash log saved: %s\n", description);
-}
 
-bool crash_log_create_file(const crash_log_t* log) {
-    if (!log || !crash_log_initialized) {
-        return false;
+    /* Never invoke heap-allocating FatFs LFN calls on OOM or when scheduler is not running */
+    if (type != CRASH_TYPE_OUT_OF_MEMORY &&
+        type != CRASH_TYPE_STACK_OVERFLOW &&
+        xTaskGetSchedulerState() == taskSCHEDULER_RUNNING &&
+        SystemFSIsMounted()) {
+        (void)crash_log_create_file(log);
     }
-    
-    char filename[64];
-    snprintf(filename, sizeof(filename), "%s/%s%u%s", 
-             CRASH_LOG_DIR, CRASH_LOG_FILE_PREFIX, log->timestamp, CRASH_LOG_FILE_EXTENSION);
-    
-    FIL file;
-    FRESULT res = f_open(&file, filename, FA_CREATE_ALWAYS | FA_WRITE);
-    if (res != FR_OK) {
-        printf("Failed to create crash log file: %s, error: %d\n", filename, res);
-        return false;
-    }
-    
-    char buffer[512];
-    UINT bytes_written = 0;
-    
-    snprintf(buffer, sizeof(buffer), 
-             "=== ExistOS Crash Log ===\n"
-             "Timestamp: %u\n"
-             "Type: %d\n"
-             "PC: 0x%08X\n"
-             "LR: 0x%08X\n"
-             "SP: 0x%08X\n"
-             "PSR: 0x%08X\n"
-             "Task: %s\n"
-             "File: %s\n"
-             "Line: %d\n"
-             "Description: %s\n"
-             "Stack Trace Size: %u\n",
-             log->timestamp, log->type, log->pc, log->lr, log->sp, log->psr,
-             log->task_name, log->file, log->line, log->description, log->stack_trace_size);
-    
-    f_write(&file, buffer, strlen(buffer), &bytes_written);
-    
-    if (log->stack_trace_size > 0) {
-        f_write(&file, "Stack Trace:\n", 13, &bytes_written);
-        
-        for (uint32_t i = 0; i < log->stack_trace_size; i += 16) {
-            int line_len = snprintf(buffer, sizeof(buffer), "%08X: ", (uint32_t)(log->sp + i));
-            if (line_len < 0) {
-                line_len = 0;
-            }
 
-            for (uint32_t j = 0; j < 16 && (i + j) < log->stack_trace_size; j++) {
-                if (line_len >= (int)sizeof(buffer)) {
-                    break;
-                }
-                int n = snprintf(buffer + line_len, sizeof(buffer) - line_len,
-                                    "%02X ", log->stack_trace[i + j]);
-                if (n < 0) {
-                    break;
-                }
-                line_len += n;
-            }
-
-            if (line_len < (int)sizeof(buffer)) {
-                int n = snprintf(buffer + line_len, sizeof(buffer) - line_len, "\n");
-                if (n > 0) {
-                    line_len += n;
-                }
-            }
-            if (line_len > (int)sizeof(buffer)) {
-                line_len = sizeof(buffer);
-            }
-            f_write(&file, buffer, line_len, &bytes_written);
-        }
-    }
-    
-    f_close(&file);
-    
-    printf("Crash log file created: %s\n", filename);
-    return true;
+    printf("Crash log saved: %s\n", (description != NULL) ? description : "(none)");
 }
 
 int crash_log_get_count(void) {
     return crash_log_count;
 }
 
-bool crash_log_get(int index, crash_log_t* log) {
-    if (!log || index < 0 || index >= crash_log_count) {
+bool crash_log_get(int index, crash_log_t *log) {
+    if (log == NULL || index < 0 || index >= crash_log_count) {
         return false;
     }
-    
     memcpy(log, &crash_logs[index], sizeof(crash_log_t));
     return true;
 }
@@ -208,75 +257,105 @@ bool crash_log_get(int index, crash_log_t* log) {
 void crash_log_clear_all(void) {
     crash_log_count = 0;
     memset(crash_logs, 0, sizeof(crash_logs));
-    
-    DIR dir;
-    FILINFO fno;
-    FRESULT res;
-    
-    res = f_opendir(&dir, CRASH_LOG_DIR);
-    if (res == FR_OK) {
+
+    if (!SystemFSIsMounted()) {
+        return;
+    }
+
+    DIR *dir = static_cast<DIR *>(pvPortMalloc(sizeof(DIR)));
+    FILINFO *fno = static_cast<FILINFO *>(pvPortMalloc(sizeof(FILINFO)));
+    char *filepath = static_cast<char *>(pvPortMalloc(280));
+    if (dir == NULL || fno == NULL || filepath == NULL) {
+        vPortFree(dir);
+        vPortFree(fno);
+        vPortFree(filepath);
+        return;
+    }
+
+    if (f_opendir(dir, CRASH_LOG_DIR) == FR_OK) {
         for (;;) {
-            res = f_readdir(&dir, &fno);
-            if (res != FR_OK || fno.fname[0] == '\0') break;
-            
-            if (strncmp(fno.fname, CRASH_LOG_FILE_PREFIX, strlen(CRASH_LOG_FILE_PREFIX)) == 0) {
-                char filepath[64];
-                snprintf(filepath, sizeof(filepath), "%s/%s", CRASH_LOG_DIR, fno.fname);
-                f_unlink(filepath);
+            FRESULT res = f_readdir(dir, fno);
+            if (res != FR_OK || fno->fname[0] == '\0') {
+                break;
+            }
+            if (strncmp(fno->fname, CRASH_LOG_FILE_PREFIX, strlen(CRASH_LOG_FILE_PREFIX)) == 0) {
+                int n = snprintf(filepath, 280, "%s/%s", CRASH_LOG_DIR, fno->fname);
+                if (n > 0 && n < 280) {
+                    (void)f_unlink(filepath);
+                }
             }
         }
-        f_closedir(&dir);
+        (void)f_closedir(dir);
     }
-    
+
+    vPortFree(filepath);
+    vPortFree(fno);
+    vPortFree(dir);
+
     printf("All crash logs cleared\n");
 }
 
-void crash_handler(crash_type_t type, const char* file, int line, const char* description, ...) {
-    uint32_t pc;
-    uint32_t lr;
-    uint32_t sp;
-    uint32_t psr;
-    
-    __asm volatile ("mov %0, pc" : "=r" (pc));
-    __asm volatile ("mov %0, lr" : "=r" (lr));
-    __asm volatile ("mov %0, sp" : "=r" (sp));
-    // CPSR is not captured via SWI/user-mode handler here; leave 0.
-    psr = 0;
-    
-    char task_name[16] = "Unknown";
-    TaskHandle_t current_task = xTaskGetCurrentTaskHandle();
-    if (current_task) {
-        char* name = pcTaskGetName(current_task);
-        if (name) {
-            strncpy(task_name, name, sizeof(task_name) - 1);
-            task_name[sizeof(task_name) - 1] = '\0';
+void crash_handler(crash_type_t type, const char *file, int line, const char *description, ...) {
+    if (g_in_crash_handler) {
+        ll_enable_irq(false);
+        for (;;) {
+            ll_system_idle();
         }
     }
-    
-    char formatted_desc[128];
-    if (description) {
+    g_in_crash_handler = true;
+
+    uint32_t pc = 0U, lr = 0U, sp = 0U, psr = 0U;
+    __asm volatile("mov %0, pc" : "=r"(pc));
+    __asm volatile("mov %0, lr" : "=r"(lr));
+    __asm volatile("mov %0, sp" : "=r"(sp));
+    __asm volatile("mrs %0, cpsr" : "=r"(psr));
+
+    strncpy(g_crash_task_buf, "Unknown", sizeof(g_crash_task_buf) - 1U);
+    g_crash_task_buf[sizeof(g_crash_task_buf) - 1U] = '\0';
+
+    if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) {
+        TaskHandle_t current_task = xTaskGetCurrentTaskHandle();
+        if (current_task != NULL) {
+            const char *name = pcTaskGetName(current_task);
+            if (name != NULL) {
+                strncpy(g_crash_task_buf, name, sizeof(g_crash_task_buf) - 1U);
+                g_crash_task_buf[sizeof(g_crash_task_buf) - 1U] = '\0';
+            }
+        }
+    }
+
+    if (description != NULL) {
         va_list args;
         va_start(args, description);
-        vsnprintf(formatted_desc, sizeof(formatted_desc), description, args);
+        vsnprintf(g_crash_desc_buf, sizeof(g_crash_desc_buf), description, args);
         va_end(args);
     } else {
-        formatted_desc[0] = '\0';
+        g_crash_desc_buf[0] = '\0';
     }
-    
-    crash_log_save(type, file, line, formatted_desc, pc, lr, sp, psr, task_name);
-    
+
+    crash_log_save(type, file, line, g_crash_desc_buf, pc, lr, sp, psr, g_crash_task_buf);
+
+    /* Now disable virtual IRQs and halt cleanly in low-power idle */
+    ll_enable_irq(false);
+
+    if (type != CRASH_TYPE_OUT_OF_MEMORY) {
+        UI_CrashScreen(g_crash_desc_buf, g_crash_task_buf, pc, lr);
+    }
+
     printf("\n\n=== SYSTEM CRASH ===\n");
-    printf("Type: %d\n", type);
-    printf("Description: %s\n", formatted_desc);
-    printf("File: %s:%d\n", file ? file : "Unknown", line);
-    printf("Task: %s\n", task_name);
-    printf("PC: 0x%08X\n", pc);
-    printf("LR: 0x%08X\n", lr);
-    printf("SP: 0x%08X\n", sp);
-    printf("PSR: 0x%08X\n", psr);
+    printf("Type: %d\n", static_cast<int>(type));
+    printf("Description: %s\n", g_crash_desc_buf);
+    printf("File: %s:%d\n", (file != NULL) ? file : "Unknown", line);
+    printf("Task: %s\n", g_crash_task_buf);
+    printf("PC: 0x%08lX\n", static_cast<unsigned long>(pc));
+    printf("LR: 0x%08lX\n", static_cast<unsigned long>(lr));
+    printf("SP: 0x%08lX\n", static_cast<unsigned long>(sp));
+    printf("PSR: 0x%08lX\n", static_cast<unsigned long>(psr));
     printf("===================\n\n");
-    
-    while (1) {
-        ;
+
+    for (;;) {
+        ll_system_idle();
     }
 }
+
+}  // extern "C"
