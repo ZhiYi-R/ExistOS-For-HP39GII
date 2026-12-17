@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 RESERVED_START = 0x02000000
-RESERVED_END = 0x02008000  # exclusive
+RESERVED_END = 0x02007000  # exclusive (28 KiB Giac fixed slabs: tab16 + tab24 + tab32)
 
 
 def run_tool(tool_prefix: str, tool: str, args: list[str]) -> str:

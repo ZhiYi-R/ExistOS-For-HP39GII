@@ -1,12 +1,25 @@
 #pragma once
 
-class UI_Display;
+#include <stdbool.h>
+#include "FreeRTOS.h"
+#include "SystemUI.h"
+#include "UICore.h"
 
-#define CALC_EXIT_HOME      0
-#define CALC_EXIT_SHUTDOWN  1
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-/* Temporary M2 placeholder — replaced by full Native CalcApp in Milestone 3. */
-static inline int RunNativeCalc(UI_Display *disp) {
-    (void)disp;
-    return CALC_EXIT_HOME;
+/* Return codes from RunNativeCalc() */
+#define CALC_EXIT_HOME       0  /* Returned cleanly to ExistOS Apps home */
+#define CALC_EXIT_SHUTDOWN   2  /* User pressed SHIFT+ON or Auto-Off inside Calc */
+
+/*
+ * Runs the native modern 16-level grayscale CAS calculator & 2D function plotter
+ * on UI_Display. Reuses ExistOS's shared static CAS stack via CalcEngine and
+ * cleans up all Giac heap allocations before returning.
+ */
+int RunNativeCalc(UI_Display *disp);
+
+#ifdef __cplusplus
 }
+#endif

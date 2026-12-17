@@ -1,9 +1,12 @@
-/* Reserve 0x02000000..0x02007FFF (32 KiB) for KhiCAS/Giac fixed storage
- * (will shrink to 28 KiB 0x02000000..0x02006FFF when Giac ALLOC32 slab lands).
+/* Reserve 0x02000000..0x02006FFF (28 KB) for Giac fixed small-object slabs:
+ *   0x02000000..0x02000FFF (4 KB)  : giac::tab16 (ALLOC16=256 * 16B)
+ *   0x02001000..0x02003FFF (12 KB) : giac::tab24 (ALLOC24=512 * 24B)
+ *   0x02004000..0x02006FFF (12 KB) : giac::tab32 (ALLOC32=384 * 32B)
+ * (Legacy 4 KB screen_1bpp reclaimed after removing legacy KhiCAS UI.)
  */
 MEMORY
 {
-  vmRAM    (rwx) : ORIGIN = 0x02008000, LENGTH = 304K
+  vmRAM    (rwx) : ORIGIN = 0x02007000, LENGTH = 308K
   vmROM    (rx ) : ORIGIN = 0x00100000, LENGTH = 4M
 }
 
@@ -56,7 +59,7 @@ SECTIONS
 	. = ALIGN(4);
 	.text :
 	{
-		/* Tier 1 (pinned first 16 KB of VROM): IRQ/SWI, FreeRTOS, LLAPI, malloc lock, libgcc */
+		/* Tier 1 (pinned first 16 KB of VROM): IRQ/SWI, FreeRTOS, LLAPI, malloc lock, libgcc soft-float */
 		*sys_startup.S.obj(.text .text.*)
 		*SysIRQ.c.obj(.text .text.*)
 		*port.c.obj(.text .text.*)
@@ -68,22 +71,106 @@ SECTIONS
 		*memMang.c.obj(.text .text.*)
 		*newlib_stub.cpp.obj(.text .text.*)
 		*libgcc.a:*(.text .text.*)
+		/* Keep ARM/Thumb interwork veneers inside Tier 1 (pinned first 16 KB VROM) */
 		*(.glue_7 .glue_7t)
 		*(.vfp11_veneer .v4_bx)
 
+		/* High-frequency small Giac wrappers */
+		*(.text._ZSt4_absi .text._ZN4giac6absintEi .text._ZN4giaceqERKNS_3genES2_)
+		*(.text._ZN4giac8is_equalE* .text._ZN4giac13is_inequalityE* .text._ZN4giac18opaque_double_copyE*)
+		*(.text._ZN4giac3genC?ERKNS_15dbgprint_vector* .text._ZN4giac3genC?ERKNS_8symbolicE)
+		*(.text._ZN4giac3genC?EPNS_12ref_symbolicE .text._ZN4giac3genC?EPKNS_18unary_function_ptrEi)
+		*(.text._ZN4giac11makevecteurERKNS_3genES2_ .text._ZN4giacmlERKNS_3genES2_ .text._ZN4giacdvERKNS_3genES2_)
+		*(.text._ZN4giac13python_compatEPKNS_7contextE .text._ZN4giac10unlocalize* .text._ZNSt11char_traitsIcE7compare*)
+		*(.text._ZNK4giac3gen4evalEi* .text._ZN4giac11stack_checkE* .text._ZN4giac6is_infERKNS_3genE)
+		*(.text._ZN4giac16first_error_lineE* .text._ZN4giac12index_statusE* .text._ZN4giac11history_outE*)
+		*(.text._ZN4giac14decimal_digitsE* .text._ZN4giac12angle_radianE* .text._ZN4giac13abs_calc_modeE*)
+		*(.text._ZN4giac3genD* .text._ZN4giac3genC?ERKS0_ .text._ZN4giac3genaSERKS0_*)
+		*(.text._ZN4giac*delete* .text._ZN4giacL9allocfast* .text._ZN4giac*new_ref_*)
+		*(.text._ZN4giac9control_c* .text.back_key_pressed)
+		*(.text._ZNK4giac18unary_function_ptr* .text._ZNK4giac3gen17is_symb_of_sommet*)
+		*(.text._ZN4giac*is_exactly_zero* .text._ZN4giac*is_undef* .text._ZN4giac*is_one*)
+		*(.text._ZN4giac*equalposcomp* .text._ZN4giac*addtolvar* .text._ZN4giac4lvar*)
+		*(.text._ZNKSt8imvectorIN4giac3genEE* .text._ZNSt8imvectorIN4giac3genEE*)
+
+		/* Group nano allocator entry points, string helpers and small Giac wrappers */
+		. = ALIGN(1024);
+		*(.text._Znwj .text._ZdlPv .text._ZdlPvj .text.malloc .text.free .text._malloc_r .text._free_r)
+		*libc_nano.a:*strcmp.o(.text .text.*)
+		*libc_nano.a:*strlen.o(.text .text.*)
+		*(.text.memcpy .text.memcmp .text.memmove)
+		*(.text._ZN4giac15dbgprint_vectorINS_3genEEC2Ej .text._ZN4giac14makenewvecteur*)
+		*(.text._ZN4giac7is_zeroERKNS_3genE* .text._ZN4giacneERKNS_3genES2_ .text._ZN4giacplERKNS_3genES2_)
+		*(.text._ZN4giac3genC?ERKNS_9Tfraction* .text._ZN4giac5has_iERKNS_3genE)
+		*(.text._ZN4giac12is_minus_oneERKNS_3genE .text._ZN4giac10gen_sort_f*)
+		*(.text._ZN4giac3genC2Ex .text._ZN4giac17opaque_double_valEPKv .text._ZN4giac3gcdEii)
+		*(.text.memset .text.calloc .text._Znaj .text._ZSt8nextpow2i)
+		*(.text._ZN4giac6has_opERKNS_3genERKNS_18unary_function_ptrE .text._ZNK4giac3gen5evalfEiPKNS_7contextE)
+
+		/* Tier 2: Calc worker + LibTomMath aligned to 2 KiB NAND read boundary */
+		. = ALIGN(1024);
+		*CalcEngine.cpp.obj(.text .text.*)
+		*CasStubs.cpp.obj(.text .text.*)
+		*(.text.mp_toradix)
+		. = ALIGN(2048);
+		*libtommath_hp39.a:*(.text .text.*)
+		*libm.a:*(.text .text.*)
+		*libc_nano.a:*(.text .text.*)
+		*libstdc++_nano.a:*(.text .text.*)
+
+		/* Tier 3: compact Thumb -Os core Giac parser/evaluator/printer before cold Giac modules */
+		*input_parser.cc.obj(.text .text.*)
+		*gen.cc.obj(.text .text.*)
+		*input_lexer.cc.obj(.text .text.*)
+		*global.cc.obj(.text .text.*)
+		*identificateur.cc.obj(.text .text.*)
+		*symbolic.cc.obj(.text .text.*)
+		*unary.cc.obj(.text .text.*)
+		*vecteur.cc.obj(.text .text.*)
+		*sym2poly.cc.obj(.text .text.*)
+		*gausspol.cc.obj(.text .text.*)
+		*modpoly.cc.obj(.text .text.*)
+		*subst.cc.obj(.text .text.*)
+		*index.cc.obj(.text .text.*)
+		*usual.cc.obj(.text .text.*)
+
+		/* UI & Calc front-end hot code together */
 		*UICore.cpp.obj(.text .text.*)
-		*SystemUI.cpp.obj(.text .text.*)
-		*main.cpp.obj(.text .text.*)
-		*(.text.hot .text.hot.*)
+		*CalcApp.cpp.obj(.text .text.*)
+		*CalcPretty.cpp.obj(.text .text.*)
 		*(.text .text.* .gnu.linkonce.t.*)
 	} >vmROM :code
 
 	. = ALIGN(8);
 	.rodata :
 	{
-		. = ALIGN(4);
+		. = ALIGN(1024);
+		*(.rodata._ZN4giac*at_restartE .rodata._ZN4giac*at_purgeE .rodata._ZN4giac*at_equal2E)
+		*(.rodata._ZN4giac*ref_z38E .rodata._ZN4giac*at_unitE .rodata._ZN4giac*at_localE)
+		*(.rodata._ZN4giac*at_ifteE .rodata._ZN4giac*at_add_autosimplifyE .rodata._ZN4giac*at_sumE)
+		*(.rodata._ZN4giac*inequality_tab* .rodata._ZN4giac*plot_sommets* .rodata._ZN4giac*unsigned_infE)
+		*(.rodata._ZN4giac*at_xcas_modeE .rodata._ZN4giac*at_maple_modeE .rodata._ZN4giac*at_python_compatE)
+		*(.rodata._ZN4giac*at_sameE .rodata._ZN4giac*at_whenE .rodata._ZN4giac*at_returnE)
+		*(.rodata._ZN4giac*at_etE .rodata._ZN4giac*at_andE .rodata._ZN4giac*at_binary_minusE .rodata._ZN4giac*plus_infE)
+		*(.rodata._ZN4giac*at_piecewiseE .rodata._ZN4giac*at_rootofE .rodata._ZN4giac*at_intervalE)
+		*(.rodata._ZN4giac*at_curveE .rodata._ZN4giac*at_animationE .rodata._ZN4giac*at_regrouperE)
+		*(.rodata._ZN4giac*at_superieur_strictE .rodata._ZN4giac*ref_piE)
+		*(.rodata._ZN4giac*at_plusE .rodata._ZN4giac*at_prodE .rodata._ZN4giac*at_powE)
+		*(.rodata._ZN4giac*at_negE .rodata._ZN4giac*at_invE .rodata._ZN4giac*at_programE)
+		*(.rodata._ZN4giac*at_sqrtE .rodata._ZN4giac*at_stoE .rodata._ZN4giac*at_equalE)
+		*(.rodata._ZN4giac*plus_one* .rodata._ZN4giac*minus_one* .rodata._ZN4giac*undefE)
+		*(.rodata._ZN4giac*at_expE .rodata._ZN4giac*at_lnE .rodata._ZN4giac*at_absE)
+		*(.rodata._ZN4giac*at_sinE .rodata._ZN4giac*at_cosE .rodata._ZN4giac*at_tanE)
+		*(.rodata._ZN4giac*at_integrateE .rodata._ZN4giac*at_intE .rodata._ZN4giac*at_diffE)
+		*(.rodata._ZN4giac*at_ofE .rodata._ZN4giac*at_quoteE .rodata._ZN4giac*at_ansE)
+		*(.rodata._ZN4giac*at_pointE .rodata._ZN4giac*at_pntE .rodata._ZN4giac*at_normalE)
+		*(.rodata._ZN4giac*at_regroupE .rodata._ZN4giac*at_simplifyE .rodata._ZN4giac*at_factorE)
+		*(.rodata._ZN4giac*at_expandE .rodata._ZN4giac*at_solveE .rodata._ZN4giac*at_limitE)
+		*(.rodata._ZN4giac*zeroE .rodata._ZN4giac*cst_pi* .rodata._ZN4giac*ref_x38* .rodata._ZN4giac*sqrt*_symb*)
 		*vgafont.c.obj(.rodata .rodata.*)
-		*UICore*(.rodata .rodata.*)
+		*UICore.cpp.obj(.rodata .rodata.*)
+		*CalcPretty.cpp.obj(.rodata .rodata.*)
+		*CalcCatalog.cpp.obj(.rodata .rodata.*)
 		*(.rodata .rodata.* .gnu.linkonce.r.*)
 		. = ALIGN(4);
 	} >vmROM :code
@@ -136,6 +223,6 @@ SECTIONS
 	} > vmRAM :zero
 	__HEAP_START = .;
 
-	ASSERT(ORIGIN(vmRAM) >= 0x02008000,
-	       "vmRAM overlaps the fixed KhiCAS/Giac storage at 0x02000000..0x02007FFF")
+	ASSERT(ORIGIN(vmRAM) >= 0x02007000,
+	       "vmRAM overlaps the fixed Giac slab storage at 0x02000000..0x02006FFF")
 }
