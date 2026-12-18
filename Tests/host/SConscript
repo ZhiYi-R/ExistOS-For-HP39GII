@@ -1,0 +1,131 @@
+# -*- mode: python; coding: utf-8 -*-
+"""Native host-side regression tests (no ARM toolchain required)."""
+
+import subprocess
+import sys
+
+Import("host_env", "BUILD_DIR", "sys_out", "compile_objs")
+
+TEST_OUT = f"{BUILD_DIR}/host-tests"
+TEST_OBJ = f"{TEST_OUT}/obj"
+HOST_STUBS = Dir("#/Tests/host/stubs")
+CJK_GEN_DIR = Dir(f"#/{BUILD_DIR}/System/cjk_gen")
+cjk_font_h = sys_out["cjk_font_data_h"]
+
+test_base = host_env.Clone()
+test_base.Append(
+    CFLAGS=["-std=gnu11", "-O2"],
+    CXXFLAGS=["-std=gnu++20", "-O2"],
+)
+
+
+def build_host_test(name, sources, cpppath, needs_cjk=False):
+    e = test_base.Clone()
+    e.Replace(CPPPATH=cpppath)
+    objs = compile_objs(e, sources, f"{TEST_OBJ}/{name}")
+    if needs_cjk:
+        e.Depends(objs, cjk_font_h)
+    prog = e.Program(target=f"#/{TEST_OUT}/{name}", source=objs)[0]
+    return prog
+
+
+test_flash_range = build_host_test(
+    "test_flash_range",
+    ["Tests/host/test_flash_range.cpp"],
+    [Dir("#")],
+)
+
+test_systemfs = build_host_test(
+    "test_systemfs",
+    ["Tests/host/test_systemfs.cpp", "System/Drivers/SystemFs.cpp"],
+    [
+        HOST_STUBS,
+        Dir("#/External/FreeRTOS/System/include"),
+        Dir("#/System/Fs"),
+    ],
+)
+
+test_vromloader = build_host_test(
+    "test_vromloader",
+    ["Tests/host/test_vromloader.cpp"],
+    [
+        HOST_STUBS,
+        Dir("#/External/FreeRTOS/System/include"),
+        Dir("#/System/Core"),
+    ],
+)
+
+test_uicore = build_host_test(
+    "test_uicore",
+    ["Tests/host/test_uicore.cpp", "fonts/vgafont.c"],
+    [
+        HOST_STUBS,
+        Dir("#/External/FreeRTOS/System/include"),
+        Dir("#/System/Drivers"),
+        Dir("#/System/UI/Core"),
+        Dir("#/System/UI/Screens"),
+        Dir("#/System/UI/Lang"),
+        Dir("#/fonts"),
+        CJK_GEN_DIR,
+    ],
+    needs_cjk=True,
+)
+
+test_natural_edit = build_host_test(
+    "test_natural_edit",
+    [
+        "Tests/host/test_natural_edit.cpp",
+        "System/Apps/user/calc/CalcNaturalEdit.cpp",
+        "fonts/vgafont.c",
+    ],
+    [
+        HOST_STUBS,
+        Dir("#/External/FreeRTOS/System/include"),
+        Dir("#/System/Drivers"),
+        Dir("#/System/UI/Core"),
+        Dir("#/System/UI/Screens"),
+        Dir("#/System/UI/Lang"),
+        Dir("#/System/Apps/user/calc"),
+        Dir("#/fonts"),
+        CJK_GEN_DIR,
+    ],
+    needs_cjk=True,
+)
+
+all_test_bins = [
+    test_flash_range,
+    test_systemfs,
+    test_vromloader,
+    test_uicore,
+    test_natural_edit,
+]
+
+
+def _run_host_tests(target, source, env):
+    passed = 0
+    total = len(source)
+    for exe in source:
+        res = subprocess.run([exe.abspath], capture_output=True, text=True)
+        if res.returncode != 0:
+            print(f"  [FAIL]    {exe.name} (exit {res.returncode})", file=sys.stderr)
+            if res.stdout:
+                print(res.stdout, end="", file=sys.stderr)
+            if res.stderr:
+                print(res.stderr, end="", file=sys.stderr)
+            return res.returncode
+        passed += 1
+        print(f"  [PASS]    {exe.name}")
+    print(f"  [TESTS]   {passed}/{total} host tests passed.")
+    return 0
+
+
+host_tests_cmd = host_env.Command(
+    target=f"#/{TEST_OUT}/.host_tests.stamp",
+    source=all_test_bins,
+    action=Action(_run_host_tests, None),
+)
+AlwaysBuild(host_tests_cmd)
+Alias("host-tests", host_tests_cmd)
+
+result = {"host_tests": host_tests_cmd}
+Return("result")

@@ -1,6 +1,7 @@
 [submodule "tools/edb-unix"]
 	path = tools/edb-unix
-	url = https://github.com/ExistOS-Team/edb-unix
+	url = https://github.com/ZhiYi-R/edb-unix.git
+	branch = master
 [submodule "External/LibTomMath"]
 	path = External/LibTomMath
 	url = https://github.com/ZhiYi-R/libtommath.git

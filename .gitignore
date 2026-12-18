@@ -61,14 +61,14 @@ dkms.conf
 .clangd
 .clang-tidy
 
-# Cmake files
-# Makefile
+# Build system artifacts (SCons / legacy CMake)
+.sconsign*
 CMakeCache.txt
 cmake_install.cmake
 CMakeFiles/
 .cmake/
 build/
-build/.cmake/
+build-*/
 .cache/
 compile_commands.json
 

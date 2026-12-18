@@ -8,8 +8,7 @@ stdenv.mkDerivation {
   src = ./.;
 
   nativeBuildInputs = [
-    cmake
-    gnumake
+    scons
     pkg-config
     python3
     uv
@@ -21,20 +20,18 @@ stdenv.mkDerivation {
     libusb1
   ];
 
-  configurePhase = ''
-    export UV_CACHE_DIR="$TMPDIR/uv-cache"
-    export UV_PROJECT_ENVIRONMENT="$TMPDIR/uv-venv"
-    cmake -S . -B build -DEXISTOS_ENABLE_USB_CHARGING=OFF
-  '';
+  dontConfigure = true;
 
   buildPhase = ''
-    cmake --build build --parallel ''${NIX_BUILD_CORES:-1}
+    export UV_CACHE_DIR="$TMPDIR/uv-cache"
+    export UV_PROJECT_ENVIRONMENT="$TMPDIR/uv-venv"
+    scons -j''${NIX_BUILD_CORES:-1} usb_charging=0 compile_commands=0
   '';
 
   checkPhase = ''
-    cmake --build build --target reg_verify
-    cmake --build build --target check-memory-layout
-    cmake --build build --target check-mmu-asm
+    export UV_CACHE_DIR="$TMPDIR/uv-cache"
+    export UV_PROJECT_ENVIRONMENT="$TMPDIR/uv-venv"
+    scons -j''${NIX_BUILD_CORES:-1} usb_charging=0 compile_commands=0 check
   '';
 
   doCheck = true;

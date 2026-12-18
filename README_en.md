@@ -13,7 +13,8 @@ Main changes in this fork:
 - Bootloader and HAL use C++20, a type-safe register model, and static driver classes, featuring 432 MHz 3-tier DVFS, brownout throttling, a 100 Hz keypad ring FIFO, and first-16 KB VROM hot-page pinning;
 - System provides a 4bpp double-buffered grayscale desktop UI (`Apps` / `Files`+Text Viewer / `Term` / `Sys` / `Set` / `Info`) with live Chinese / English language switching in Settings;
 - Build-time scripts generate both 12×12 4bpp anti-aliased and 16×16 1bpp CJK glyph tables from GNU Unifont and embed them in `.rodata`;
-- Built-in native **Calc** (2D natural math display, symbolic CAS, 2D/implicit plotter, list statistics) and standalone **3D Surface Plotter (`SurfaceApp`)**; the pruned 40-file Giac CAS core and LibTomMath are built from source via Git submodules with no prebuilt `.libcpp` archives or GMP dependency;
+- Built-in native **Calc** (HP Prime-style 2D natural math editing & rendering, `SHIFT+F1` visual template palette, symbolic CAS, 2D/implicit plotter, list statistics) and standalone **3D Surface Plotter (`SurfaceApp`)**; the pruned 40-file Giac CAS core and LibTomMath are built from source via Git submodules with no prebuilt `.libcpp` archives or GMP dependency;
+- Unified **SCons 4.0+** build system for firmware, native host tools, and host regression tests (no CMake/Make required);
 - Legacy KhiCAS UI, standalone MicroPython, Emu48, LittleFS, and QuickLZ have been removed.
 
 ## Feature overview
@@ -38,8 +39,7 @@ USB NiMH battery charging is disabled at compile time by default (see “USB cha
 
 You need:
 
-- CMake 3.16 or newer;
-- make or Ninja;
+- SCons 4.0 or newer (via `apt`/`dnf` or `uv tool install scons`);
 - the ARM bare-metal toolchain `arm-none-eabi-gcc` (Arm GNU Toolchain 15.2.rel1 recommended);
 - a host C/C++ compiler;
 - Python 3.10+;
@@ -52,7 +52,7 @@ Debian/Ubuntu example:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y cmake make g++ gcc-arm-none-eabi pkg-config \
+sudo apt-get install -y scons g++ gcc-arm-none-eabi pkg-config \
   libusb-1.0-0-dev libcrypto++-dev python3 python3-pip wget xz-utils
 python3 -m pip install --user uv
 ```
@@ -60,11 +60,11 @@ python3 -m pip install --user uv
 Fedora example:
 
 ```bash
-sudo dnf install cmake make gcc-c++ arm-none-eabi-gcc pkgconf-pkg-config \
+sudo dnf install scons gcc-c++ arm-none-eabi-gcc pkgconf-pkg-config \
   libusb1-devel cryptopp-devel python3 uv
 ```
 
-On Windows, install ARM GCC, CMake, Ninja, and uv, and make sure they are on `PATH`. Windows builds use the prebuilt `edb.exe`, `elftosb.exe`, and `sb_loader.exe` in this repository. On non-Windows hosts, CMake builds the host-side `edb` and `sbtools` inside the build tree automatically.
+On Windows, install ARM GCC, Python 3.10+, SCons (`uv tool install scons` or `pip install scons`), and uv, and make sure they are on `PATH`. Windows builds use the prebuilt `edb.exe`, `elftosb.exe`, and `sb_loader.exe` in this repository. On non-Windows hosts, SCons builds the host-side `edb` and `sbtools` inside the build tree automatically.
 
 Recommended Arm GNU Toolchain 15.2.rel1 download:
 
@@ -92,16 +92,21 @@ git submodule update --init --recursive
 Linux/macOS:
 
 ```bash
-cmake -S . -B build -DEXISTOS_ENABLE_USB_CHARGING=OFF
-cmake --build build --parallel
+scons -j$(nproc)
 ```
 
-Windows/Ninja:
+Windows:
 
 ```powershell
-cmake -S . -B build -G Ninja -DEXISTOS_ENABLE_USB_CHARGING=OFF
-cmake --build build
+scons -j$env:NUMBER_OF_PROCESSORS
 ```
+
+Common build options (run `scons -h` to list all targets and options):
+
+- `usb_charging=0|1`: enable experimental USB NiMH battery charging (default `0` / disabled);
+- `build_stamp="..."`: custom build stamp displayed in the System UI;
+- `build_dir=build`: output directory for all artifacts (defaults to `build`; keeps source tree and submodules clean);
+- `V=1`: print full compiler and linker commands.
 
 Main output files:
 
@@ -110,31 +115,34 @@ build/Bootloader/OSLoader.sb   # bootloader / low-level service image
 build/System/ExistOS.sys       # main ExistOS image
 build/Bootloader/rom.elf       # debug ELF
 build/System/sys.elf           # debug ELF
+build/compile_commands.json    # clangd compilation database
 ```
 
 ### Build-time checks
 
-Run these additional checks:
+Run all build-time checks and host regression tests in one command:
 
 ```bash
-cmake --build build --target reg_verify
-cmake --build build --target check-memory-layout
-cmake --build build --target check-mmu-asm
-cmake --build build --target host-tests
+scons -j$(nproc) check
+```
+
+Or run individual checks:
+
+```bash
+scons reg_verify
+scons check-memory-layout
+scons check-mmu-asm
+scons host-tests
+scons edb-host
 ```
 
 Where:
 
 - `reg_verify` compiles the `static_assert` checks for the typed register model;
 - `check-memory-layout` verifies that `sys.elf` `.data`/`.bss` does not overlap the fixed Giac slab range `0x02000000..0x02006FFF` and that `sys.elf` has no writable+executable (`RWX`) `LOAD` segment;
-- `check-mmu-asm` verifies the OSLoader CP15 c1/c2 read-modify-write sequences and ARM926EJ-S CP15 c1 SBO bits (`[6:3]`).
-- `host-tests` builds and runs host regression tests for flash bounds, FatFs mount state, VROM mappings, and bilingual 4bpp UI rendering (including 12×12 anti-aliased CJK glyphs).
-
-On non-Windows hosts you can also validate the host flashing tool:
-
-```bash
-cmake --build build --target edb-host
-```
+- `check-mmu-asm` verifies the OSLoader CP15 c1/c2 read-modify-write sequences and ARM926EJ-S CP15 c1 SBO bits (`[6:3]`);
+- `host-tests` builds and runs native host regression tests for flash bounds, FatFs mount state, VROM mappings, bilingual 4bpp UI rendering (including 12×12 anti-aliased CJK glyphs), and the 2D natural math editor;
+- `edb-host` (non-Windows) builds the native host EDB flashing utility.
 
 ## Flashing/installation
 
@@ -155,8 +163,8 @@ sudo udevadm trigger
 Connect the calculator, then run:
 
 ```bash
-cmake --build build --target edb_flash_loader
-cmake --build build --target edb_flash_sys
+scons edb_flash_loader
+scons edb_flash_sys
 ```
 
 These targets flash the new OSLoader and the main ExistOS image respectively.
@@ -169,7 +177,7 @@ These targets flash the new OSLoader and the main ExistOS image respectively.
 4. run:
 
    ```bash
-   cmake --build build --target flash
+   scons flash
    ```
 
    This uses `sbloader` to download `OSLoader.sb` into RAM and run it;
@@ -199,7 +207,7 @@ Hold `F2` before or immediately after power-on to enter USB MSC mode, then conne
 
 From the `Apps` screen you can launch:
 
-- **Calc**: native calculator featuring 2D natural math rendering, symbolic CAS (simplify/differentiate/integrate/solve), 2D explicit & implicit function plotting, and list statistics; press `HOME` to return to the desktop or `SHIFT + ON/C` to power off;
+- **Calc**: native calculator featuring HP Prime-style 2D natural math editing & rendering (`SHIFT + F1` template palette for fractions, roots, integrals, sums, etc.), symbolic CAS (simplify/differentiate/integrate/solve), 2D explicit & implicit function plotting, and list statistics; press `HOME` to return to the desktop or `SHIFT + ON/C` to power off;
 - **3D**: standalone 3D `z = f(x, y)` surface plotter with interactive rotation and zoom; press `APPS` to jump to Calc or `HOME` to return to the desktop;
 - **Sys** / **Files** (+ Text Viewer) / **Term** / **Set** / **Info**: open `Set` -> `Language` to switch live between English and Chinese with persistent configuration storage.
 
@@ -210,7 +218,7 @@ From the `Apps` screen you can launch:
 USB charging is now disabled at compile time by default:
 
 ```bash
--DEXISTOS_ENABLE_USB_CHARGING=OFF
+usb_charging=0
 ```
 
 When disabled:
@@ -223,8 +231,7 @@ When disabled:
 If you fully understand the risk, have confirmed that suitable NiMH cells are installed, and accept responsibility for the experiment, you can explicitly build a charging-enabled firmware:
 
 ```bash
-cmake -S . -B build-charging -DEXISTOS_ENABLE_USB_CHARGING=ON
-cmake --build build-charging --parallel
+scons -j$(nproc) usb_charging=1 build_dir=build-charging
 ```
 
 Do not distribute charging-enabled builds to users who may not understand this risk.
@@ -237,10 +244,10 @@ Enter the `ON + F5` menu in OSLoader or ExistOS and choose full-chip erase. **Th
 
 ## Developer notes
 
-- The fixed memory layout is part of the System/Giac ABI: `0x02000000..0x02006FFF` (28 KB) is reserved for the giac `tab16`/`tab24`/`tab32` slab pool, and System `.data`/`.bss` starts at `0x02007000`. Keep `Script/sys_ld.script.in`, `System/Apps/user/calc/CasStubs.cpp`, and `Scripts/check_memory_layout.py` aligned when changing these ranges.
+- The fixed memory layout is part of the System/Giac ABI: `0x02000000..0x02006FFF` (28 KB) is reserved for the giac `tab16`/`tab24`/`tab32` slab pool, and System `.data`/`.bss` starts at `0x02007000`. Keep `Script/sys_ld.script`, `System/Apps/user/calc/CasStubs.cpp`, and `Scripts/check_memory_layout.py` aligned when changing these ranges.
 - `Scripts/check_memory_layout.py` validates the ELF memory layout on the build host.
-- The pruned Giac CAS core (`giac_cas`) and LibTomMath (`tommath_hp39`) are tracked as Git submodules in `External/KhiCAS` and `External/LibTomMath` and built from source directly in `System/CMakeLists.txt`.
-- `Tests/host` contains CMake/CTest regression tests and is run with `cmake --build build --target host-tests`.
+- The pruned Giac CAS core (`giac_cas`) and LibTomMath (`tommath_hp39`) are tracked as Git submodules in `External/KhiCAS` and `External/LibTomMath` and built from source directly in `System/SConscript`.
+- `Tests/host/SConscript` defines all native host regression tests and is run via `scons host-tests` or `scons check`.
 - `default.nix` and `shell.nix` declare the current build dependencies for Nix.
 
 ## Contributors

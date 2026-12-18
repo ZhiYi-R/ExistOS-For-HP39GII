@@ -26,13 +26,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             ca-certificates \
-            cmake \
             g++ \
             libcrypto++-dev \
             libusb-1.0-0-dev \
-            make \
             pkg-config \
             python3 \
+            scons \
             wget \
             xz-utils
 
@@ -48,25 +47,21 @@ jobs:
       - name: Verify tool versions
         run: |
           arm-none-eabi-gcc --version | head -1
-          cmake --version | head -1
+          scons --version | head -2
           uv --version
 
-      - name: CMake configure
-        run: |
-          cmake -S . -B build \
-            -DEXISTOS_ENABLE_USB_CHARGING=OFF \
-            -DBUILD_STAMP="CI build ${{ github.run_number }}"
-
       - name: Build firmware and host packing tools
-        run: cmake --build build --parallel
+        run: |
+          scons -j$(nproc) \
+            usb_charging=0 \
+            build_stamp="CI build ${{ github.run_number }}"
 
       - name: Run build-time checks
         run: |
-          cmake --build build --target reg_verify
-          cmake --build build --target edb-host
-          cmake --build build --target host-tests
-          cmake --build build --target check-memory-layout
-          cmake --build build --target check-mmu-asm
+          scons -j$(nproc) \
+            usb_charging=0 \
+            build_stamp="CI build ${{ github.run_number }}" \
+            check
 
       - name: Upload build outputs
         uses: actions/upload-artifact@v7

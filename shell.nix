@@ -4,8 +4,7 @@ with pkgs;
 
 mkShell {
   packages = [
-    cmake
-    gnumake
+    scons
     gcc-arm-embedded
     pkg-config
     python3

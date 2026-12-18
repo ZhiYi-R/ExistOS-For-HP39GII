@@ -1,0 +1,70 @@
+# -*- mode: python; coding: utf-8 -*-
+"""Native host packing and flashing tools: elftosb, sbloader, edb."""
+
+import subprocess
+
+Import("host_env", "BUILD_DIR", "IS_WINDOWS", "compile_objs")
+
+if IS_WINDOWS:
+    elftosb = File("#/tools/sbtools_win/elftosb.exe")
+    sbloader = File("#/tools/sbtools_win/sb_loader.exe")
+    edb = File("#/tools/edb.exe")
+    Alias("sbtools-host", [elftosb, sbloader])
+    Alias("edb-host", [edb])
+else:
+    def has_pkg(pkg):
+        return subprocess.call(["pkg-config", "--exists", pkg]) == 0
+
+    cryptopp_pkg = "libcryptopp" if has_pkg("libcryptopp") else "libcrypto++"
+
+    sb_env = host_env.Clone()
+    sb_env.Append(
+        CCFLAGS=["-O3", "-g", "-Wall"],
+        CFLAGS=["-std=c99"],
+    )
+    sb_env.ParseConfig(f"pkg-config --cflags --libs libusb-1.0 {cryptopp_pkg}")
+
+    sb_obj_root = f"{BUILD_DIR}/host-tools/sbtools/obj"
+    elftosb_objs = compile_objs(
+        sb_env,
+        [
+            "tools/sbtools/elftosb.c",
+            "tools/sbtools/crc.c",
+            "tools/sbtools/crypto.cpp",
+            "tools/sbtools/elf.c",
+            "tools/sbtools/dbparser.c",
+            "tools/sbtools/misc.c",
+            "tools/sbtools/sb.c",
+        ],
+        sb_obj_root,
+    )
+    sbloader_objs = compile_objs(sb_env, ["tools/sbtools/sbloader.c"], sb_obj_root)
+
+    # Link with g++ since crypto.cpp / cryptopp require C++ runtime
+    sb_env["LINK"] = sb_env["CXX"]
+    elftosb = sb_env.Program(target=f"#/{BUILD_DIR}/host-tools/sbtools/elftosb", source=elftosb_objs)[0]
+    sbloader = sb_env.Program(target=f"#/{BUILD_DIR}/host-tools/sbtools/sbloader", source=sbloader_objs)[0]
+    Alias("sbtools-host", [elftosb, sbloader])
+
+    edb_env = host_env.Clone()
+    edb_env.Append(
+        CXXFLAGS=["-O2", "-std=gnu++11"],
+        CPPPATH=[Dir("#/tools/edb-unix")],
+    )
+    edb_objs = compile_objs(
+        edb_env,
+        [
+            "tools/edb-unix/EDBInterface.cpp",
+            "tools/edb-unix/main.cpp",
+        ],
+        f"{BUILD_DIR}/host-tools/edb-unix/obj",
+    )
+    edb = edb_env.Program(target=f"#/{BUILD_DIR}/host-tools/edb-unix/edb", source=edb_objs)[0]
+    Alias("edb-host", [edb])
+
+result = {
+    "elftosb": elftosb,
+    "sbloader": sbloader,
+    "edb": edb,
+}
+Return("result")

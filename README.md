@@ -13,7 +13,8 @@
 - Bootloader 与 HAL 使用 C++20、类型安全寄存器模型和静态驱动类，支持 432 MHz 三档 DVFS、欠压保护、100 Hz 按键环形队列与 VROM 首页（前 16 KB）热点固定；
 - System 端采用全新 4bpp 灰度双缓冲桌面界面（`Apps`/`Files`+文本预览/`Term`/`Sys`/`Set`/`Info`），支持在设置中实时切换中/英文界面；
 - 构建时从 GNU Unifont 自动生成 12×12 4bpp 抗锯齿与 16×16 1bpp 双规格 CJK 字形表，嵌入固件只读数据段；
-- 内置原生 **Calc**（2D 自然数学排版、符号计算、2D/隐函数绘图、列表统计）与独立 **3D 曲面绘图（Surface）** 应用；底层裁剪版 Giac CAS（40 文件）与 LibTomMath 均以 Git Submodule 形式从源码编译，不依赖预编译 `.libcpp` 静态库或 GMP；
+- 内置原生 **Calc**（类 HP Prime 2D 自然数学输入与排版、`SHIFT+F1` 模板面板、符号计算、2D/隐函数绘图、列表统计）与独立 **3D 曲面绘图（Surface）** 应用；底层裁剪版 Giac CAS（40 文件）与 LibTomMath 均以 Git Submodule 形式从源码编译，不依赖预编译 `.libcpp` 静态库或 GMP；
+- 统一使用 **SCons 4.0+** 构建固件、主机打包/刷写工具与主机回归测试，不依赖 CMake/Make；
 - 移除旧版 KhiCAS 界面、独立 MicroPython、Emu48、LittleFS 与 QuickLZ。
 
 ## 功能概览
@@ -38,8 +39,7 @@ USB 镍氢电池充电默认在编译期关闭，需显式开启（见下文“U
 
 需要准备：
 
-- CMake 3.16 或更高版本；
-- make 或 Ninja；
+- SCons 4.0 或更高版本（推荐 `apt`/`dnf` 或 `uv tool install scons`）；
 - ARM 裸机工具链 `arm-none-eabi-gcc`（推荐 Arm GNU Toolchain 15.2.rel1）；
 - 主机 C/C++ 编译器；
 - Python 3.10+；
@@ -52,7 +52,7 @@ Debian/Ubuntu 示例：
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y cmake make g++ gcc-arm-none-eabi pkg-config \
+sudo apt-get install -y scons g++ gcc-arm-none-eabi pkg-config \
   libusb-1.0-0-dev libcrypto++-dev python3 python3-pip wget xz-utils
 python3 -m pip install --user uv
 ```
@@ -60,11 +60,11 @@ python3 -m pip install --user uv
 Fedora 示例：
 
 ```bash
-sudo dnf install cmake make gcc-c++ arm-none-eabi-gcc pkgconf-pkg-config \
+sudo dnf install scons gcc-c++ arm-none-eabi-gcc pkgconf-pkg-config \
   libusb1-devel cryptopp-devel python3 uv
 ```
 
-Windows 需要安装 ARM GCC、CMake、Ninja 和 uv，并确保它们在 `PATH` 中。Windows 下使用仓库内预编译的 `edb.exe`、`elftosb.exe` 和 `sb_loader.exe`；非 Windows 平台会在构建目录中自动编译主机侧 `edb` 和 `sbtools`。
+Windows 需要安装 ARM GCC、Python 3.10+、SCons（`uv tool install scons` 或 `pip install scons`）和 uv，并确保它们在 `PATH` 中。Windows 下使用仓库内预编译的 `edb.exe`、`elftosb.exe` 和 `sb_loader.exe`；非 Windows 平台会在构建目录中自动编译主机侧 `edb` 和 `sbtools`。
 
 推荐下载并解压 Arm GNU Toolchain 15.2.rel1：
 
@@ -92,16 +92,21 @@ git submodule update --init --recursive
 Linux/macOS：
 
 ```bash
-cmake -S . -B build -DEXISTOS_ENABLE_USB_CHARGING=OFF
-cmake --build build --parallel
+scons -j$(nproc)
 ```
 
-Windows/Ninja：
+Windows：
 
 ```powershell
-cmake -S . -B build -G Ninja -DEXISTOS_ENABLE_USB_CHARGING=OFF
-cmake --build build
+scons -j$env:NUMBER_OF_PROCESSORS
 ```
+
+常用构建选项（可运行 `scons -h` 查看全部目标与选项）：
+
+- `usb_charging=0|1`：是否启用实验性 USB 镍氢电池充电（默认 `0` 关闭）；
+- `build_stamp="..."`：自定义显示在系统界面中的构建标识；
+- `build_dir=build`：构建产物输出目录（默认为 `build`，所有 `.o`/`.sconsign` 均不污染源码树）；
+- `V=1`：显示完整编译器与链接器命令。
 
 主要输出文件：
 
@@ -110,31 +115,34 @@ build/Bootloader/OSLoader.sb   # 引导程序/底层服务镜像
 build/System/ExistOS.sys       # ExistOS 主系统镜像
 build/Bootloader/rom.elf       # 调试用 ELF
 build/System/sys.elf           # 调试用 ELF
+build/compile_commands.json    # clangd 编译数据库
 ```
 
 ### 构建时检查
 
-可执行以下额外检查：
+可一键执行全部构建时检查与主机回归测试：
 
 ```bash
-cmake --build build --target reg_verify
-cmake --build build --target check-memory-layout
-cmake --build build --target check-mmu-asm
-cmake --build build --target host-tests
+scons -j$(nproc) check
+```
+
+也可按需单独执行：
+
+```bash
+scons reg_verify
+scons check-memory-layout
+scons check-mmu-asm
+scons host-tests
+scons edb-host
 ```
 
 其中：
 
 - `reg_verify` 编译类型化寄存器模型的 `static_assert` 自检；
 - `check-memory-layout` 检查 `sys.elf` 的 `.data`/`.bss` 不与 Giac 固定分配区 `0x02000000..0x02006FFF` 重叠，并检查 `sys.elf` 不含同时可写可执行的 `LOAD` 段；
-- `check-mmu-asm` 检查 OSLoader 中 CP15 c1/c2 的读-改-写序列以及 ARM926EJ-S CP15 c1 必须置 1 的控制位（SBO，`[6:3]`）。
-- `host-tests` 使用主机 C++ 编译器运行闪存范围、FatFs 挂载状态、VROM 映射及 4bpp 双语 UI（含 12×12 抗锯齿 CJK）绘制的回归测试。
-
-非 Windows 平台还可以单独验证主机刷写工具：
-
-```bash
-cmake --build build --target edb-host
-```
+- `check-mmu-asm` 检查 OSLoader 中 CP15 c1/c2 的读-改-写序列以及 ARM926EJ-S CP15 c1 必须置 1 的控制位（SBO，`[6:3]`）；
+- `host-tests` 使用主机 C++ 编译器运行闪存范围、FatFs 挂载状态、VROM 映射、4bpp 双语 UI（含 12×12 抗锯齿 CJK）及 2D 自然数学编辑器的回归测试；
+- `edb-host`（非 Windows）构建主机侧 EDB 刷写工具。
 
 ## 刷写/安装
 
@@ -155,8 +163,8 @@ sudo udevadm trigger
 连接计算器后：
 
 ```bash
-cmake --build build --target edb_flash_loader
-cmake --build build --target edb_flash_sys
+scons edb_flash_loader
+scons edb_flash_sys
 ```
 
 这会分别刷入新的 OSLoader 和 ExistOS 主系统。
@@ -169,7 +177,7 @@ cmake --build build --target edb_flash_sys
 4. 执行：
 
    ```bash
-   cmake --build build --target flash
+   scons flash
    ```
 
    该命令通过 `sbloader` 把 `OSLoader.sb` 下载到 RAM 中运行；
@@ -199,7 +207,7 @@ ON + -     降低屏幕对比度
 
 在 `Apps`（应用）页可直接启动：
 
-- **Calc（计算器）**：支持 2D 自然数学公式显示、符号化简/求导/积分/解方程、2D 显式与隐函数绘图以及列表统计；按 `HOME` 返回桌面，`SHIFT + ON/C` 关机；
+- **Calc（计算器）**：支持类 HP Prime 2D 自然数学公式输入与排版（`SHIFT + F1` 打开分数/根式/积分/求和等可视化模板）、符号化简/求导/积分/解方程、2D 显式与隐函数绘图以及列表统计；按 `HOME` 返回桌面，`SHIFT + ON/C` 关机；
 - **3D（3D 绘图）**：独立三维曲面 `z = f(x, y)` 网格绘图器，支持方向键旋转视角与缩放；按 `APPS` 可切换至计算器，`HOME` 返回桌面；
 - **Sys（系统监控）** / **Files（文件管理与文本预览）** / **Term（终端）** / **Set（设置）** / **Info（关于）**：在 `Set`（设置）页面选择 `Language`（语言）可实时切换中文与英文界面并自动持久化保存。
 
@@ -210,7 +218,7 @@ ON + -     降低屏幕对比度
 当前版本默认在编译期彻底关闭 USB 充电：
 
 ```bash
--DEXISTOS_ENABLE_USB_CHARGING=OFF
+usb_charging=0
 ```
 
 关闭时：
@@ -223,8 +231,7 @@ ON + -     降低屏幕对比度
 如果完全理解风险、确认使用的是合适镍氢电池，并且愿意自行承担后果，可以显式构建实验版本：
 
 ```bash
-cmake -S . -B build-charging -DEXISTOS_ENABLE_USB_CHARGING=ON
-cmake --build build-charging --parallel
+scons -j$(nproc) usb_charging=1 build_dir=build-charging
 ```
 
 请不要把充电版固件分发给不了解风险的最终用户。
@@ -237,10 +244,10 @@ cmake --build build-charging --parallel
 
 ## 开发者说明
 
-- 固定内存布局属于 System 与 Giac CAS 的 ABI 约定：`0x02000000..0x02006FFF`（28 KB）保留给 giac `tab16`/`tab24`/`tab32` 固定 slab 池，System `.data`/`.bss` 从 `0x02007000` 开始；修改该区域需同步更新 `Script/sys_ld.script.in`、`System/Apps/user/calc/CasStubs.cpp` 与 `Scripts/check_memory_layout.py`。
+- 固定内存布局属于 System 与 Giac CAS 的 ABI 约定：`0x02000000..0x02006FFF`（28 KB）保留给 giac `tab16`/`tab24`/`tab32` 固定 slab 池，System `.data`/`.bss` 从 `0x02007000` 开始；修改该区域需同步更新 `Script/sys_ld.script`、`System/Apps/user/calc/CasStubs.cpp` 与 `Scripts/check_memory_layout.py`。
 - `Scripts/check_memory_layout.py` 用于在构建主机上回归检查上述 ELF 内存布局。
-- 裁剪版 Giac CAS 核心（`giac_cas`）和 LibTomMath（`tommath_hp39`）通过 Git Submodule 托管在 `External/KhiCAS` 与 `External/LibTomMath`，由 `System/CMakeLists.txt` 直接从源码构建。
-- `Tests/host` 中的主机回归测试由 CMake 构建并通过 CTest 执行。
+- 裁剪版 Giac CAS 核心（`giac_cas`）和 LibTomMath（`tommath_hp39`）通过 Git Submodule 托管在 `External/KhiCAS` 与 `External/LibTomMath`，由 `System/SConscript` 直接从源码构建。
+- `Tests/host/SConscript` 定义全部主机回归测试，可直接通过 `scons host-tests` 或 `scons check` 执行。
 - 仓库提供 `default.nix` 和 `shell.nix` 以声明当前构建依赖。
 
 ## 贡献者

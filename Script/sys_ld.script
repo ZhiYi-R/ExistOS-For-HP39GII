@@ -60,16 +60,16 @@ SECTIONS
 	.text :
 	{
 		/* Tier 1 (pinned first 16 KB of VROM): IRQ/SWI, FreeRTOS, LLAPI, malloc lock, libgcc soft-float */
-		*sys_startup.S.obj(.text .text.*)
-		*SysIRQ.c.obj(.text .text.*)
-		*port.c.obj(.text .text.*)
-		*portISR.c.obj(.text .text.*)
-		*sys_llapi.c.obj(.text .text.*)
-		*tasks.c.obj(.text .text.*)
-		*queue.c.obj(.text .text.*)
-		*list.c.obj(.text .text.*)
-		*memMang.c.obj(.text .text.*)
-		*newlib_stub.cpp.obj(.text .text.*)
+		*sys_startup.o(.text .text.*)
+		*SysIRQ.o(.text .text.*)
+		*port.o(.text .text.*)
+		*portISR.o(.text .text.*)
+		*sys_llapi.o(.text .text.*)
+		*tasks.o(.text .text.*)
+		*queue.o(.text .text.*)
+		*list.o(.text .text.*)
+		*memMang.o(.text .text.*)
+		*newlib_stub.o(.text .text.*)
 		*libgcc.a:*(.text .text.*)
 		/* Keep ARM/Thumb interwork veneers inside Tier 1 (pinned first 16 KB VROM) */
 		*(.glue_7 .glue_7t)
@@ -109,8 +109,8 @@ SECTIONS
 
 		/* Tier 2: Calc worker + LibTomMath aligned to 2 KiB NAND read boundary */
 		. = ALIGN(1024);
-		*CalcEngine.cpp.obj(.text .text.*)
-		*CasStubs.cpp.obj(.text .text.*)
+		*CalcEngine.o(.text .text.*)
+		*CasStubs.o(.text .text.*)
 		*(.text.mp_toradix)
 		. = ALIGN(2048);
 		*libtommath_hp39.a:*(.text .text.*)
@@ -119,25 +119,26 @@ SECTIONS
 		*libstdc++_nano.a:*(.text .text.*)
 
 		/* Tier 3: compact Thumb -Os core Giac parser/evaluator/printer before cold Giac modules */
-		*input_parser.cc.obj(.text .text.*)
-		*gen.cc.obj(.text .text.*)
-		*input_lexer.cc.obj(.text .text.*)
-		*global.cc.obj(.text .text.*)
-		*identificateur.cc.obj(.text .text.*)
-		*symbolic.cc.obj(.text .text.*)
-		*unary.cc.obj(.text .text.*)
-		*vecteur.cc.obj(.text .text.*)
-		*sym2poly.cc.obj(.text .text.*)
-		*gausspol.cc.obj(.text .text.*)
-		*modpoly.cc.obj(.text .text.*)
-		*subst.cc.obj(.text .text.*)
-		*index.cc.obj(.text .text.*)
-		*usual.cc.obj(.text .text.*)
+		*libgiac_cas.a:*input_parser.o(.text .text.*)
+		*libgiac_cas.a:*gen.o(.text .text.*)
+		*libgiac_cas.a:*input_lexer.o(.text .text.*)
+		*libgiac_cas.a:*global.o(.text .text.*)
+		*libgiac_cas.a:*identificateur.o(.text .text.*)
+		*libgiac_cas.a:*symbolic.o(.text .text.*)
+		*libgiac_cas.a:*unary.o(.text .text.*)
+		*libgiac_cas.a:*vecteur.o(.text .text.*)
+		*libgiac_cas.a:*sym2poly.o(.text .text.*)
+		*libgiac_cas.a:*gausspol.o(.text .text.*)
+		*libgiac_cas.a:*modpoly.o(.text .text.*)
+		*libgiac_cas.a:*subst.o(.text .text.*)
+		*libgiac_cas.a:*index.o(.text .text.*)
+		*libgiac_cas.a:*usual.o(.text .text.*)
 
 		/* UI & Calc front-end hot code together */
-		*UICore.cpp.obj(.text .text.*)
-		*CalcApp.cpp.obj(.text .text.*)
-		*CalcPretty.cpp.obj(.text .text.*)
+		*UICore.o(.text .text.*)
+		*CalcApp.o(.text .text.*)
+		*CalcPretty.o(.text .text.*)
+		*CalcNaturalEdit.o(.text .text.*)
 		*(.text .text.* .gnu.linkonce.t.*)
 	} >vmROM :code
 
@@ -167,10 +168,11 @@ SECTIONS
 		*(.rodata._ZN4giac*at_regroupE .rodata._ZN4giac*at_simplifyE .rodata._ZN4giac*at_factorE)
 		*(.rodata._ZN4giac*at_expandE .rodata._ZN4giac*at_solveE .rodata._ZN4giac*at_limitE)
 		*(.rodata._ZN4giac*zeroE .rodata._ZN4giac*cst_pi* .rodata._ZN4giac*ref_x38* .rodata._ZN4giac*sqrt*_symb*)
-		*vgafont.c.obj(.rodata .rodata.*)
-		*UICore.cpp.obj(.rodata .rodata.*)
-		*CalcPretty.cpp.obj(.rodata .rodata.*)
-		*CalcCatalog.cpp.obj(.rodata .rodata.*)
+		*vgafont.o(.rodata .rodata.*)
+		*UICore.o(.rodata .rodata.*)
+		*CalcPretty.o(.rodata .rodata.*)
+		*CalcNaturalEdit.o(.rodata .rodata.*)
+		*CalcCatalog.o(.rodata .rodata.*)
 		*(.rodata .rodata.* .gnu.linkonce.r.*)
 		. = ALIGN(4);
 	} >vmROM :code

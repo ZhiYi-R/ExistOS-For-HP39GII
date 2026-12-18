@@ -1,0 +1,263 @@
+# -*- mode: python; coding: utf-8 -*-
+"""Bootloader (OSLoader) SConscript."""
+
+Import(
+    "arm_env",
+    "BUILD_DIR",
+    "PYTHON3",
+    "host_tools",
+    "compile_objs",
+    "glob_sources",
+)
+
+BOOT_OUT = f"{BUILD_DIR}/Bootloader"
+BOOT_OBJ = f"{BOOT_OUT}/obj"
+
+LOADER_CPPPATH = [
+    Dir("#"),
+    Dir("#/Include"),
+    Dir("#/Bootloader"),
+    Dir("#/Bootloader/Config"),
+    Dir("#/Bootloader/Include"),
+    Dir("#/Bootloader/Src"),
+    Dir("#/Bootloader/drivers"),
+    Dir("#/Bootloader/drivers/display"),
+    Dir("#/Bootloader/drivers/input"),
+    Dir("#/Bootloader/drivers/timer"),
+    Dir("#/Bootloader/Hal"),
+    Dir("#/Bootloader/Hal/Hardware/registers"),
+    Dir("#/Bootloader/Hal/Hardware/registers/generated"),
+    Dir("#/Bootloader/Vm"),
+    Dir("#/Bootloader/Llapi"),
+    Dir("#/Bootloader/boot/core"),
+    Dir("#/Bootloader/boot/services"),
+    Dir("#/fonts"),
+    Dir("#/External/FreeRTOS/Bootloader"),
+    Dir("#/External/FreeRTOS/Bootloader/include"),
+    Dir("#/External/FreeRTOS/Bootloader/porting"),
+    Dir("#/External/TinyUSB"),
+    Dir("#/External/TinyUSB/device"),
+    Dir("#/External/Dhara"),
+]
+
+COMMON_ARM_FLAGS = [
+    "-mtune=arm926ej-s",
+    "-mcpu=arm926ej-s",
+    "-mlittle-endian",
+    "-mfloat-abi=soft",
+]
+LOADER_CXX_NO_RT = [
+    "-std=gnu++20",
+    "-fno-exceptions",
+    "-fno-rtti",
+    "-fno-use-cxa-atexit",
+    "-fno-threadsafe-statics",
+]
+
+boot_base = arm_env.Clone()
+boot_base.Replace(CPPPATH=LOADER_CPPPATH)
+boot_base.Append(CFLAGS=["-std=gnu11"])
+
+
+def make_boot_lib(name, srcs, mode_flag="-mthumb", opt="-Os", extra_cc=None, cxx20=False):
+    e = boot_base.Clone()
+    ccflags = list(COMMON_ARM_FLAGS) + [mode_flag, opt, "-ffunction-sections", "-fdata-sections"]
+    if extra_cc:
+        ccflags.extend(extra_cc)
+    e.Append(CCFLAGS=ccflags)
+    if cxx20:
+        e.Append(CXXFLAGS=LOADER_CXX_NO_RT)
+    objs = compile_objs(e, srcs, f"{BOOT_OBJ}/{name}")
+    return e.StaticLibrary(target=f"#/{BOOT_OUT}/lib{name}.a", source=objs)[0]
+
+
+# FreeRTOS Bootloader kernel (ARM + LTO matching CMake INTERPROCEDURAL_OPTIMIZATION)
+kernel_srcs = (
+    glob_sources("External/FreeRTOS/Bootloader", (".c",))
+    + glob_sources("External/FreeRTOS/Bootloader/porting", (".c",))
+)
+lib_kernel = make_boot_lib("kernel", kernel_srcs, mode_flag="-marm", opt="-Os", extra_cc=["-flto"])
+
+# Third-party libraries
+tusb_srcs = (
+    glob_sources("External/TinyUSB", (".c",))
+    + glob_sources("External/TinyUSB/common", (".c",))
+    + glob_sources("External/TinyUSB/device", (".c",))
+    + glob_sources("External/TinyUSB/class/cdc", (".c",))
+    + glob_sources("External/TinyUSB/class/msc", (".c",))
+)
+lib_tusb = make_boot_lib("tusb", tusb_srcs)
+lib_dhara = make_boot_lib("dhara", glob_sources("External/Dhara", (".c",)))
+
+# HAL & Drivers (C++20, Thumb -Os)
+hal_srcs = glob_sources("Bootloader/Hal", (".c", ".cpp")) + glob_sources("Bootloader/Hal/Hardware", (".c", ".cpp"))
+lib_hal = make_boot_lib("hal", hal_srcs, cxx20=True)
+lib_drivers = make_boot_lib("drivers", glob_sources("Bootloader/drivers", (".c", ".cpp")), cxx20=True)
+lib_display = make_boot_lib("display", glob_sources("Bootloader/drivers/display", (".c", ".cpp")), cxx20=True)
+lib_input = make_boot_lib("input", glob_sources("Bootloader/drivers/input", (".c", ".cpp")), cxx20=True)
+lib_timer = make_boot_lib("timer", glob_sources("Bootloader/drivers/timer", (".c", ".cpp")), cxx20=True)
+
+# VM Manager, MMU (ARM), TLSF, MiniLZO (-O3)
+lib_vmmgr = make_boot_lib("vmmgr", ["Bootloader/Vm/mapList.cpp", "Bootloader/Vm/vmMgr.cpp"], cxx20=True)
+lib_vmmgr_mmu = make_boot_lib("vmmgr_mmu", ["Bootloader/Vm/mmu.cpp"], mode_flag="-marm", cxx20=True)
+lib_tlsf = make_boot_lib("tlsf", ["Bootloader/Vm/tlsf/tlsf.c"])
+lib_minilzo = make_boot_lib("minilzo", ["Bootloader/Vm/minilzo.c"], opt="-O3")
+
+# Top-level OSLoader objects (ARM -Os)
+rom_env = boot_base.Clone()
+rom_env.Append(
+    CCFLAGS=COMMON_ARM_FLAGS
+    + [
+        "-marm",
+        "-Wall",
+        "-Os",
+        "-DNDEBUG",
+        "-pipe",
+        "-fdata-sections",
+        "-ffunction-sections",
+        "-fno-delete-null-pointer-checks",
+        "-fcommon",
+        "-finline-functions",
+        "-finline-small-functions",
+    ],
+    CXXFLAGS=LOADER_CXX_NO_RT,
+)
+
+loader_srcs = (
+    glob_sources("Bootloader/Src", (".c", ".cpp"))
+    + glob_sources("Bootloader/Llapi", (".c", ".cpp"))
+    + glob_sources("Bootloader/boot/core", (".c", ".cpp"))
+    + glob_sources("Bootloader/boot/services", (".c", ".cpp"))
+    + glob_sources("fonts", (".c",))
+)
+rom_objs = compile_objs(rom_env, loader_srcs, f"{BOOT_OBJ}/rom")
+
+ldr_script = File("#/Script/ldr_ld.script")
+rom_env.Append(
+    LINKFLAGS=COMMON_ARM_FLAGS
+    + [
+        "-marm",
+        "-flto",
+        "-static",
+        "-nostartfiles",
+        f"-T{ldr_script.abspath}",
+        "-Wl,--gc-sections",
+    ],
+    LIBS=["c_nano"],
+)
+
+rom_elf = rom_env.Program(
+    target=f"#/{BOOT_OUT}/rom.elf",
+    source=rom_objs
+    + [
+        lib_kernel,
+        lib_tusb,
+        lib_hal,
+        lib_drivers,
+        lib_display,
+        lib_input,
+        lib_timer,
+        lib_dhara,
+        lib_tlsf,
+        lib_minilzo,
+        lib_vmmgr_mmu,
+        lib_vmmgr,
+    ],
+)[0]
+rom_env.Depends(rom_elf, ldr_script)
+rom_env.AddPostAction(rom_elf, Action("$SIZE $TARGET", "  [SIZE]    $TARGET"))
+
+rom_bin = rom_env.Command(
+    target=f"#/{BOOT_OUT}/rom.bin",
+    source=rom_elf,
+    action=Action(
+        "$OBJCOPY -I elf32-little -O binary -R .note -R .comment -S $SOURCE $TARGET",
+        "  [OBJCOPY] $TARGET",
+    ),
+)[0]
+
+fw_bd = File("#/Script/build_fw.bd")
+osloader_sb = rom_env.Command(
+    target=f"#/{BOOT_OUT}/OSLoader.sb",
+    source=[rom_bin, fw_bd, host_tools["elftosb"]],
+    action=Action(
+        f'"{host_tools["elftosb"].abspath}" -z -c "{fw_bd.abspath}" -o "$TARGET" "${{SOURCES[0]}}"',
+        "  [ELFTOSB] $TARGET",
+    ),
+)[0]
+
+# Compile-only structural check over generated/reg_model.hpp and reg_values.hpp
+reg_env = boot_base.Clone()
+reg_env.Append(
+    CCFLAGS=COMMON_ARM_FLAGS + ["-mthumb", "-Os"],
+    CXXFLAGS=LOADER_CXX_NO_RT,
+)
+reg_verify_obj = compile_objs(
+    reg_env,
+    ["Bootloader/Hal/Hardware/registers/generated/reg_verify.cpp"],
+    f"{BOOT_OBJ}/reg_verify",
+)[0]
+
+check_mmu_asm = rom_env.Command(
+    target=f"#/{BOOT_OUT}/.check_mmu_asm.stamp",
+    source=[rom_elf, File("#/Scripts/check_mmu_asm.py")],
+    action=Action(
+        f'"{PYTHON3}" "${{SOURCES[1]}}" "${{SOURCES[0]}}"',
+        "  [CHECK]   check-mmu-asm",
+    ),
+)
+AlwaysBuild(check_mmu_asm)
+
+regmodel_regen = Alias(
+    "regmodel-regen",
+    [],
+    Action(
+        f'"{PYTHON3}" gen_regmodel.py',
+        chdir=Dir("#/Bootloader/Hal/Hardware/registers").abspath,
+    ),
+)
+AlwaysBuild(regmodel_regen)
+
+# Hardware flashing / device utility aliases
+Alias("rom.elf", rom_elf)
+Alias("rom.bin", rom_bin)
+Alias("OSLoader.sb", osloader_sb)
+Alias("reg_verify", reg_verify_obj)
+Alias("check-mmu-asm", check_mmu_asm)
+
+flash_act = Alias(
+    "flash",
+    [osloader_sb, host_tools["sbloader"]],
+    Action(f'"{host_tools["sbloader"].abspath}" -d "{osloader_sb.abspath}"'),
+)
+AlwaysBuild(flash_act)
+
+edb_flash_loader = Alias(
+    "edb_flash_loader",
+    [osloader_sb, host_tools["edb"]],
+    Action(f'"{host_tools["edb"].abspath}" -r -s -f "{osloader_sb.abspath}" 1408 b'),
+)
+AlwaysBuild(edb_flash_loader)
+
+mscmode = Alias(
+    "mscmode",
+    [host_tools["edb"]],
+    Action(f'"{host_tools["edb"].abspath}" -m'),
+)
+AlwaysBuild(mscmode)
+
+reboot = Alias(
+    "reboot",
+    [host_tools["edb"]],
+    Action(f'"{host_tools["edb"].abspath}" -r'),
+)
+AlwaysBuild(reboot)
+
+result = {
+    "rom_elf": rom_elf,
+    "rom_bin": rom_bin,
+    "osloader_sb": osloader_sb,
+    "reg_verify": reg_verify_obj,
+    "check_mmu_asm": check_mmu_asm,
+}
+Return("result")
