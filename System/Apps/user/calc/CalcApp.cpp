@@ -1,6 +1,7 @@
 #include "CalcApp.h"
 #include "CalcCatalog.h"
 #include "CalcEE.h"
+#include "CalcSysPlot.h"
 #include "CalcEngine.h"
 #include "CalcStatsView.h"
 #include "CalcDecimal.h"
@@ -119,10 +120,11 @@ static const uint32_t BUSY_ANIM_MS        = 250U;
 static const uint32_t TOAST_DURATION_MS   = 1100U;
 
 enum CalcMode {
-    MODE_CALC  = 0,
-    MODE_PLOT  = 1,
-    MODE_TABLE = 2,
-    MODE_SYMB  = 3
+    MODE_CALC    = 0,
+    MODE_PLOT    = 1,
+    MODE_TABLE   = 2,
+    MODE_SYMB    = 3,
+    MODE_SYSPLOT = 4
 };
 
 enum CalcPopup {
@@ -147,7 +149,9 @@ enum CalcPopup {
     POPUP_INTEGRAL,
     POPUP_TMPL,
     POPUP_EE,
-    POPUP_EE_SOLVE
+    POPUP_EE_SOLVE,
+    POPUP_SYSPLOT_TF,
+    POPUP_SYSPLOT_INFO
 };
 
 /* Distinct 16-level solid grayscale shades for f1..f4 (pure black -> light-mid gray) */
@@ -248,7 +252,7 @@ static const char *const kMenuItems[MENU_ITEM_COUNT] = {
     "Clear History",
     "Restart CAS"
 };
-static const int PLOT_CALC_COUNT = 9;
+static const int PLOT_CALC_COUNT = 10;
 static const char *const kPlotCalc[PLOT_CALC_COUNT] = {
     "Root (f = 0)",
     "Minimum",
@@ -258,7 +262,8 @@ static const char *const kPlotCalc[PLOT_CALC_COUNT] = {
     "Jump x  [Plot:6 / 0=zero]",
     "Window Setup",
     "Value Table (NUM)",
-    "Signed integral  [Plot:9]"
+    "Signed integral  [Plot:9]",
+    "Bode / RLocus / Nyquist"
 };
 static const int TABLE_STEP_COUNT = 6;
 static const double kTableSteps[TABLE_STEP_COUNT] = {
@@ -386,6 +391,41 @@ struct EePopupState {
 };
 static_assert(sizeof(EePopupState) <= 1024 + CALC_HIST_LINE_MAX,
               "EE popup must share the existing mutually-exclusive popup union");
+
+struct SysPlotSession {
+    SysPlotKind kind;
+    bool use_hz;
+    bool editing_tf;
+    bool plane_custom;
+    bool info_has_pm;
+    bool info_has_gm;
+    int trace_idx;
+    int rl_branch;
+    int preset_sel;
+    int info_n_poles;
+    int info_n_zeros;
+    double info_w_gc;
+    double info_pm_deg;
+    double info_w_pc;
+    double info_gm_db;
+    double bode_lmin;
+    double bode_lmax;
+    double plane_xmin;
+    double plane_xmax;
+    double plane_ymin;
+    double plane_ymax;
+    char expr[CALC_EXPR_MAX];
+    char edit_buf[CALC_EXPR_MAX];
+    SysTf tf;
+    SysTf tmp_tf;
+    SysCplx info_poles[SYS_MAX_DEG];
+    SysCplx info_zeros[SYS_MAX_DEG];
+    union {
+        SysBodeData bode;
+        SysRlocusData rlocus;
+        SysNyquistData nyq;
+    };
+};
 
 struct CalcState {
     CalcEngine engine;
@@ -515,6 +555,9 @@ struct CalcState {
     uint8_t table_digits = 9;  // 0: x - Base; 17: read out a single row
     bool table_detail = false;
 
+    /* On-demand Control/RF System Plotter (Bode, Root Locus, Nyquist) */
+    SysPlotSession *sys_plot = NULL;
+
     /* Clipboard, setup form & on-demand Matrix/List editors */
     char clipboard[CALC_EXPR_MAX];
     int form_sel;
@@ -637,7 +680,10 @@ struct CalcState {
         plot_enabled[0] = true;
     }
 
-
+    ~CalcState() {
+        delete sys_plot;
+        sys_plot = NULL;
+    }
 };
 
 /* ============================================================================
@@ -1774,6 +1820,9 @@ static void showPlotAnalysis(CalcState *st, int slot, const CalcRootResult &r) {
     setToast(st, st->scratch);
 }
 
+static void enterSysPlotMode(CalcState *st, const char *expr_override = NULL,
+                             SysPlotKind kind = SYSPLOT_BODE, bool keep_kind = true);
+
 static void runPlotAnalysis(CalcState *st, int action) {
     if (st == NULL) return;
     double a0 = st->plot_x_min;
@@ -1790,6 +1839,10 @@ static void runPlotAnalysis(CalcState *st, int action) {
     }
     if (action == 7) { /* Value Table (NUM) */
         enterTableMode(st);
+        return;
+    }
+    if (action == 9) { /* Bode / RLocus / Nyquist */
+        enterSysPlotMode(st);
         return;
     }
 
@@ -2090,11 +2143,163 @@ static void tableToPlot(CalcState *st) {
     resamplePlot(st);
 }
 
+static bool ensureSysPlot(CalcState *st) {
+    if (st == NULL) return false;
+    if (st->sys_plot != NULL) return true;
+    st->sys_plot = new (std::nothrow) SysPlotSession();
+    if (st->sys_plot == NULL) {
+        setToast(st, "Out of memory");
+        return false;
+    }
+    memset(st->sys_plot, 0, sizeof(*st->sys_plot));
+    st->sys_plot->kind = SYSPLOT_BODE;
+    const SysTfPreset *p0 = calcSysPresetGet(0);
+    copyStrSafe(st->sys_plot->expr, sizeof(st->sys_plot->expr),
+                (p0 != NULL) ? p0->expr : "10/(s*(s+1)*(s+5))");
+    calcSysParseTf(st->sys_plot->expr, &st->sys_plot->tf, NULL, 0);
+    return true;
+}
+
+static void recomputeSysPlot(CalcState *st, bool reset_view) {
+    if (st == NULL || st->sys_plot == NULL || !st->sys_plot->tf.valid) return;
+    SysPlotSession *sp = st->sys_plot;
+    if (reset_view) {
+        sp->bode_lmin = 0.0;
+        sp->bode_lmax = 0.0;
+        sp->plane_custom = false;
+    }
+    if (sp->kind == SYSPLOT_BODE) {
+        calcSysComputeBode(sp->tf, sp->bode_lmin, sp->bode_lmax, &sp->bode);
+        sp->bode_lmin = sp->bode.log_w_min;
+        sp->bode_lmax = sp->bode.log_w_max;
+        if (reset_view) sp->trace_idx = SYS_BODE_N / 2;
+        if (sp->trace_idx >= SYS_BODE_N) sp->trace_idx = SYS_BODE_N - 1;
+    } else if (sp->kind == SYSPLOT_RLOCUS) {
+        calcSysComputeRlocus(sp->tf, PLOT_PIXEL_ASPECT, &sp->rlocus);
+        if (!sp->plane_custom) {
+            sp->plane_xmin = sp->rlocus.x_min;
+            sp->plane_xmax = sp->rlocus.x_max;
+            sp->plane_ymin = sp->rlocus.y_min;
+            sp->plane_ymax = sp->rlocus.y_max;
+        }
+        if (reset_view) {
+            sp->trace_idx = SYS_RL_STEPS / 3;
+            sp->rl_branch = 0;
+        }
+        if (sp->trace_idx >= SYS_RL_STEPS) sp->trace_idx = SYS_RL_STEPS - 1;
+        if (sp->rlocus.n_branches > 0 && sp->rl_branch >= sp->rlocus.n_branches) {
+            sp->rl_branch = 0;
+        }
+    } else {
+        calcSysComputeNyquist(sp->tf, PLOT_PIXEL_ASPECT, &sp->nyq);
+        if (!sp->plane_custom) {
+            sp->plane_xmin = sp->nyq.x_min;
+            sp->plane_xmax = sp->nyq.x_max;
+            sp->plane_ymin = sp->nyq.y_min;
+            sp->plane_ymax = sp->nyq.y_max;
+        }
+        if (reset_view) sp->trace_idx = SYS_NYQ_N / 2;
+        if (sp->trace_idx >= SYS_NYQ_N) sp->trace_idx = SYS_NYQ_N - 1;
+    }
+}
+
+static void enterSysPlotMode(CalcState *st, const char *expr_override,
+                             SysPlotKind kind, bool keep_kind) {
+    if (st == NULL || !ensureSysPlot(st)) return;
+    SysPlotSession *sp = st->sys_plot;
+    if (!keep_kind) sp->kind = kind;
+
+    const char *src = expr_override;
+    if (src == NULL || src[0] == '\0') {
+        if (useNaturalEditor(st)) syncNatToLinear(st);
+        if (calcSysExprUsesS(st->editor.buf)) src = st->editor.buf;
+        else if (st->hist_focus >= 0 && st->hist_focus < st->hist_count &&
+                 calcSysExprUsesS(st->hist[st->hist_focus].expr)) {
+            src = st->hist[st->hist_focus].expr;
+        } else if (calcSysExprUsesS(st->plot_expr[0])) {
+            src = st->plot_expr[0];
+        }
+    }
+
+    if (src != NULL && src[0] != '\0') {
+        char err[48];
+        if (calcSysParseTf(src, &sp->tmp_tf, err, sizeof(err))) {
+            copyStrSafe(sp->expr, sizeof(sp->expr), src);
+            sp->tf = sp->tmp_tf;
+        } else if (expr_override != NULL) {
+            setToast(st, err[0] ? err : "Invalid G(s)");
+        }
+    }
+
+    closePopup(st);
+    st->shift = 0;
+    st->alpha = 0;
+    st->hist_focus = -1;
+    st->plot_editing_fx = false;
+    st->mode = MODE_SYSPLOT;
+    recomputeSysPlot(st, true);
+    st->dirty_mask = CALC_DIRTY_FULL;
+}
+
+static void openSysPlotTfPopup(CalcState *st) {
+    if (st == NULL || !ensureSysPlot(st)) return;
+    closePopup(st);
+    st->shift = 0;
+    st->alpha = 0;
+    st->sys_plot->editing_tf = true;
+    st->sys_plot->preset_sel = 0;
+    copyStrSafe(st->sys_plot->edit_buf, sizeof(st->sys_plot->edit_buf), st->sys_plot->expr);
+    st->popup = POPUP_SYSPLOT_TF;
+    st->dirty_mask = CALC_DIRTY_FULL;
+}
+
+static void openSysPlotInfoPopup(CalcState *st) {
+    if (st == NULL || st->sys_plot == NULL) return;
+    SysPlotSession *sp = st->sys_plot;
+    sp->info_n_poles = calcSysPolyRoots(sp->tf.den, sp->info_poles);
+    sp->info_n_zeros = calcSysPolyRoots(sp->tf.num, sp->info_zeros);
+    if (sp->kind == SYSPLOT_BODE) {
+        sp->info_has_pm = sp->bode.has_pm;
+        sp->info_w_gc = sp->bode.w_gc;
+        sp->info_pm_deg = sp->bode.pm_deg;
+        sp->info_has_gm = sp->bode.has_gm;
+        sp->info_w_pc = sp->bode.w_pc;
+        sp->info_gm_db = sp->bode.gm_db;
+    } else {
+        SysBodeData *bd = new (std::nothrow) SysBodeData();
+        if (bd != NULL) {
+            calcSysComputeBode(sp->tf, 0.0, 0.0, bd);
+            sp->info_has_pm = bd->has_pm;
+            sp->info_w_gc = bd->w_gc;
+            sp->info_pm_deg = bd->pm_deg;
+            sp->info_has_gm = bd->has_gm;
+            sp->info_w_pc = bd->w_pc;
+            sp->info_gm_db = bd->gm_db;
+            delete bd;
+        }
+    }
+    closePopup(st);
+    st->shift = 0;
+    st->alpha = 0;
+    st->popup = POPUP_SYSPLOT_INFO;
+    st->dirty_mask = CALC_DIRTY_FULL;
+}
+
 static void enterPlotMode(CalcState *st) {
     if (st == NULL) return;
     if (useNaturalEditor(st)) syncNatToLinear(st);
     const char *candidate = st->hist_focus >= 0 && st->hist_focus < st->hist_count
                                 ? st->hist[st->hist_focus].expr : st->editor.buf;
+    const char *c_trim = candidate;
+    while (*c_trim == ' ') ++c_trim;
+    if (*c_trim != '\0' && calcSysExprUsesS(c_trim)) {
+        enterSysPlotMode(st, c_trim);
+        return;
+    }
+    if (*c_trim == '\0' && plotSlotEnabled(st, 0) && calcSysExprUsesS(st->plot_expr[0])) {
+        enterSysPlotMode(st, st->plot_expr[0]);
+        return;
+    }
     closePopup(st);
     st->shift = 0;
     st->alpha = 0;
@@ -2748,6 +2953,56 @@ static void drawTopBar(UI_Display *disp, CalcState *st, double *trace_y = NULL) 
         } else if (st->history_read_failed) {
             drawTopPill(disp, px, max_left, "HIST!", UI_COL_WHITE, UI_COL_INK);
         }
+    } else if (st->mode == MODE_SYSPLOT && st->sys_plot != NULL) {
+        const SysPlotSession *sp = st->sys_plot;
+        if (sp->kind == SYSPLOT_BODE) {
+            int i = sp->trace_idx;
+            if (i < 0) i = 0;
+            if (i >= SYS_BODE_N) i = SYS_BODE_N - 1;
+            double frac = (double)i / (double)(SYS_BODE_N - 1);
+            double w = pow(10.0, sp->bode.log_w_min + frac * (sp->bode.log_w_max - sp->bode.log_w_min));
+            double fv = sp->use_hz ? (w / (2.0 * 3.14159265358979323846)) : w;
+            char sw[20];
+            calcEeFormatEngScalar(fv, sw, sizeof(sw));
+            snprintf(st->scratch, sizeof(st->scratch), "%s=%s%s  %.1fdB  %.0fdeg",
+                     sp->use_hz ? "f" : "w", sw, sp->use_hz ? "Hz" : "",
+                     (double)sp->bode.mag_db[i], (double)sp->bode.phase_deg[i]);
+            disp->draw_text_clipped(4, 3, LCD_PIX_W - 8, 8, UI_COL_WHITE, -1, st->scratch);
+        } else if (sp->kind == SYSPLOT_RLOCUS) {
+            int i = sp->trace_idx;
+            if (i < 0) i = 0;
+            if (i >= SYS_RL_STEPS) i = SYS_RL_STEPS - 1;
+            int b = (sp->rlocus.n_branches > 0) ? (sp->rl_branch % sp->rlocus.n_branches) : 0;
+            double K = sp->rlocus.k_vals[i];
+            double sr = (sp->rlocus.n_branches > 0) ? (double)sp->rlocus.re[i][b] : 0.0;
+            double si = (sp->rlocus.n_branches > 0) ? (double)sp->rlocus.im[i][b] : 0.0;
+            double wn = hypot(sr, si);
+            double zeta = (wn > 1e-9) ? (-sr / wn) : 0.0;
+            char sk[16];
+            formatCompactNum(K, sk, sizeof(sk));
+            if (fabs(si) > 1e-3) {
+                snprintf(st->scratch, sizeof(st->scratch), "K=%s s=%.2f%+.2fj z=%.2f",
+                         sk, sr, si, zeta);
+            } else {
+                snprintf(st->scratch, sizeof(st->scratch), "K=%s  s=%.3f  (real)", sk, sr);
+            }
+            disp->draw_text_clipped(4, 3, LCD_PIX_W - 8, 8, UI_COL_WHITE, -1, st->scratch);
+        } else {
+            int i = sp->trace_idx;
+            if (i < 0) i = 0;
+            if (i >= SYS_NYQ_N) i = SYS_NYQ_N - 1;
+            char sw[20];
+            calcEeFormatEngScalar(sp->nyq.w_vals[i], sw, sizeof(sw));
+            if (sp->nyq.finite[i]) {
+                double gr = (double)sp->nyq.re[i];
+                double gi = (double)sp->nyq.im[i];
+                snprintf(st->scratch, sizeof(st->scratch), "w=%s (%.2f%+.2fj) |G|=%.2f",
+                         sw, gr, gi, hypot(gr, gi));
+            } else {
+                snprintf(st->scratch, sizeof(st->scratch), "Nyquist  w=%s (pole)", sw);
+            }
+            disp->draw_text_clipped(4, 3, LCD_PIX_W - 8, 8, UI_COL_WHITE, -1, st->scratch);
+        }
     } else if (st->mode == MODE_SYMB) {
         const char *title = "Symb";
         disp->draw_text_raw(5, 0, 12, UI_COL_WHITE, -1, title);
@@ -3009,6 +3264,22 @@ static void drawSoftkeyBar(UI_Display *disp, const CalcState *st) {
         labels[4] = "Ins";
         labels[5] = "Close";
         active_idx = 5;
+    } else if (st->popup == POPUP_SYSPLOT_TF) {
+        labels[0] = "Clr";
+        labels[1] = (st->sys_plot && st->sys_plot->editing_tf) ? "Prst" : "Edit";
+        labels[2] = "";
+        labels[3] = "";
+        labels[4] = "Plot";
+        labels[5] = "Close";
+        active_idx = 4;
+    } else if (st->popup == POPUP_SYSPLOT_INFO) {
+        labels[0] = "Bode";
+        labels[1] = "RLoc";
+        labels[2] = "Nyq";
+        labels[3] = "G(s)";
+        labels[4] = "";
+        labels[5] = "Close";
+        active_idx = 5;
     } else if (st->popup == POPUP_EE) {
         const EeFormulaEntry *cur = (st->ee.match_count > 0 && st->popup_sel < st->ee.match_count)
                                         ? calcEeGet((int)st->ee.matches[st->popup_sel])
@@ -3064,6 +3335,14 @@ static void drawSoftkeyBar(UI_Display *disp, const CalcState *st) {
         labels[4] = (activePlotCount(st) > 2) ? (st->table_detail ? "Next" : "Cols") : "Plot";
         labels[5] = st->table_detail ? "Grid" : "Back";
         active_idx = 4;
+    } else if (st->mode == MODE_SYSPLOT) {
+        labels[0] = "Bode";
+        labels[1] = "RLoc";
+        labels[2] = "Nyq";
+        labels[3] = "G(s)";
+        labels[4] = "Info";
+        labels[5] = "Back";
+        active_idx = (st->sys_plot != NULL) ? (int)st->sys_plot->kind : 0;
     } else if (st->mode == MODE_PLOT) {
         labels[0] = st->plot_trace_mode ? "Trace" : "Pan";
         labels[1] = "Z+";
@@ -3986,6 +4265,128 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
                                      mw - 12, solving_zh ? 12 : 8,
                                      UI_COL_WHITE, -1, res_text);
         }
+    } else if (st->popup == POPUP_SYSPLOT_TF && st->sys_plot != NULL) {
+        const SysPlotSession *sp = st->sys_plot;
+        const bool zh = (config_get_language() == LANG_CHINESE);
+        const int mx = 4, my = 14, mw = 248, mh = 97;
+
+        disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_SOFTKEY_Y - 1);
+        disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
+        disp->resetClip();
+        disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
+        disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
+        disp->draw_text_raw(mx + 5, my + 4, 8, UI_COL_WHITE, -1, "G(s) Transfer Function");
+        disp->draw_text_raw(mx + mw - 72, my + 4, 8, UI_COL_PILL_BG, -1,
+                            sp->editing_tf ? "DN:Presets" : "UP:Edit G(s)");
+
+        /* Editable G(s) input box */
+        int by = my + 17;
+        disp->draw_text_raw(mx + 5, by + 3, 8, UI_COL_INK, -1, "G=");
+        disp->draw_round_rect(mx + 20, by, mw - 25, 14,
+                              sp->editing_tf ? UI_COL_INK : UI_COL_BORDER,
+                              sp->editing_tf ? UI_COL_SURFACE : UI_COL_WHITE);
+        snprintf(st->scratch, sizeof(st->scratch), "%s%s", sp->edit_buf, sp->editing_tf ? "_" : "");
+        disp->draw_text_clipped(mx + 24, by + 3, mw - 33, 8, UI_COL_INK, -1, st->scratch);
+
+        /* Preset list (up to 4 visible rows) */
+        disp->draw_hline(mx + 4, mx + mw - 5, my + 34, UI_COL_BORDER);
+        const int n_pr = calcSysPresetCount();
+        const int vis = 4;
+        int sc = 0;
+        if (sp->preset_sel >= vis) sc = sp->preset_sel - vis + 1;
+        if (sc > n_pr - vis && n_pr > vis) sc = n_pr - vis;
+        for (int r = 0; r < vis; r++) {
+            int idx = sc + r;
+            if (idx >= n_pr) break;
+            const SysTfPreset *pr = calcSysPresetGet(idx);
+            if (pr == NULL) continue;
+            int ry = my + 36 + r * 14;
+            bool sel = (!sp->editing_tf && idx == sp->preset_sel);
+            if (sel) {
+                disp->draw_round_rect(mx + 4, ry, mw - 12, 13, UI_COL_INK, UI_COL_FOCUS_BG);
+            } else if ((r & 1) != 0) {
+                disp->draw_rect(mx + 4, ry, mw - 12, 13, -1, UI_COL_ALT_ROW);
+            }
+            const char *lbl = (zh && pr->label_zh) ? pr->label_zh : pr->label_en;
+            disp->draw_text_clipped(mx + 7, ry, 108, 12,
+                                    sel ? UI_COL_WHITE : UI_COL_TEXT, -1, lbl);
+            disp->draw_text_clipped(mx + 118, ry + 2, mw - 128, 8,
+                                    sel ? UI_COL_PILL_BG : UI_COL_MUTED, -1, pr->expr);
+        }
+        if (n_pr > vis) {
+            disp->draw_scrollbar(mx + mw - 6, my + 36, vis * 14,
+                                 (uint32_t)n_pr, (uint32_t)vis, (uint32_t)sc);
+        }
+    } else if (st->popup == POPUP_SYSPLOT_INFO && st->sys_plot != NULL) {
+        const SysPlotSession *sp = st->sys_plot;
+        const int mx = 6, my = 15, mw = 244, mh = 95;
+
+        disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_SOFTKEY_Y - 1);
+        disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
+        disp->resetClip();
+        disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
+        disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
+        disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, "System Margins & Poles/Zeros");
+
+        int y = my + 18;
+        snprintf(st->scratch, sizeof(st->scratch), "G(s)=%s", sp->expr);
+        disp->draw_text_clipped(mx + 6, y, mw - 12, 8, UI_COL_INK, -1, st->scratch);
+        y += 12;
+
+        if (sp->info_has_pm) {
+            snprintf(st->scratch, sizeof(st->scratch), "PM: %.2f deg  at w_gc=%.3g rad/s", sp->info_pm_deg, sp->info_w_gc);
+        } else {
+            snprintf(st->scratch, sizeof(st->scratch), "PM: inf (no 0 dB crossover)");
+        }
+        disp->draw_text_clipped(mx + 6, y, mw - 12, 8, UI_COL_TEXT, -1, st->scratch);
+        y += 12;
+
+        if (sp->info_has_gm) {
+            snprintf(st->scratch, sizeof(st->scratch), "GM: %+.2f dB  at w_pc=%.3g rad/s", sp->info_gm_db, sp->info_w_pc);
+        } else {
+            snprintf(st->scratch, sizeof(st->scratch), "GM: inf (no -180 deg crossover)");
+        }
+        disp->draw_text_clipped(mx + 6, y, mw - 12, 8, UI_COL_TEXT, -1, st->scratch);
+        y += 12;
+
+        int pos = snprintf(st->scratch, sizeof(st->scratch), "Poles(%d): ", sp->info_n_poles);
+        for (int i = 0; i < sp->info_n_poles && pos < (int)sizeof(st->scratch) - 18; i++) {
+            if (i > 0) pos += snprintf(st->scratch + pos, sizeof(st->scratch) - (size_t)pos, ", ");
+            if (fabs(sp->info_poles[i].im) > 1e-3) {
+                pos += snprintf(st->scratch + pos, sizeof(st->scratch) - (size_t)pos, "%.2f%+.2fj",
+                                sp->info_poles[i].re, sp->info_poles[i].im);
+            } else {
+                pos += snprintf(st->scratch + pos, sizeof(st->scratch) - (size_t)pos, "%.2f",
+                                sp->info_poles[i].re);
+            }
+        }
+        if (sp->info_n_poles == 0) snprintf(st->scratch, sizeof(st->scratch), "Poles(0): none");
+        disp->draw_text_clipped(mx + 6, y, mw - 12, 8, UI_COL_TEXT, -1, st->scratch);
+        y += 12;
+
+        pos = snprintf(st->scratch, sizeof(st->scratch), "Zeros(%d): ", sp->info_n_zeros);
+        for (int i = 0; i < sp->info_n_zeros && pos < (int)sizeof(st->scratch) - 18; i++) {
+            if (i > 0) pos += snprintf(st->scratch + pos, sizeof(st->scratch) - (size_t)pos, ", ");
+            if (fabs(sp->info_zeros[i].im) > 1e-3) {
+                pos += snprintf(st->scratch + pos, sizeof(st->scratch) - (size_t)pos, "%.2f%+.2fj",
+                                sp->info_zeros[i].re, sp->info_zeros[i].im);
+            } else {
+                pos += snprintf(st->scratch + pos, sizeof(st->scratch) - (size_t)pos, "%.2f",
+                                sp->info_zeros[i].re);
+            }
+        }
+        if (sp->info_n_zeros == 0) snprintf(st->scratch, sizeof(st->scratch), "Zeros(0): none");
+        disp->draw_text_clipped(mx + 6, y, mw - 12, 8, UI_COL_MUTED, -1, st->scratch);
+        y += 12;
+
+        if (sp->kind == SYSPLOT_RLOCUS && sp->rlocus.has_kcrit) {
+            snprintf(st->scratch, sizeof(st->scratch), "RLocus Crit: K_cr=%.3g  w=%.3g",
+                     sp->rlocus.k_crit, sp->rlocus.w_crit);
+        } else {
+            snprintf(st->scratch, sizeof(st->scratch), "Order: num=%d den=%d  F1-F3:View",
+                     sp->tf.num.deg, sp->tf.den.deg);
+        }
+        disp->draw_text_clipped(mx + 6, y, mw - 12, 8, UI_COL_INK, -1, st->scratch);
     } else if (st->popup == POPUP_VARS) {
         const int mx = 10;
         const int my = 17;
@@ -4096,7 +4497,7 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         if (fk < 0) fk = 0;
         snprintf(st->scratch, sizeof(st->scratch), "Plot Analysis (f%d)", fk + 1);
         disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, st->scratch);
-        disp->draw_text_raw(mx + mw - 54, my + 4, 8, UI_COL_PILL_BG, -1, "1-9 / OK");
+        disp->draw_text_raw(mx + mw - 54, my + 4, 8, UI_COL_PILL_BG, -1, "1-0 / OK");
 
         int scroll = 0;
         if (st->popup_sel >= vis) scroll = st->popup_sel - vis + 1;
@@ -4113,7 +4514,7 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             } else if ((r & 1) != 0) {
                 disp->draw_rect(mx + 4, ry, mw - 12, 13, -1, UI_COL_ALT_ROW);
             }
-            snprintf(st->scratch, sizeof(st->scratch), "%d. %s", i + 1, items[i]);
+            snprintf(st->scratch, sizeof(st->scratch), "%d. %s", (i < 9) ? (i + 1) : 0, items[i]);
             disp->draw_text_clipped(mx + 8, ry, mw - 20, 12,
                                     sel ? UI_COL_WHITE : UI_COL_TEXT, -1, st->scratch);
         }
@@ -4438,7 +4839,7 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         static const char *const kHelpPage1[6] = {
             "Plot: UP/DN switch curve/branch",
             "Plot: 1..4 jump Trace to f1..f4",
-            "Plot: MATH=Analysis  +/-=Zoom  BS=1:1",
+            "Plot: MATH=Analysis  SH+F6:Bode/RL/Nyq",
             "SH+1: :=   SH+(-): abs()  SH++: sum()",
             "SH+a b/c: *pi/180   SH+,: Free RAM",
             "SH+ALPHA: a-z/A-Z   ON: Cancel/Clear"
@@ -4914,6 +5315,257 @@ drawPlotCanvas(UI_Display *disp, CalcState *st, bool accelerate=true) {
     disp->resetClip();
 }
 
+static void drawSysPixelSeg(UI_Display *disp, int x0, int y0, int x1, int y1, uint8_t col) {
+    int dx = abs(x1 - x0), sx = (x0 < x1) ? 1 : -1;
+    int dy = -abs(y1 - y0), sy = (y0 < y1) ? 1 : -1;
+    int err = dx + dy;
+    for (;;) {
+        disp->draw_point((uint32_t)x0, (uint32_t)y0, col);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+static void drawSysDashedHline(UI_Display *disp, int x0, int x1, int y, uint8_t col) {
+    for (int x = x0; x <= x1; x += 4) {
+        disp->draw_point((uint32_t)x, (uint32_t)y, col);
+        if (x + 1 <= x1) disp->draw_point((uint32_t)(x + 1), (uint32_t)y, col);
+    }
+}
+
+static void drawSysPlotCanvas(UI_Display *disp, CalcState *st) {
+    if (st == NULL || st->sys_plot == NULL) return;
+    const SysPlotSession *sp = st->sys_plot;
+
+    disp->setClip(PLOT_X0, PLOT_Y0, PLOT_X1, PLOT_Y1);
+    disp->draw_box(PLOT_X0, PLOT_Y0, PLOT_X1, PLOT_Y1, -1, UI_COL_WHITE);
+
+    if (sp->kind == SYSPLOT_BODE) {
+        const SysBodeData &bd = sp->bode;
+        const int x0 = 2, x1 = LCD_PIX_W - 3;
+        const int pw = x1 - x0;
+        const int m_y0 = 15, m_y1 = 59; /* Magnitude pane (45 px) */
+        const int p_y0 = 63, p_y1 = 108; /* Phase pane (46 px) */
+        const double lspan = bd.log_w_max - bd.log_w_min;
+
+        /* Logarithmic vertical decade grid lines across both panes */
+        int dec_lo = (int)ceil(bd.log_w_min);
+        int dec_hi = (int)floor(bd.log_w_max);
+        for (int d = dec_lo; d <= dec_hi; d++) {
+            double frac = ((double)d - bd.log_w_min) / lspan;
+            int gx = x0 + fastPlotRound(frac * (double)pw);
+            if (gx >= x0 && gx <= x1) {
+                disp->draw_vline(gx, m_y0, m_y1, UI_COL_PILL_BG);
+                disp->draw_vline(gx, p_y0, p_y1, UI_COL_PILL_BG);
+                char dlbl[10];
+                snprintf(dlbl, sizeof(dlbl), "1e%d", d);
+                int tw = disp->measure_text_px(dlbl, 8);
+                int lx = gx - tw / 2;
+                if (lx < x0) lx = x0;
+                if (lx + tw > x1) lx = x1 - tw;
+                disp->draw_text_raw(lx, p_y1 - 8, 8, UI_COL_MUTED, -1, dlbl);
+            }
+        }
+
+        /* Pane divider */
+        disp->draw_hline(0, LCD_PIX_W - 1, 61, UI_COL_BORDER);
+
+        /* Magnitude 0 dB reference line */
+        double mspan = (double)(bd.mag_max_db - bd.mag_min_db);
+        if (mspan < 1.0) mspan = 1.0;
+        if (0.0 >= bd.mag_min_db && 0.0 <= bd.mag_max_db) {
+            int y0db = m_y0 + fastPlotRound(((double)bd.mag_max_db / mspan) * (double)(m_y1 - m_y0));
+            drawSysDashedHline(disp, x0, x1, y0db, UI_COL_MUTED);
+        }
+
+        /* Phase -180 deg reference line */
+        double pspan = (double)(bd.ph_max_deg - bd.ph_min_deg);
+        if (pspan < 1.0) pspan = 1.0;
+        if (-180.0 >= bd.ph_min_deg && -180.0 <= bd.ph_max_deg) {
+            int y180 = p_y0 + fastPlotRound((((double)bd.ph_max_deg + 180.0) / pspan) * (double)(p_y1 - p_y0));
+            drawSysDashedHline(disp, x0, x1, y180, UI_COL_MUTED);
+        }
+
+        /* Plot Magnitude & Phase curves */
+        int prev_x = -1, prev_my = -1, prev_py = -1;
+        for (int i = 0; i < SYS_BODE_N; i++) {
+            int px = x0 + fastPlotRound(((double)i / (double)(SYS_BODE_N - 1)) * (double)pw);
+            int my = m_y0 + fastPlotRound((((double)bd.mag_max_db - (double)bd.mag_db[i]) / mspan) * (double)(m_y1 - m_y0));
+            int py = p_y0 + fastPlotRound((((double)bd.ph_max_deg - (double)bd.phase_deg[i]) / pspan) * (double)(p_y1 - p_y0));
+            if (my < m_y0) my = m_y0;
+            if (my > m_y1) my = m_y1;
+            if (py < p_y0) py = p_y0;
+            if (py > p_y1) py = p_y1;
+            if (prev_x >= 0) {
+                drawSysPixelSeg(disp, prev_x, prev_my, px, my, UI_COL_INK);
+                drawSysPixelSeg(disp, prev_x, prev_py, px, py, UI_COL_INK);
+            }
+            prev_x = px;
+            prev_my = my;
+            prev_py = py;
+        }
+
+        /* Synchronized trace vertical line & curve markers */
+        int ti = sp->trace_idx;
+        if (ti < 0) ti = 0;
+        if (ti >= SYS_BODE_N) ti = SYS_BODE_N - 1;
+        int tx = x0 + fastPlotRound(((double)ti / (double)(SYS_BODE_N - 1)) * (double)pw);
+        int tmy = m_y0 + fastPlotRound((((double)bd.mag_max_db - (double)bd.mag_db[ti]) / mspan) * (double)(m_y1 - m_y0));
+        int tpy = p_y0 + fastPlotRound((((double)bd.ph_max_deg - (double)bd.phase_deg[ti]) / pspan) * (double)(p_y1 - p_y0));
+        if (tmy < m_y0) tmy = m_y0;
+        if (tmy > m_y1) tmy = m_y1;
+        if (tpy < p_y0) tpy = p_y0;
+        if (tpy > p_y1) tpy = p_y1;
+        for (int y = m_y0; y <= m_y1; y += 2) disp->draw_point((uint32_t)tx, (uint32_t)y, UI_COL_MUTED);
+        for (int y = p_y0; y <= p_y1; y += 2) disp->draw_point((uint32_t)tx, (uint32_t)y, UI_COL_MUTED);
+        disp->draw_rect(tx - 2, tmy - 2, 5, 5, UI_COL_INK, UI_COL_WHITE);
+        disp->draw_rect(tx - 2, tpy - 2, 5, 5, UI_COL_INK, UI_COL_WHITE);
+
+        /* Corner labels + PM/GM margin pill */
+        snprintf(st->scratch, sizeof(st->scratch), "dB[%+.0f..%+.0f]", (double)bd.mag_min_db, (double)bd.mag_max_db);
+        disp->draw_text_raw(x0 + 1, m_y0, 8, UI_COL_MUTED, -1, st->scratch);
+        disp->draw_text_raw(x0 + 1, p_y0, 8, UI_COL_MUTED, -1, "Ph(deg)");
+        if (bd.has_pm || bd.has_gm) {
+            if (bd.has_pm && bd.has_gm) {
+                snprintf(st->scratch, sizeof(st->scratch), "PM%.0f GM%.1f", bd.pm_deg, bd.gm_db);
+            } else if (bd.has_pm) {
+                snprintf(st->scratch, sizeof(st->scratch), "PM %.1fdeg", bd.pm_deg);
+            } else {
+                snprintf(st->scratch, sizeof(st->scratch), "GM %.1fdB", bd.gm_db);
+            }
+            int mw = disp->measure_text_px(st->scratch, 8) + 4;
+            disp->draw_round_rect(x1 - mw, m_y0, mw, 10, UI_COL_BORDER, UI_COL_SURFACE);
+            disp->draw_text_raw(x1 - mw + 2, m_y0 + 1, 8, UI_COL_INK, -1, st->scratch);
+        }
+        disp->resetClip();
+        return;
+    }
+
+    /* Common 1:1 complex plane mapping for Root Locus & Nyquist */
+    double xmin = sp->plane_xmin, xmax = sp->plane_xmax;
+    double ymin = sp->plane_ymin, ymax = sp->plane_ymax;
+    if (!(xmax > xmin) || !(ymax > ymin)) {
+        xmin = -5.0; xmax = 5.0; ymin = -2.0; ymax = 2.0;
+    }
+    double x_scale = (double)(PLOT_W - 1) / (xmax - xmin);
+    double y_scale = (double)(PLOT_H - 1) / (ymax - ymin);
+    auto mapX = [&](double v) -> int { return PLOT_X0 + fastPlotRound((v - xmin) * x_scale); };
+    auto mapY = [&](double v) -> int { return PLOT_Y0 + fastPlotRound((ymax - v) * y_scale); };
+
+    if (0.0 >= ymin && 0.0 <= ymax) {
+        int ay = mapY(0.0);
+        disp->draw_hline(PLOT_X0, PLOT_X1, ay, UI_COL_BORDER);
+    }
+    if (0.0 >= xmin && 0.0 <= xmax) {
+        int ax = mapX(0.0);
+        disp->draw_vline(ax, PLOT_Y0, PLOT_Y1, UI_COL_BORDER);
+    }
+
+    if (sp->kind == SYSPLOT_RLOCUS) {
+        const SysRlocusData &rl = sp->rlocus;
+        static const uint8_t kBranchCol[4] = { 0, 68, 102, 136 };
+
+        for (int b = 0; b < rl.n_branches; b++) {
+            uint8_t col = kBranchCol[b & 3];
+            for (int s = 1; s < SYS_RL_STEPS; s++) {
+                double x0 = (double)rl.re[s - 1][b], y0 = (double)rl.im[s - 1][b];
+                double x1 = (double)rl.re[s][b],     y1 = (double)rl.im[s][b];
+                if (!isfinite(x0) || !isfinite(y0) || !isfinite(x1) || !isfinite(y1)) continue;
+                drawClippedMathSegment(disp, x0, y0, x1, y1, xmin, xmax, ymin, ymax,
+                                       x_scale, y_scale, col, (b == sp->rl_branch));
+            }
+        }
+
+        for (int i = 0; i < rl.n_poles; i++) {
+            int px = mapX(rl.poles[i].re), py = mapY(rl.poles[i].im);
+            if (px >= PLOT_X0 - 3 && px <= PLOT_X1 + 3 && py >= PLOT_Y0 - 3 && py <= PLOT_Y1 + 3) {
+                for (int d = -2; d <= 2; d++) {
+                    disp->draw_point((uint32_t)(px + d), (uint32_t)(py + d), UI_COL_INK);
+                    disp->draw_point((uint32_t)(px + d), (uint32_t)(py - d), UI_COL_INK);
+                }
+            }
+        }
+
+        for (int i = 0; i < rl.n_zeros; i++) {
+            int px = mapX(rl.zeros[i].re), py = mapY(rl.zeros[i].im);
+            if (px >= PLOT_X0 - 3 && px <= PLOT_X1 + 3 && py >= PLOT_Y0 - 3 && py <= PLOT_Y1 + 3) {
+                disp->draw_round_rect(px - 2, py - 2, 5, 5, UI_COL_INK, UI_COL_WHITE);
+            }
+        }
+
+        int ti = sp->trace_idx;
+        if (ti < 0) ti = 0;
+        if (ti >= SYS_RL_STEPS) ti = SYS_RL_STEPS - 1;
+        for (int b = 0; b < rl.n_branches; b++) {
+            int px = mapX((double)rl.re[ti][b]);
+            int py = mapY((double)rl.im[ti][b]);
+            if (px >= PLOT_X0 && px <= PLOT_X1 && py >= PLOT_Y0 && py <= PLOT_Y1) {
+                if (b == sp->rl_branch) {
+                    disp->draw_rect(px - 3, py - 3, 7, 7, UI_COL_INK, UI_COL_WHITE);
+                    disp->draw_rect(px - 1, py - 1, 3, 3, -1, UI_COL_INK);
+                } else {
+                    disp->draw_rect(px - 1, py - 1, 3, 3, -1, UI_COL_INK);
+                }
+            }
+        }
+
+        disp->draw_text_raw(3, PLOT_Y0 + 1, 8, UI_COL_MUTED, -1, "RLocus (x:P o:Z)");
+        if (rl.has_kcrit) {
+            snprintf(st->scratch, sizeof(st->scratch), "Kcr=%.3g", rl.k_crit);
+            int kw = disp->measure_text_px(st->scratch, 8) + 4;
+            disp->draw_round_rect(PLOT_X1 - kw - 1, PLOT_Y1 - 11, kw, 10, UI_COL_BORDER, UI_COL_SURFACE);
+            disp->draw_text_raw(PLOT_X1 - kw + 1, PLOT_Y1 - 10, 8, UI_COL_INK, -1, st->scratch);
+        }
+    } else {
+        const SysNyquistData &nq = sp->nyq;
+
+        const int segs = 48;
+        for (int k = 0; k < segs; k++) {
+            double a0 = (2.0 * 3.14159265358979323846 * (double)k) / (double)segs;
+            double a1 = (2.0 * 3.14159265358979323846 * (double)(k + 1)) / (double)segs;
+            drawClippedMathSegment(disp, cos(a0), sin(a0), cos(a1), sin(a1),
+                                   xmin, xmax, ymin, ymax, x_scale, y_scale, UI_COL_PILL_BG, false);
+        }
+
+        for (int i = 1; i < SYS_NYQ_N; i++) {
+            if ((i & 1) != 0) continue;
+            if (!nq.finite[i - 1] || !nq.finite[i]) continue;
+            drawClippedMathSegment(disp, (double)nq.re[i - 1], -(double)nq.im[i - 1],
+                                   (double)nq.re[i], -(double)nq.im[i],
+                                   xmin, xmax, ymin, ymax, x_scale, y_scale, 136, false);
+        }
+
+        for (int i = 1; i < SYS_NYQ_N; i++) {
+            if (!nq.finite[i - 1] || !nq.finite[i]) continue;
+            drawClippedMathSegment(disp, (double)nq.re[i - 1], (double)nq.im[i - 1],
+                                   (double)nq.re[i], (double)nq.im[i],
+                                   xmin, xmax, ymin, ymax, x_scale, y_scale, UI_COL_INK, true);
+        }
+
+        int cx = mapX(-1.0), cy = mapY(0.0);
+        if (cx >= PLOT_X0 && cx <= PLOT_X1 && cy >= PLOT_Y0 && cy <= PLOT_Y1) {
+            disp->draw_hline(cx - 3, cx + 3, cy, UI_COL_INK);
+            disp->draw_vline(cx, cy - 3, cy + 3, UI_COL_INK);
+            disp->draw_text_raw(cx - 8, cy + 4, 8, UI_COL_INK, -1, "-1");
+        }
+
+        int ti = sp->trace_idx;
+        if (ti < 0) ti = 0;
+        if (ti >= SYS_NYQ_N) ti = SYS_NYQ_N - 1;
+        if (nq.finite[ti]) {
+            int tx = mapX((double)nq.re[ti]), ty = mapY((double)nq.im[ti]);
+            if (tx >= PLOT_X0 && tx <= PLOT_X1 && ty >= PLOT_Y0 && ty <= PLOT_Y1) {
+                disp->draw_rect(tx - 2, ty - 2, 5, 5, UI_COL_INK, UI_COL_WHITE);
+            }
+        }
+        disp->draw_text_raw(3, PLOT_Y0 + 1, 8, UI_COL_MUTED, -1, "Nyquist (+:(-1,0))");
+    }
+
+    disp->resetClip();
+}
+
 static void drawSymbView(UI_Display *disp, CalcState *st) {
     disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1);
     disp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
@@ -5258,7 +5910,8 @@ static void renderScreen(UI_Display *disp, CalcState *st) {
     // graph or history. A completion, dismissal, resize or toast wins instead.
     if ((mask & CALC_DIRTY_POPUP) && !(mask & (CALC_DIRTY_HIST | CALC_DIRTY_ED | CALC_DIRTY_TRACE)) &&
         (st->popup == POPUP_VIEWS || gridPopup(st->popup) || plotForm(st->popup) || picker(st) ||
-         st->popup == POPUP_EE || st->popup == POPUP_EE_SOLVE)) {
+         st->popup == POPUP_EE || st->popup == POPUP_EE_SOLVE ||
+         st->popup == POPUP_SYSPLOT_TF || st->popup == POPUP_SYSPLOT_INFO)) {
         if ((st->popup == POPUP_PLOT_CALC || st->popup == POPUP_INTEGRAL || st->popup == POPUP_JUMP_X) &&
             (mask & CALC_DIRTY_SOFT) && st->marker_x>=0) {
             disp->setClip(PLOT_X0, PLOT_Y0, PLOT_X1, PLOT_Y1);
@@ -5327,6 +5980,8 @@ static void renderScreen(UI_Display *disp, CalcState *st) {
             drawSymbView(disp, st);
         } else if (st->mode == MODE_TABLE) {
             drawTableView(disp, st);
+        } else if (st->mode == MODE_SYSPLOT) {
+            drawSysPlotCanvas(disp, st);
         } else {
             drawPlotCanvas(disp, st);
         }
@@ -6347,6 +7002,93 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
         return;
     }
 
+    if (st->popup == POPUP_SYSPLOT_TF && st->sys_plot != NULL) {
+        SysPlotSession *sp = st->sys_plot;
+        const int n_pr = calcSysPresetCount();
+        if (key == KEY_F1) {
+            sp->edit_buf[0] = '\0';
+            sp->editing_tf = true;
+            invalidateModalBody(st);
+            st->dirty_mask |= CALC_DIRTY_SOFT;
+            return;
+        }
+        if (key == KEY_F2) {
+            sp->editing_tf = !sp->editing_tf;
+            invalidateModalBody(st);
+            st->dirty_mask |= CALC_DIRTY_SOFT;
+            return;
+        }
+        if (key == KEY_UP) {
+            if (!sp->editing_tf) {
+                if (sp->preset_sel > 0) {
+                    sp->preset_sel--;
+                } else {
+                    sp->editing_tf = true;
+                }
+                invalidateModalBody(st);
+                st->dirty_mask |= CALC_DIRTY_SOFT;
+            }
+            return;
+        }
+        if (key == KEY_DOWN) {
+            if (sp->editing_tf) {
+                sp->editing_tf = false;
+                sp->preset_sel = 0;
+            } else if (sp->preset_sel + 1 < n_pr) {
+                sp->preset_sel++;
+            }
+            invalidateModalBody(st);
+            st->dirty_mask |= CALC_DIRTY_SOFT;
+            return;
+        }
+        if (key == KEY_ENTER || key == KEY_F5) {
+            const char *chosen = sp->editing_tf
+                                     ? sp->edit_buf
+                                     : calcSysPresetGet(sp->preset_sel)->expr;
+            char err[48];
+            if (!calcSysParseTf(chosen, &sp->tmp_tf, err, sizeof(err))) {
+                setToast(st, err[0] ? err : "Invalid G(s)");
+                st->dirty_mask = CALC_DIRTY_FULL;
+                return;
+            }
+            copyStrSafe(sp->expr, sizeof(sp->expr), chosen);
+            sp->tf = sp->tmp_tf;
+            closePopup(st);
+            st->alpha = 0;
+            recomputeSysPlot(st, true);
+            st->dirty_mask = CALC_DIRTY_FULL;
+            return;
+        }
+        if (sp->editing_tf) {
+            if (key == KEY_XTPHIN && st->shift == 0 && st->alpha == 0) {
+                size_t len = strlen(sp->edit_buf);
+                if (len + 1U < sizeof(sp->edit_buf)) {
+                    sp->edit_buf[len] = 's';
+                    sp->edit_buf[len + 1U] = '\0';
+                    invalidateModalBody(st);
+                }
+            } else if (handleEeCellInput(st, sp->edit_buf, sizeof(sp->edit_buf), key)) {
+                invalidateModalBody(st);
+            }
+        }
+        return;
+    }
+
+    if (st->popup == POPUP_SYSPLOT_INFO && st->sys_plot != NULL) {
+        if (key == KEY_F1 || key == KEY_F2 || key == KEY_F3) {
+            st->sys_plot->kind = (key == KEY_F1) ? SYSPLOT_BODE
+                                 : (key == KEY_F2) ? SYSPLOT_RLOCUS : SYSPLOT_NYQUIST;
+            closePopup(st);
+            recomputeSysPlot(st, true);
+            st->dirty_mask = CALC_DIRTY_FULL;
+        } else if (key == KEY_F4) {
+            openSysPlotTfPopup(st);
+        } else if (key == KEY_ENTER) {
+            closePopup(st);
+        }
+        return;
+    }
+
     if (st->popup == POPUP_EE) {
         const int vis = 4;
         if (key == KEY_LEFT || key == KEY_F1) {
@@ -7060,6 +7802,11 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
  * ============================================================================ */
 
 static void switchSymbToPlot(CalcState *st) {
+    int first = firstActivePlotSlot(st);
+    if (first >= 0 && calcSysExprUsesS(st->plot_expr[first])) {
+        enterSysPlotMode(st, st->plot_expr[first]);
+        return;
+    }
     closePopup(st);
     st->shift = 0;
     st->alpha = 0;
@@ -7474,6 +8221,10 @@ static void handlePlotKey(CalcState *st, uint32_t key, bool is_repeat) {
         break;
 
     case KEY_F6:
+        if (shifted) {
+            enterSysPlotMode(st);
+            break;
+        }
         st->mode = MODE_CALC;
         resetCursorBlink(st);
         st->dirty_mask = CALC_DIRTY_FULL;
@@ -7545,6 +8296,121 @@ static void handlePlotKey(CalcState *st, uint32_t key, bool is_repeat) {
             st->dirty_mask |= CALC_DIRTY_TOP;
         }
         break;
+    }
+}
+
+static void handleSysPlotKey(CalcState *st, uint32_t key, bool is_repeat) {
+    if (st->popup != POPUP_NONE) {
+        handlePopupKey(st, key);
+        return;
+    }
+    if (!ensureSysPlot(st)) return;
+    SysPlotSession *sp = st->sys_plot;
+    const bool shifted = (st->shift != 0);
+
+    if (key == KEY_F1) {
+        sp->kind = SYSPLOT_BODE;
+        recomputeSysPlot(st, true);
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return;
+    }
+    if (key == KEY_F2) {
+        sp->kind = SYSPLOT_RLOCUS;
+        recomputeSysPlot(st, true);
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return;
+    }
+    if (key == KEY_F3) {
+        sp->kind = SYSPLOT_NYQUIST;
+        recomputeSysPlot(st, true);
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return;
+    }
+    if (key == KEY_F4 || (!is_repeat && key == KEY_ENTER)) {
+        openSysPlotTfPopup(st);
+        return;
+    }
+    if (key == KEY_F5) {
+        if (shifted && sp->kind == SYSPLOT_BODE) {
+            sp->use_hz = !sp->use_hz;
+            st->dirty_mask = CALC_DIRTY_FULL;
+        } else {
+            openSysPlotInfoPopup(st);
+        }
+        return;
+    }
+    if (key == KEY_F6) {
+        st->mode = MODE_CALC;
+        resetCursorBlink(st);
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return;
+    }
+    if (key == KEY_SYMB) {
+        enterSymbMode(st);
+        return;
+    }
+    if (key == KEY_PLOT) {
+        if (shifted) openSysPlotTfPopup(st);
+        else {
+            st->mode = MODE_PLOT;
+            st->dirty_mask = CALC_DIRTY_FULL;
+            resamplePlot(st);
+        }
+        return;
+    }
+    if (key == KEY_LEFT || key == KEY_RIGHT) {
+        int dir = (key == KEY_RIGHT) ? 1 : -1;
+        int step = shifted ? 8 : 1;
+        int max_n = (sp->kind == SYSPLOT_BODE) ? SYS_BODE_N
+                    : (sp->kind == SYSPLOT_RLOCUS) ? SYS_RL_STEPS : SYS_NYQ_N;
+        sp->trace_idx += dir * step;
+        if (sp->trace_idx < 0) sp->trace_idx = 0;
+        if (sp->trace_idx >= max_n) sp->trace_idx = max_n - 1;
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return;
+    }
+    if (key == KEY_UP || key == KEY_DOWN) {
+        if (sp->kind == SYSPLOT_RLOCUS && sp->rlocus.n_branches > 1) {
+            int nb = sp->rlocus.n_branches;
+            sp->rl_branch = (sp->rl_branch + ((key == KEY_DOWN) ? 1 : (nb - 1))) % nb;
+            st->dirty_mask = CALC_DIRTY_FULL;
+        } else if (sp->kind == SYSPLOT_BODE) {
+            sp->use_hz = !sp->use_hz;
+            st->dirty_mask = CALC_DIRTY_FULL;
+        }
+        return;
+    }
+    if (key == KEY_PLUS || key == KEY_SUBTRACTION) {
+        bool zoom_in = (key == KEY_PLUS);
+        if (sp->kind == SYSPLOT_BODE) {
+            double mid = 0.5 * (sp->bode_lmin + sp->bode_lmax);
+            double half = 0.5 * (sp->bode_lmax - sp->bode_lmin) * (zoom_in ? 0.7 : 1.4);
+            if (half < 0.75) half = 0.75;
+            if (half > 5.0) half = 5.0;
+            sp->bode_lmin = mid - half;
+            sp->bode_lmax = mid + half;
+            recomputeSysPlot(st, false);
+        } else {
+            double cx = 0.5 * (sp->plane_xmin + sp->plane_xmax);
+            double cy = 0.5 * (sp->plane_ymin + sp->plane_ymax);
+            double f = zoom_in ? 0.65 : 1.5;
+            double hx = 0.5 * (sp->plane_xmax - sp->plane_xmin) * f;
+            double hy = 0.5 * (sp->plane_ymax - sp->plane_ymin) * f;
+            if (hx > 1e-4 && hx < 1e6) {
+                sp->plane_xmin = cx - hx;
+                sp->plane_xmax = cx + hx;
+                sp->plane_ymin = cy - hy;
+                sp->plane_ymax = cy + hy;
+                sp->plane_custom = true;
+            }
+        }
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return;
+    }
+    if (key == KEY_0 || key == KEY_BACKSPACE) {
+        recomputeSysPlot(st, true);
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return;
     }
 }
 
@@ -7811,7 +8677,12 @@ static void handleCalcKey(CalcState *st, uint32_t key) {
         return;
     }
     if (key == KEY_F6) {
+        bool shifted_f6 = (st->shift != 0);
         st->shift = 0;
+        if (shifted_f6) {
+            enterSysPlotMode(st);
+            return;
+        }
         enterPlotMode(st);
         return;
     }
@@ -8141,6 +9012,8 @@ static void dispatchKey(CalcState *st, uint32_t key, bool is_repeat) {
         handleSymbKey(st, key);
     } else if (st->mode == MODE_TABLE) {
         handleTableKey(st, key);
+    } else if (st->mode == MODE_SYSPLOT) {
+        handleSysPlotKey(st, key, is_repeat);
     } else if (st->mode == MODE_PLOT) {
         handlePlotKey(st, key, is_repeat);
     } else {
