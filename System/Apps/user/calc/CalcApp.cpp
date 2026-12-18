@@ -1,5 +1,6 @@
 #include "CalcApp.h"
 #include "CalcCatalog.h"
+#include "CalcEE.h"
 #include "CalcEngine.h"
 #include "CalcStatsView.h"
 #include "CalcDecimal.h"
@@ -144,7 +145,9 @@ enum CalcPopup {
     POPUP_CONFIRM,
     POPUP_VIEWS,
     POPUP_INTEGRAL,
-    POPUP_TMPL
+    POPUP_TMPL,
+    POPUP_EE,
+    POPUP_EE_SOLVE
 };
 
 /* Distinct 16-level solid grayscale shades for f1..f4 (pure black -> light-mid gray) */
@@ -232,9 +235,10 @@ static const CalcTemplateItem kFuncTemplates[FUNC_TEMPLATE_COUNT] = {
     { "approx()",    "approx()",    1 }
 };
 
-static const int MENU_ITEM_COUNT = 9;
+static const int MENU_ITEM_COUNT = 10;
 static const char *const kMenuItems[MENU_ITEM_COUNT] = {
     "CAS Catalog",
+    "EE Formulas (SH+F5)",
     "Variables (VARS)",
     "Matrix Editor (SH+4)",
     "List Editor (SH+7)",
@@ -362,6 +366,27 @@ struct EditorInk {
     uint8_t width = 0; // zero = unknown, otherwise Calc (40) or SYMB (36)
 };
 
+struct EePopupState {
+    uint8_t cat_id;
+    uint8_t field_sel;
+    uint8_t field_scroll;
+    int8_t solve_target;
+    bool solve_pending;
+    bool solve_ok;
+    int active_idx;
+    int match_count;
+    int scroll;
+    char query[20];
+    int query_len;
+    uint16_t matches[256];
+    char fields[EE_MAX_PARAMS][32];
+    char result_banner[96];
+    char result_raw[112];
+    char last_expr[CALC_EXPR_MAX];
+};
+static_assert(sizeof(EePopupState) <= 1024 + CALC_HIST_LINE_MAX,
+              "EE popup must share the existing mutually-exclusive popup union");
+
 struct CalcState {
     CalcEngine engine;
 
@@ -399,6 +424,7 @@ struct CalcState {
     /* Async job state */
     bool eval_pending;
     bool eval_from_editor = false;
+    bool ee_eval_active = false;
     char pending_expr[CALC_EXPR_MAX];
     // Both are transient UI-only scratch. The worker owns its own result.
     union {
@@ -419,11 +445,12 @@ struct CalcState {
     int cat_match_count;
     int cat_scroll;
 
-    /* VARS popup state */
-    // Mutually exclusive popups. Engine mailbox prevents concurrent VARS/grid replies.
+    /* VARS / Grid / EE popup state */
+    // Mutually exclusive popups. Engine mailbox prevents concurrent VARS/grid/EE replies.
     union {
         CalcVarList vars_list;
         GridEditor grid;
+        EePopupState ee;
         char history_io[1024 + CALC_HIST_LINE_MAX];
     };
     uint8_t last_slot[2] = {};
@@ -1967,6 +1994,7 @@ drawPoleBranch(UI_Display *disp, const CalcEngine &engine, int slot, bool deg_mo
 static void closePopup(CalcState *st) {
     if (st == NULL) return;
     st->shift = 0;
+    st->ee_eval_active = false;
     st->popup = POPUP_NONE;
     st->dirty_mask = CALC_DIRTY_FULL;
 }
@@ -2249,6 +2277,189 @@ static void openCatalogPopup(CalcState *st) {
     st->cat_query_len = 0;
     refreshCatalogFilter(st);
     st->dirty_mask = CALC_DIRTY_FULL;
+}
+
+static void refreshEeFilter(CalcState *st) {
+    st->ee.match_count = calcEeFilter(st->ee.cat_id, st->ee.query, st->ee.matches,
+                                      (int)(sizeof(st->ee.matches) / sizeof(st->ee.matches[0])));
+    st->popup_sel = 0;
+    st->ee.scroll = 0;
+}
+
+static void openEePopup(CalcState *st) {
+    if (st == NULL) return;
+    closePopup(st);
+    st->shift = 0;
+    st->alpha = 0;
+    memset(&st->ee, 0, sizeof(st->ee));
+    st->ee.cat_id = EE_CAT_ALL;
+    st->ee.active_idx = -1;
+    st->ee.solve_target = -1;
+    st->popup = POPUP_EE;
+    refreshEeFilter(st);
+    st->dirty_mask = CALC_DIRTY_FULL;
+}
+
+static void loadEeDefaults(CalcState *st, const EeFormulaEntry *e) {
+    if (st == NULL || e == NULL) return;
+    for (int i = 0; i < EE_MAX_PARAMS; i++) {
+        st->ee.fields[i][0] = '\0';
+        if (i < e->param_count && e->params[i].def_val != NULL) {
+            copyStrSafe(st->ee.fields[i], sizeof(st->ee.fields[i]), e->params[i].def_val);
+        }
+    }
+    st->ee.result_banner[0] = '\0';
+    st->ee.result_raw[0] = '\0';
+    st->ee.last_expr[0] = '\0';
+    st->ee.solve_ok = false;
+    st->ee.solve_target = -1;
+}
+
+static void insertEeFormulaIntoCalc(CalcState *st, const EeFormulaEntry *e) {
+    if (st == NULL || e == NULL) return;
+    char built[CALC_EXPR_MAX];
+    const char *text = (e->kind == EE_KIND_CONST) ? e->expr : e->pretty;
+    if (e->kind == EE_KIND_TMPL &&
+        calcEeBuildSolveExpr(e, NULL, 0, built, sizeof(built), NULL, NULL, 0)) {
+        text = built;
+    }
+    int vis_chars = CALC_ED_VIS_CHARS;
+    CalcEditor *ed = activeEditor(st, &vis_chars);
+    closePopup(st);
+    st->alpha = 0;
+    st->hist_focus = -1;
+    if (useNaturalEditor(st) && ed == &st->editor) {
+        if (!insertMainEditorParsed(st, text)) setToast(st, "Editor full");
+    } else if (!editorInsert(ed, text, 0, vis_chars)) {
+        setToast(st, "Editor full");
+    }
+    resetCursorBlink(st);
+}
+
+static void openEeSolvePopup(CalcState *st, int formula_idx) {
+    const EeFormulaEntry *e = calcEeGet(formula_idx);
+    if (st == NULL || e == NULL) return;
+    if (e->kind == EE_KIND_CONST) {
+        insertEeFormulaIntoCalc(st, e);
+        return;
+    }
+    st->ee.active_idx = formula_idx;
+    st->ee.field_sel = 0;
+    st->ee.field_scroll = 0;
+    st->ee.solve_pending = false;
+    loadEeDefaults(st, e);
+    /* Focus first empty field if any (typically LHS params[0] for EQ) */
+    for (int i = 0; i < e->param_count; i++) {
+        if (st->ee.fields[i][0] == '\0') {
+            st->ee.field_sel = (uint8_t)i;
+            break;
+        }
+    }
+    st->shift = 0;
+    st->alpha = 0;
+    st->popup = POPUP_EE_SOLVE;
+    st->dirty_mask = CALC_DIRTY_FULL;
+}
+
+static void triggerEeSolve(CalcState *st) {
+    if (st == NULL) return;
+    const EeFormulaEntry *e = calcEeGet(st->ee.active_idx);
+    if (e == NULL) return;
+    if (st->engine.isBusy()) {
+        setToast(st, "Wait for CAS");
+        return;
+    }
+    if (!st->engine.isReady()) {
+        setToast(st, "CAS starting...");
+        return;
+    }
+    const char *ptrs[EE_MAX_PARAMS];
+    for (int i = 0; i < EE_MAX_PARAMS; i++) ptrs[i] = st->ee.fields[i];
+
+    char expr[CALC_EXPR_MAX];
+    char err[48];
+    int target = -1;
+    if (!calcEeBuildSolveExpr(e, ptrs, (int)st->ee.field_sel, expr, sizeof(expr),
+                              &target, err, sizeof(err))) {
+        copyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner),
+                    err[0] ? err : "Invalid input");
+        st->ee.solve_ok = false;
+        st->dirty_mask |= CALC_DIRTY_POPUP;
+        return;
+    }
+
+    copyStrSafe(st->ee.last_expr, sizeof(st->ee.last_expr), expr);
+    copyStrSafe(st->pending_expr, sizeof(st->pending_expr), expr);
+    st->ee.solve_target = (int8_t)target;
+    st->ee.solve_ok = false;
+    st->ee.result_banner[0] = '\0';
+    st->ee.result_raw[0] = '\0';
+
+    /* Always evaluate EE formulas in RAD mode (all angle formulas use explicit *180/pi). */
+    st->engine.setNumberDisplay(config_get_calc_digits(), config_get_calc_scientific());
+    if (st->engine.beginEval(expr, false, false)) {
+        st->eval_pending = true;
+        st->eval_from_editor = false;
+        st->ee_eval_active = true;
+        st->ee.solve_pending = true;
+        refreshIndicators(st, false);
+        st->dirty_mask |= (CALC_DIRTY_TOP | CALC_DIRTY_POPUP | CALC_DIRTY_SOFT);
+    } else {
+        setToast(st, "CAS busy");
+    }
+}
+
+static void triggerEePlot(CalcState *st) {
+    if (st == NULL) return;
+    const EeFormulaEntry *e = calcEeGet(st->ee.active_idx);
+    if (e == NULL || e->plot_f1 == NULL) return;
+
+    const char *ptrs[EE_MAX_PARAMS];
+    for (int i = 0; i < EE_MAX_PARAMS; i++) ptrs[i] = st->ee.fields[i];
+
+    char f1[CALC_EXPR_MAX];
+    char f2[CALC_EXPR_MAX];
+    char err[48];
+    double xmin = 0.0, xmax = 10.0;
+    if (!calcEeBuildPlotExprs(e, ptrs, f1, sizeof(f1), f2, sizeof(f2),
+                              &xmin, &xmax, err, sizeof(err))) {
+        copyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner),
+                    err[0] ? err : "Cannot plot");
+        st->dirty_mask |= CALC_DIRTY_POPUP;
+        return;
+    }
+
+    /* EE Bode phase and step responses expect radians. */
+    if (st->deg_mode) {
+        st->deg_mode = false;
+        config_set_calc_deg(false);
+    }
+    copyStrSafe(st->plot_expr[0], sizeof(st->plot_expr[0]), f1);
+    st->plot_enabled[0] = true;
+    invalidatePlotSlot(st, 0);
+    if (f2[0] != '\0') {
+        copyStrSafe(st->plot_expr[1], sizeof(st->plot_expr[1]), f2);
+        st->plot_enabled[1] = true;
+        invalidatePlotSlot(st, 1);
+    } else {
+        st->plot_enabled[1] = false;
+    }
+    st->plot_enabled[2] = false;
+    st->plot_enabled[3] = false;
+
+    st->plot_x_min = xmin;
+    st->plot_x_max = xmax;
+    st->plot_y_fitted = false;
+    st->plot_autofit_pending = true;
+    st->plot_autocenter_pending = false;
+    st->plot_trace_fn = 0;
+    st->trace_px = PLOT_W / 2;
+    st->trace_exact_x = NAN;
+
+    closePopup(st);
+    st->alpha = 0;
+    enterPlotMode(st);
+    setToast(st, f2[0] ? "f1:Mag(dB) f2:Phase(deg)" : "EE curve plotted");
 }
 
 static void openVarsPopup(CalcState *st) {
@@ -2798,6 +3009,26 @@ static void drawSoftkeyBar(UI_Display *disp, const CalcState *st) {
         labels[4] = "Ins";
         labels[5] = "Close";
         active_idx = 5;
+    } else if (st->popup == POPUP_EE) {
+        const EeFormulaEntry *cur = (st->ee.match_count > 0 && st->popup_sel < st->ee.match_count)
+                                        ? calcEeGet((int)st->ee.matches[st->popup_sel])
+                                        : NULL;
+        labels[0] = "<Cat";
+        labels[1] = "Cat>";
+        labels[2] = (st->ee.query_len > 0) ? "Clr" : "Page";
+        labels[3] = "Ins";
+        labels[4] = (cur != NULL && cur->kind == EE_KIND_CONST) ? "Ins" : "Open";
+        labels[5] = "Close";
+        active_idx = 4;
+    } else if (st->popup == POPUP_EE_SOLVE) {
+        const EeFormulaEntry *cur = calcEeGet(st->ee.active_idx);
+        labels[0] = "Clr";
+        labels[1] = "ToCalc";
+        labels[2] = (cur != NULL && cur->plot_f1 != NULL) ? "Plot" : "Def";
+        labels[3] = st->ee.solve_ok ? "2D" : "Ins";
+        labels[4] = st->ee.solve_pending ? "..." : "Solve";
+        labels[5] = "Back";
+        active_idx = 4;
     } else if (st->popup != POPUP_NONE) {
         labels[0] = "CAS";
         labels[1] = "Cat";
@@ -3454,7 +3685,7 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
     } else if (st->popup == POPUP_CONFIRM) {
         disp->draw_round_rect(12, 37, 232, 50, UI_COL_INK, UI_COL_WHITE);
         disp->draw_text_centered(15, 46, 226, 12, UI_COL_INK, -1,
-                                 st->popup_sel == 7 ? "Clear all history?" : "Erase all vars incl. M1-L9?");
+                                 st->popup_sel == 8 ? "Clear all history?" : "Erase all vars incl. M1-L9?");
         disp->draw_text_centered(15, 66, 226, 8, UI_COL_MUTED, -1, "ENTER / F5: OK     F6: Cancel");
     } else if (st->popup == POPUP_CAS || st->popup == POPUP_FUNC) {
         const CalcTemplateItem *items =
@@ -3524,7 +3755,7 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
 
             disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, "Menu");
-            disp->draw_text_raw(mx + mw - 66, my + 4, 8, UI_COL_PILL_BG, -1, "1-9 / OK");
+            disp->draw_text_raw(mx + mw - 66, my + 4, 8, UI_COL_PILL_BG, -1, "1-0 / OK");
         }
 
         const char *const *items = kMenuItems;
@@ -3543,8 +3774,8 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
                 disp->draw_rect(mx + 4, ry, mw - 12, 13, -1, UI_COL_ALT_ROW);
             }
             const char *lbl = items[i];
-            static_assert(MENU_ITEM_COUNT<=9,"single-digit menu shortcuts");
-            st->scratch[0]=char('1'+i); st->scratch[1]='.'; st->scratch[2]=' ';
+            static_assert(MENU_ITEM_COUNT<=10,"single-digit menu shortcuts");
+            st->scratch[0]=(i<9) ? char('1'+i) : '0'; st->scratch[1]='.'; st->scratch[2]=' ';
             copyStrSafe(st->scratch+3,sizeof(st->scratch)-3,lbl);
             disp->draw_text_clipped(mx + 8, ry, mw - 20, 12,
                                     sel ? UI_COL_WHITE : UI_COL_TEXT, -1, st->scratch);
@@ -3613,6 +3844,147 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             if (cur != NULL) {
                 disp->draw_text_clipped(mx + 6, my + mh - 10, mw - 12, 8, UI_COL_MUTED, -1, cur->hint);
             }
+        }
+    } else if (st->popup == POPUP_EE) {
+        const int mx = 4;
+        const int my = 14;
+        const int mw = 248;
+        const int mh = 97;
+        const int vis = 4;
+        const bool zh = (config_get_language() == LANG_CHINESE);
+
+        disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_SOFTKEY_Y - 1);
+        disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
+        disp->resetClip();
+        disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
+        disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
+
+        snprintf(st->scratch, sizeof(st->scratch), "EE [%s] %s_",
+                 calcEeCatName(st->ee.cat_id, zh), st->ee.query);
+        disp->draw_text_clipped(mx + 5, my + 1, mw - 36, 12, UI_COL_WHITE, -1, st->scratch);
+        char ccnt[12];
+        snprintf(ccnt, sizeof(ccnt), "%d", st->ee.match_count);
+        int cw = disp->measure_text_px(ccnt, 8);
+        disp->draw_text_raw(mx + mw - 5 - cw, my + 4, 8, UI_COL_PILL_BG, -1, ccnt);
+
+        if (st->ee.match_count <= 0) {
+            disp->draw_text_centered(mx + 6, my + 34, mw - 12, zh ? 12 : 8, UI_COL_MUTED, -1,
+                                     calcEeUiStr(EE_STR_NO_MATCH, zh));
+        } else {
+            for (int r = 0; r < vis; r++) {
+                int idx = st->ee.scroll + r;
+                if (idx >= st->ee.match_count) break;
+                const EeFormulaEntry *e = calcEeGet((int)st->ee.matches[idx]);
+                if (e == NULL) continue;
+                int ry = my + 15 + r * 12;
+                bool sel = (idx == st->popup_sel);
+                if (sel) {
+                    disp->draw_round_rect(mx + 3, ry, mw - 11, 12, UI_COL_INK, UI_COL_FOCUS_BG);
+                } else if ((r & 1) != 0) {
+                    disp->draw_rect(mx + 3, ry, mw - 11, 12, -1, UI_COL_ALT_ROW);
+                }
+                const char *title = (zh && e->name_zh != NULL) ? e->name_zh : e->name_en;
+                const char *badge = (e->kind == EE_KIND_CONST) ? "[C]"
+                                    : (e->kind == EE_KIND_TMPL) ? "[CAS]"
+                                    : (e->plot_f1 != NULL) ? "[EQ+P]" : "[EQ]";
+                int bw = disp->measure_text_px(badge, 8);
+                disp->draw_text_clipped(mx + 6, ry, mw - 20 - bw, 12,
+                                        sel ? UI_COL_WHITE : UI_COL_TEXT, -1, title);
+                disp->draw_text_raw(mx + mw - 10 - bw, ry + 2, 8,
+                                    sel ? UI_COL_PILL_BG : UI_COL_MUTED, -1, badge);
+            }
+            if (st->ee.match_count > vis) {
+                disp->draw_scrollbar(mx + mw - 6, my + 15, vis * 12,
+                                     (uint32_t)st->ee.match_count, (uint32_t)vis,
+                                     (uint32_t)st->ee.scroll);
+            }
+
+            /* Live 2D natural math preview of currently selected formula */
+            int py = my + 65;
+            disp->draw_hline(mx + 3, mx + mw - 4, py - 1, UI_COL_BORDER);
+            disp->draw_rect(mx + 3, py, mw - 6, mh - 67, -1, UI_COL_SURFACE);
+            const EeFormulaEntry *cur = calcEeGet((int)st->ee.matches[st->popup_sel]);
+            if (cur != NULL && cur->pretty != NULL) {
+                calcPrettyRenderEx(disp, cur->pretty, mx + 5, py + 1, mw - 10, mh - 69,
+                                   0, 0, PRETTY_ALIGN_CENTER, true, UI_COL_INK, NULL);
+            }
+        }
+    } else if (st->popup == POPUP_EE_SOLVE) {
+        const EeFormulaEntry *e = calcEeGet(st->ee.active_idx);
+        const bool zh = (config_get_language() == LANG_CHINESE);
+        const int mx = 4;
+        const int my = 14;
+        const int mw = 248;
+        const int mh = 97;
+
+        disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_SOFTKEY_Y - 1);
+        disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
+        disp->resetClip();
+        disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
+        disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
+
+        if (e != NULL) {
+            const char *title = (zh && e->name_zh != NULL) ? e->name_zh : e->name_en;
+            const char *mode_hint = (e->kind == EE_KIND_EQ)
+                                        ? calcEeUiStr(EE_STR_ONE_BLANK, zh)
+                                        : "CAS";
+            int hw = disp->measure_text_px(mode_hint, zh ? 12 : 8);
+            disp->draw_text_clipped(mx + 5, my + 1, mw - 14 - hw, 12, UI_COL_WHITE, -1, title);
+            disp->draw_text_raw(mx + mw - 5 - hw, zh ? (my + 1) : (my + 4), zh ? 12 : 8,
+                                UI_COL_PILL_BG, -1, mode_hint);
+
+            /* Compact 1-line equation reference */
+            disp->draw_text_clipped(mx + 6, my + 16, mw - 12, 8, UI_COL_MUTED, -1, e->pretty);
+
+            /* Up to 3 visible parameter rows with scrollbar if >3 params */
+            const int vis_rows = 3;
+            int n = e->param_count;
+            if (st->ee.field_scroll > 0 && st->ee.field_sel < st->ee.field_scroll) {
+                st->ee.field_scroll = st->ee.field_sel;
+            }
+            if (st->ee.field_sel >= st->ee.field_scroll + vis_rows) {
+                st->ee.field_scroll = (uint8_t)(st->ee.field_sel - vis_rows + 1);
+            }
+            for (int r = 0; r < vis_rows; r++) {
+                int i = (int)st->ee.field_scroll + r;
+                if (i >= n) break;
+                int ry = my + 27 + r * 16;
+                bool sel = (i == (int)st->ee.field_sel);
+
+                disp->draw_text_clipped(mx + 6, ry + 3, 32, 8,
+                                        sel ? UI_COL_INK : UI_COL_TEXT, -1, e->params[i].sym);
+                int box_x = mx + 40;
+                int box_w = mw - 88;
+                disp->draw_round_rect(box_x, ry, box_w, 14,
+                                      sel ? UI_COL_INK : UI_COL_BORDER,
+                                      sel ? UI_COL_SURFACE : UI_COL_WHITE);
+                snprintf(st->scratch, sizeof(st->scratch), "%s%s",
+                         st->ee.fields[i], sel ? "_" : "");
+                disp->draw_text_clipped(box_x + 4, ry + 3, box_w - 8, 8, UI_COL_INK, -1, st->scratch);
+
+                if (e->params[i].unit != NULL && e->params[i].unit[0] != '\0') {
+                    disp->draw_text_clipped(box_x + box_w + 4, ry + 3, 36, 8,
+                                            UI_COL_MUTED, -1, e->params[i].unit);
+                }
+            }
+            if (n > vis_rows) {
+                disp->draw_scrollbar(mx + mw - 5, my + 27, vis_rows * 16,
+                                     (uint32_t)n, (uint32_t)vis_rows, (uint32_t)st->ee.field_scroll);
+            }
+
+            /* Bottom result banner */
+            const bool solving_zh = st->ee.solve_pending && zh;
+            const char *res_text = st->ee.solve_pending
+                                       ? calcEeUiStr(EE_STR_SOLVING, zh)
+                                       : (st->ee.result_banner[0] != '\0')
+                                             ? st->ee.result_banner
+                                             : ((e->kind == EE_KIND_EQ)
+                                                    ? "10k/4.7u/100n/j ok  ENTER:Solve"
+                                                    : "Edit slots & press ENTER/Solve");
+            disp->draw_round_rect(mx + 4, my + mh - 18, mw - 8, 15, -1, UI_COL_INK);
+            disp->draw_text_centered(mx + 6, solving_zh ? (my + mh - 17) : (my + mh - 15),
+                                     mw - 12, solving_zh ? 12 : 8,
+                                     UI_COL_WHITE, -1, res_text);
         }
     } else if (st->popup == POPUP_VARS) {
         const int mx = 10;
@@ -4060,7 +4432,7 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             "SH+PLOT: Window   SH+NUM: Table Setup",
             "SH+4: M1-M9     SH+7: L1-L9",
             "SH+Vars: Chars    SH+Math: CAS Tmpl",
-            "SH+(:Copy  SH+):Paste  SH+F2:Pair",
+            "SH+(:Copy  SH+):Paste  SH+F5:EE Menu",
             "HOME: Menu   VIEWS: View   APPS: Calc"
         };
         static const char *const kHelpPage1[6] = {
@@ -4885,7 +5257,8 @@ static void renderScreen(UI_Display *disp, CalcState *st) {
     // Movement inside an unchanged opaque overlay cannot affect the hidden
     // graph or history. A completion, dismissal, resize or toast wins instead.
     if ((mask & CALC_DIRTY_POPUP) && !(mask & (CALC_DIRTY_HIST | CALC_DIRTY_ED | CALC_DIRTY_TRACE)) &&
-        (st->popup == POPUP_VIEWS || gridPopup(st->popup) || plotForm(st->popup) || picker(st))) {
+        (st->popup == POPUP_VIEWS || gridPopup(st->popup) || plotForm(st->popup) || picker(st) ||
+         st->popup == POPUP_EE || st->popup == POPUP_EE_SOLVE)) {
         if ((st->popup == POPUP_PLOT_CALC || st->popup == POPUP_INTEGRAL || st->popup == POPUP_JUMP_X) &&
             (mask & CALC_DIRTY_SOFT) && st->marker_x>=0) {
             disp->setClip(PLOT_X0, PLOT_Y0, PLOT_X1, PLOT_Y1);
@@ -5049,6 +5422,48 @@ static bool handleSimpleCellInput(CalcState *st, char *buf, size_t cap, uint32_t
         setToast(st, "Field full");
     }
     return true;
+}
+
+static bool handleEeCellInput(CalcState *st, char *buf, size_t cap, uint32_t key) {
+    if (buf == NULL || cap < 2U) return false;
+    bool shifted = (st->shift != 0);
+    size_t len = strlen(buf);
+    const char *extra = NULL;
+
+    if (shifted) {
+        switch (key) {
+        case KEY_DOT:  extra = "="; break;
+        case KEY_5:    extra = "["; break;
+        case KEY_6:    extra = "]"; break;
+        case KEY_LN:   extra = "exp("; break;
+        case KEY_8:    extra = "'"; break;
+        default:       break;
+        }
+        if (extra != NULL) {
+            st->shift = 0;
+        }
+    } else if (st->alpha == 0) {
+        switch (key) {
+        case KEY_COMMA: extra = ","; break;
+        case KEY_SIN:   extra = "sin("; break;
+        case KEY_COS:   extra = "cos("; break;
+        case KEY_TAN:   extra = "tan("; break;
+        case KEY_LN:    extra = "ln("; break;
+        case KEY_LOG:   extra = "log10("; break;
+        case KEY_X2:    extra = "^2"; break;
+        default:        break;
+        }
+    }
+    if (extra != NULL) {
+        size_t add = strlen(extra);
+        if (len + add < cap) {
+            memcpy(buf + len, extra, add + 1U);
+        } else {
+            setToast(st, "Field full");
+        }
+        return true;
+    }
+    return handleSimpleCellInput(st, buf, cap, key);
 }
 
 /* Returns true if key was handled as text/editing input */
@@ -5511,7 +5926,7 @@ static void applyTemplatePopup(CalcState *st, int idx) {
 }
 
 static void applyMenuAction(CalcState *st, int idx) {
-    if ((idx == 7 || idx == 8) && st->popup != POPUP_CONFIRM) {
+    if ((idx == 8 || idx == 9) && st->popup != POPUP_CONFIRM) {
         st->popup = POPUP_CONFIRM;
         st->popup_sel = idx;
         st->dirty_mask = CALC_DIRTY_FULL;
@@ -5522,25 +5937,28 @@ static void applyMenuAction(CalcState *st, int idx) {
     case 0: /* CAS Catalog */
         openCatalogPopup(st);
         return;
-    case 1: /* Variables (VARS) */
+    case 1: /* EE Formulas (SH+F5) */
+        openEePopup(st);
+        return;
+    case 2: /* Variables (VARS) */
         openVarsPopup(st);
         return;
-    case 2: /* Matrix Editor */
+    case 3: /* Matrix Editor */
         openGrid(st, true);
         return;
-    case 3: /* List Editor */
+    case 4: /* List Editor */
         openGrid(st, false);
         return;
-    case 4: /* Plot f1..f4 (SYMB) */
+    case 5: /* Plot f1..f4 (SYMB) */
         enterSymbMode(st);
         return;
-    case 5: /* 2D Math View */
+    case 6: /* 2D Math View */
         openPrettyPopup(st, (st->hist_focus >= 0) ? st->hist_focus : (st->hist_count - 1));
         return;
-    case 6: /* Modes */
+    case 7: /* Modes */
         openModesPopup(st);
         return;
-    case 7: /* Clear History */
+    case 8: /* Clear History */
         st->hist_count = 0;
         st->hist_focus = -1;
         st->hist_scroll = 0;
@@ -5548,7 +5966,7 @@ static void applyMenuAction(CalcState *st, int idx) {
         st->history_dirty = true;
         setToast(st, "History cleared");
         break;
-    case 8: /* Restart CAS */
+    case 9: /* Restart CAS */
         if (st->engine.isBusy()) {
             setToast(st, "Wait for CAS");
         } else if (st->engine.beginReset()) {
@@ -5914,7 +6332,183 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
         return;
     }
     if (key == KEY_F6) {
+        if (st->popup == POPUP_EE_SOLVE) {
+            if (st->ee.solve_pending && st->engine.isBusy()) {
+                st->engine.abortCurrent();
+            }
+            st->ee_eval_active = false;
+            st->ee.solve_pending = false;
+            st->alpha = 0;
+            st->popup = POPUP_EE;
+            st->dirty_mask = CALC_DIRTY_FULL;
+            return;
+        }
         closePopup(st);
+        return;
+    }
+
+    if (st->popup == POPUP_EE) {
+        const int vis = 4;
+        if (key == KEY_LEFT || key == KEY_F1) {
+            st->ee.cat_id = (uint8_t)((st->ee.cat_id + EE_CAT_COUNT - 1) % EE_CAT_COUNT);
+            refreshEeFilter(st);
+            invalidateModalBody(st);
+            st->dirty_mask |= CALC_DIRTY_SOFT;
+            return;
+        }
+        if (key == KEY_RIGHT || key == KEY_F2) {
+            st->ee.cat_id = (uint8_t)((st->ee.cat_id + 1) % EE_CAT_COUNT);
+            refreshEeFilter(st);
+            invalidateModalBody(st);
+            st->dirty_mask |= CALC_DIRTY_SOFT;
+            return;
+        }
+        if (key == KEY_F3) {
+            if (st->ee.query_len > 0) {
+                st->ee.query[0] = '\0';
+                st->ee.query_len = 0;
+                refreshEeFilter(st);
+            } else if (st->ee.match_count > 0) {
+                const int n = st->ee.match_count;
+                const int step = st->shift ? -vis : vis;
+                int next = st->popup_sel + step;
+                if (next >= n) next = (st->popup_sel == n - 1) ? 0 : (n - 1);
+                if (next < 0) next = (st->popup_sel == 0) ? (n - 1) : 0;
+                int scroll = next - (next % vis);
+                if (scroll > n - vis && n > vis) scroll = n - vis;
+                if (scroll < 0) scroll = 0;
+                st->popup_sel = next;
+                st->ee.scroll = scroll;
+            }
+            invalidateModalBody(st);
+            st->dirty_mask |= CALC_DIRTY_SOFT;
+            return;
+        }
+        if (key == KEY_UP || key == KEY_DOWN) {
+            const int n = st->ee.match_count;
+            if (n <= 0) return;
+            int next = st->popup_sel;
+            if (st->shift) next = (key == KEY_UP) ? 0 : (n - 1);
+            else next = (key == KEY_UP) ? ((next + n - 1) % n) : ((next + 1) % n);
+            int scroll = st->ee.scroll;
+            if (next < scroll) scroll = next;
+            if (next >= scroll + vis) scroll = next - vis + 1;
+            if (scroll < 0) scroll = 0;
+            if (scroll > n - vis && n > vis) scroll = n - vis;
+            st->popup_sel = next;
+            st->ee.scroll = scroll;
+            invalidateModalBody(st);
+            st->dirty_mask |= CALC_DIRTY_SOFT;
+            return;
+        }
+        if (key == KEY_F4 && st->ee.match_count > 0 && st->popup_sel < st->ee.match_count) {
+            insertEeFormulaIntoCalc(st, calcEeGet((int)st->ee.matches[st->popup_sel]));
+            return;
+        }
+        if ((key == KEY_ENTER || key == KEY_F5) &&
+            st->ee.match_count > 0 && st->popup_sel < st->ee.match_count) {
+            openEeSolvePopup(st, (int)st->ee.matches[st->popup_sel]);
+            return;
+        }
+        if (key == KEY_BACKSPACE) {
+            if (st->ee.query_len > 0) {
+                st->ee.query[--st->ee.query_len] = '\0';
+                refreshEeFilter(st);
+                invalidateModalBody(st);
+                st->dirty_mask |= CALC_DIRTY_SOFT;
+            }
+            return;
+        }
+        char ch = mapAlphaChar(key, false);
+        if (ch >= 'a' && ch <= 'z' && st->ee.query_len + 1 < (int)sizeof(st->ee.query)) {
+            st->ee.query[st->ee.query_len++] = ch;
+            st->ee.query[st->ee.query_len] = '\0';
+            refreshEeFilter(st);
+            invalidateModalBody(st);
+            st->dirty_mask |= CALC_DIRTY_SOFT;
+        }
+        return;
+    }
+
+    if (st->popup == POPUP_EE_SOLVE) {
+        const EeFormulaEntry *e = calcEeGet(st->ee.active_idx);
+        if (e == NULL) { closePopup(st); return; }
+        if (st->ee.solve_pending) return;
+
+        int n = e->param_count;
+        if (key == KEY_UP && n > 0) {
+            st->ee.field_sel = (uint8_t)((st->ee.field_sel + n - 1) % n);
+            invalidateModalBody(st);
+            return;
+        }
+        if (key == KEY_DOWN && n > 0) {
+            st->ee.field_sel = (uint8_t)((st->ee.field_sel + 1) % n);
+            invalidateModalBody(st);
+            return;
+        }
+        if (key == KEY_F1) {
+            if (st->shift) {
+                for (int i = 0; i < EE_MAX_PARAMS; i++) st->ee.fields[i][0] = '\0';
+            } else if (st->ee.field_sel < EE_MAX_PARAMS) {
+                st->ee.fields[st->ee.field_sel][0] = '\0';
+            }
+            st->ee.result_banner[0] = '\0';
+            st->ee.solve_ok = false;
+            invalidateModalBody(st);
+            st->dirty_mask |= CALC_DIRTY_SOFT;
+            return;
+        }
+        if (key == KEY_F2) { /* ToCalc: copy solved value or active formula to Calc editor */
+            const char *txt = (st->ee.solve_ok && st->ee.result_raw[0] != '\0')
+                                  ? st->ee.result_raw
+                                  : (st->ee.last_expr[0] != '\0' ? st->ee.last_expr : e->pretty);
+            int vis_chars = CALC_ED_VIS_CHARS;
+            CalcEditor *ed = activeEditor(st, &vis_chars);
+            closePopup(st);
+            st->alpha = 0;
+            st->hist_focus = -1;
+            if (useNaturalEditor(st) && ed == &st->editor) {
+                if (!insertMainEditorParsed(st, txt)) setToast(st, "Editor full");
+            } else if (!editorInsert(ed, txt, 0, vis_chars)) {
+                setToast(st, "Editor full");
+            }
+            resetCursorBlink(st);
+            return;
+        }
+        if (key == KEY_F3) {
+            if (e->plot_f1 != NULL) {
+                triggerEePlot(st);
+            } else {
+                loadEeDefaults(st, e);
+                invalidateModalBody(st);
+                st->dirty_mask |= CALC_DIRTY_SOFT;
+            }
+            return;
+        }
+        if (key == KEY_F4) {
+            if (st->ee.solve_ok && st->ee.result_raw[0] != '\0') {
+                histAppend(st, st->ee.last_expr, st->ee.result_raw, "", false, false);
+                st->history_dirty = true;
+                closePopup(st);
+                st->alpha = 0;
+                openPrettyPopup(st, st->hist_count - 1);
+            } else {
+                insertEeFormulaIntoCalc(st, e);
+            }
+            return;
+        }
+        if (key == KEY_ENTER || key == KEY_F5) {
+            triggerEeSolve(st);
+            return;
+        }
+        if (st->ee.field_sel < EE_MAX_PARAMS &&
+            handleEeCellInput(st, st->ee.fields[st->ee.field_sel],
+                              sizeof(st->ee.fields[0]), key)) {
+            st->ee.result_banner[0] = '\0';
+            st->ee.solve_ok = false;
+            invalidateModalBody(st);
+            st->dirty_mask |= CALC_DIRTY_SOFT;
+        }
         return;
     }
 
@@ -7205,7 +7799,12 @@ static void handleCalcKey(CalcState *st, uint32_t key) {
         return;
     }
     if (key == KEY_F5) {
+        bool shifted_f5 = (st->shift != 0);
         st->shift = 0;
+        if (shifted_f5) {
+            openEePopup(st);
+            return;
+        }
         st->popup = POPUP_MENU;
         st->popup_sel = 0;
         st->dirty_mask = CALC_DIRTY_FULL;
@@ -7571,6 +8170,37 @@ static void pollEngineResults(CalcState *st) {
     if (st->engine.takeEvalResult(&st->tmp_eval)) {
         context_changed = true;
         st->eval_pending = false;
+        if (st->ee_eval_active && st->popup == POPUP_EE_SOLVE) {
+            st->ee_eval_active = false;
+            st->ee.solve_pending = false;
+            const EeFormulaEntry *e = calcEeGet(st->ee.active_idx);
+            if (st->tmp_eval.status == CALC_ERR_ABORTED) {
+                copyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner), "Cancelled");
+                st->ee.solve_ok = false;
+            } else if (st->tmp_eval.status != CALC_OK) {
+                const char *err_s = st->tmp_eval.output[0] ? st->tmp_eval.output : "Solve error";
+                copyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner), err_s);
+                st->ee.solve_ok = false;
+            } else if (e != NULL) {
+                const char *raw = st->tmp_eval.output[0] ? st->tmp_eval.output : "0";
+                copyStrSafe(st->ee.result_raw, sizeof(st->ee.result_raw), raw);
+                char refill[36];
+                calcEeFormatResult(e, (int)st->ee.solve_target, raw,
+                                   st->ee.result_banner, sizeof(st->ee.result_banner),
+                                   refill, sizeof(refill));
+                if (st->ee.solve_target >= 0 && st->ee.solve_target < e->param_count &&
+                    refill[0] != '\0') {
+                    copyStrSafe(st->ee.fields[st->ee.solve_target],
+                                sizeof(st->ee.fields[0]), refill);
+                    st->ee.field_sel = (uint8_t)st->ee.solve_target;
+                }
+                st->ee.solve_ok = true;
+            }
+            refreshIndicators(st, false);
+            st->dirty_mask |= (CALC_DIRTY_TOP | CALC_DIRTY_POPUP | CALC_DIRTY_SOFT);
+            return;
+        }
+        st->ee_eval_active = false;
         if (!strncmp(st->toast_msg,"F<>D:",5)) st->toast_until_ms=0;
         if (st->hist_focus>=0 || st->popup==POPUP_PRETTY) st->dirty_mask|=CALC_DIRTY_SOFT;
         if (st->tmp_eval.status == CALC_ERR_ABORTED) {
