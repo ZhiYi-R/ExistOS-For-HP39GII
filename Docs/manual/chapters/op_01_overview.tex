@@ -1,0 +1,190 @@
+% ============================================================================
+% 第 1 章：硬件架构、存储布局与物理键盘
+% ============================================================================
+\chapter{硬件架构、存储布局与物理键盘}
+
+\section{硬件平台与系统规格}
+
+表~\ref{tab:hw-specs} 汇总了 HP 39GII 的硬件平台及 ExistOS-For-HP39GII 固件对应的系统配置。
+
+\begin{table}[htbp]
+  \centering
+  \caption{HP 39GII 硬件平台与 ExistOS 系统规格}
+  \label{tab:hw-specs}
+  \begin{tabularx}{\linewidth}{@{}L{34mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{子系统} & \thcell{硬件规格与固件配置} \\
+    \midrule
+    处理器 & Freescale STMP3770（ARM926EJ-S，32 位小端序，软浮点，ARM/Thumb 混合编译）。 \\
+    \rowcolor{exRowAlt}
+    时钟与 DVFS & 480\,MHz PLL，三档动态电压频率调节（\textbf{432\,MHz} / \textbf{288\,MHz} / \textbf{144\,MHz}），正常运行时 \code{HCLK = CPU/2}；支持空闲降频与 ARM926 WFI。 \\
+    片上 SRAM & \textbf{512\,KiB}（\code{0x00000000..0x0007FFFF}），用于 Bootloader 栈、DMA 缓冲、虚拟内存页缓存与 ZRAM 压缩池。 \\
+    \rowcolor{exRowAlt}
+    NAND Flash & \textbf{128\,MiB}（1024 块 $\times$ 64 页/块 $\times$ 2048\,B/页，GPMI + 硬件 ECC8）；用户区使用 Dhara FTL 与 FatFs（2048\,B 扇区，GBK 编码，支持最长 255 字符长文件名与 TRIM）。 \\
+    显示屏 & ST7586S 控制器，\textbf{256 $\times$ 127} 像素，\textbf{4bpp（16 级灰度）}，LCDIF 24\,MHz + DMA 双缓冲交替刷新；像素区上方含 4 格电池及 7 枚硬件状态指示符。 \\
+    \rowcolor{exRowAlt}
+    键盘 & 10 行 $\times$ 5 列矩阵（50 键）加独立 \key{ON/C} 键（共 51 键），100\,Hz 扫描、防鬼影预充与 32 项按键环形队列。 \\
+    实时时钟（RTC） & 电池维持掉电走时，存在外部 32.768\,kHz 晶振时自动切换；关机前同步寄存器。 \\
+    \rowcolor{exRowAlt}
+    USB 接口 & TinyUSB 复合设备（CDC-ACM 虚拟串口 + MSC 大容量存储），\code{VID:PID = CAFE:4003}；片内 ROM 恢复模式为 HID \code{066F:3770}。 \\
+    内核与 CAS & Bootloader（1000\,Hz Tick）+ System FreeRTOS（100\,Hz Tick）；裁剪版 Giac 1.4.9 与 LibTomMath。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{动态电压频率调节（DVFS）与低电保护}
+
+Bootloader 根据供电来源与电池电压动态选择 CPU 性能档位（表~\ref{tab:dvfs}），并配合电压迟滞与硬件欠压（Brownout）中断保护系统稳定运行。
+
+\begin{table}[htbp]
+  \centering
+  \caption{STMP3770 三档 DVFS 电压与频率阈值}
+  \label{tab:dvfs}
+  \begin{tabularx}{\linewidth}{@{}L{28mm}C{20mm}C{24mm}C{24mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{性能档位} & \thcell{VDDD 电压} & \thcell{最高 CPU / HCLK} & \thcell{启动选档条件} & \thcell{运行期切换迟滞阈值} \\
+    \midrule
+    \textbf{高性能（HIGH）} & 1475\,mV & 432 / 216\,MHz & USB 5V 或 $\ge 1220$\,mV & 低于 $1180$\,mV 降至 MID；达到 $\ge 1260$\,mV 且无欠压锁时回升 \\
+    \rowcolor{exRowAlt}
+    \textbf{平衡（MID）} & 1375\,mV & 288 / 144\,MHz & $1080\text{--}1219$\,mV & 低于 $1050$\,mV 降至 LOW；达到 $\ge 1130$\,mV 且 5\,s 冷却结束后回升 \\
+    \textbf{低电（LOW）} & 1300\,mV & 144 / 72\,MHz & $< 1080$\,mV & 开机后首 1\,s 保持分频保护，待 FTL 与 LCD 电荷泵稳定后释放 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{纯 USB 供电识别}：LRADC 通道 7 以 8\,mV 步进监测电池电压。读数低于 \textbf{400\,mV} 时判定为未装电池的纯 USB 供电，顶栏显示 \code{USB}，且自动关机计时器暂停。
+  \item \textbf{省电模式}：在桌面 \softkey{F5}\;\texttt{设置} 中可选择 \textbf{关}（活跃不分频、不进 WFI）、\textbf{节能 (S)}（默认，空闲时 CPU 10 分频并进入 WFI）或 \textbf{低功耗 (L)}（活跃 3 分频、空闲 10 分频并进入 WFI）。
+  \item \textbf{低电关机保护}：系统设有三层低电关机条件。第一，System UI 监测到电池电压处于 $400\text{--}950$\,mV 持续 15 秒时保存配置、同步 FTL 后关机；第二，Bootloader 在无 USB 5V 时连续 3 次 3\,s 采样低于 $880$\,mV（约 9\,s）时直接关机；第三，触发硬件欠压中断或冷却期内电压低于 $900$\,mV（高频欠压时低于 $1000$\,mV）时降频并在连续确认后关机。
+\end{itemize}
+
+\section{虚拟内存与 NAND Flash 分区}
+
+HP 39GII 片上 SRAM 容量为 512\,KiB。ExistOS 利用 ARM926EJ-S MMU 的 1\,KiB Tiny Page 机制实现了按需分页与 MiniLZO 压缩交换，将系统代码、运行堆与用户存储分布于片上 SRAM 与 128\,MiB NAND Flash 之间（图~\ref{fig:mem-layout}）。
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    box/.style={draw=exNavy!80, line width=0.6pt, rounded corners=2pt, align=center, inner xsep=4pt, inner ysep=3.5pt}
+  ]
+    \node[font=\sffamily\bfseries\footnotesize, text=exNavy] at (2.35, 4.55) {物理片上 SRAM（512 KiB）};
+    \node[box, fill=exTint, minimum width=4.7cm, minimum height=1.28cm] (sram_vrom) at (2.35, 3.52)
+      {\textbf{VROM 缓存：176 KiB}\\（88 槽 $\times$ 2\,KiB；前 16\,KiB 常驻锁定，\\64 槽 Active + 16 槽 Probation）};
+    \node[box, fill=exTipBg, minimum width=4.7cm, minimum height=0.72cm] (sram_vram) at (2.35, 2.40)
+      {\textbf{VRAM 缓存：40 KiB}（40 $\times$ 1\,KiB LRU）};
+    \node[box, fill=exWarnBg, minimum width=4.7cm, minimum height=0.92cm] (sram_zram) at (2.35, 1.48)
+      {\textbf{ZRAM 物理压缩池：92 KiB}\\MiniLZO + TLSF $\rightarrow$ 512\,KiB 虚拟容量};
+    \node[box, fill=exCodeBg, minimum width=4.7cm, minimum height=0.80cm] (sram_boot) at (2.35, 0.50)
+      {\textbf{Bootloader 内核、DMA 与模式栈}\\（余下 204\,KiB）};
+
+    \node[font=\sffamily\bfseries\footnotesize, text=exNavy] at (8.20, 4.55) {System 虚拟地址空间};
+    \node[box, fill=exTint, minimum width=4.8cm, minimum height=1.28cm] (virt_vrom) at (8.20, 3.52)
+      {\textbf{VROM：\texttt{0x00100000}（映射 6 MiB）}\\只读代码 / 字库 / \texttt{.rodata}\\（含 EE 公式与 Giac 符号表）};
+    \node[box, fill=exDangerBg, minimum width=4.8cm, minimum height=0.72cm] (virt_slab) at (8.20, 2.40)
+      {\textbf{Giac Slab：\texttt{0x02000000..6FFF}}\\28\,KiB 保留区（\texttt{tab16/24/32}）};
+    \node[box, fill=exTipBg, minimum width=4.8cm, minimum height=0.92cm] (virt_vram) at (8.20, 1.48)
+      {\textbf{片上 VRAM：\texttt{0x02007000..7FFFF}}\\\texttt{.data/.bss}（显存+28K CAS 栈）+ 堆};
+    \node[box, fill=exWarnBg, minimum width=4.8cm, minimum height=0.80cm] (virt_swap) at (8.20, 0.50)
+      {\textbf{可选 NAND Swap 扩展堆：2.5 MiB}\\默认关闭；设置“虚拟内存”开启};
+
+    \node[font=\sffamily\bfseries\footnotesize, text=exNavy] at (14.05, 4.55) {128 MiB NAND Flash（1024 块）};
+    \node[box, fill=exCodeBg, minimum width=4.6cm, minimum height=0.72cm] (nand_ldr) at (14.05, 3.80)
+      {\textbf{Block 0..23}：NCB / LDLB / DBBT\\+ \texttt{OSLoader.sb}（Block 22）};
+    \node[box, fill=exTint, minimum width=4.6cm, minimum height=1.12cm] (nand_sys) at (14.05, 2.75)
+      {\textbf{Block 31..159（16.125 MiB）}\\Raw VROM：\texttt{ExistOS.sys}（页 1984 起）};
+    \node[box, fill=exWarnBg, minimum width=4.6cm, minimum height=0.86cm] (nand_swap) at (14.05, 1.62)
+      {\textbf{Block 160..1023 $\rightarrow$ Dhara FTL}\\扇区 0..4095（8\,MiB）：VM Swap};
+    \node[box, fill=exTipBg, minimum width=4.6cm, minimum height=0.90cm] (nand_fs) at (14.05, 0.55)
+      {\textbf{Dhara FTL 扇区 4096..末尾}\\用户 FatFs 数据区（USB MSC U 盘）};
+
+    \draw[-{Latex[length=2mm]}, exBlue, thick] (sram_vrom.east) -- (virt_vrom.west);
+    \draw[-{Latex[length=2mm]}, exTip, thick] (sram_vram.east) -- ([yshift=2mm]virt_vram.west);
+    \draw[-{Latex[length=2mm]}, exWarn, thick] (sram_zram.east) -- ([yshift=-2mm]virt_vram.west);
+    \draw[-{Latex[length=2mm]}, exBlue, thick] (nand_sys.west) -- ([yshift=-3mm]virt_vrom.east);
+    \draw[-{Latex[length=2mm]}, exWarn, thick, dashed] (nand_swap.west) -- (virt_swap.east);
+  \end{tikzpicture}
+  \caption{ExistOS-For-HP39GII 片上 SRAM、虚拟地址空间与 128\,MiB NAND Flash 映射结构}
+  \label{fig:mem-layout}
+\end{figure}
+
+\begin{notebox}[开发者内存布局约定]
+虚拟地址 \code{0x02000000..0x02006FFF}（28\,KiB）固定保留给 Giac CAS 小对象分配池（\code{tab16} 4\,KB、\code{tab24} 12\,KB、\code{tab32} 12\,KB），System 的 \code{.data/.bss} 必须从 \code{0x02007000} 开始。SCons 的 \code{check-memory-layout} 检查会在构建时验证该边界。
+\end{notebox}
+
+\section{HP 39GII 物理键盘与 ALPHA 字符映射}
+
+图~\ref{fig:keypad} 展示了 HP 39GII 全部 51 枚物理按键的排布以及 \akey{ALPHA} 模式下对应的英文字符与标点映射（Calc 与内置终端共用同一套映射）。按一次 \akey{ALPHA} 进入小写锁定（\texttt{a-z}），再按一次切换为大写锁定（\texttt{A-Z}），第三次按关闭；按 \shiftcombo{ALPHA} 可直接开关小写输入。在 \textbf{CAS Catalog} 与 \textbf{EE 公式浏览器} 中可直接按字母对应键进行检索，无需先切换 \akey{ALPHA}。
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+    font=\sffamily,
+    k/.style={draw=exNavy!75, fill=exKeyBg, rounded corners=2pt, minimum width=2.25cm, minimum height=0.68cm, align=center, font=\sffamily\bfseries\scriptsize, text=exNavy},
+    fk/.style={draw=exSoftBg, fill=exSoftBg, rounded corners=2pt, minimum width=1.82cm, minimum height=0.52cm, align=center, font=\sffamily\bfseries\scriptsize, text=white},
+    mk/.style={draw=exShiftFg!80, fill=exShiftBg, rounded corners=2pt, minimum width=2.25cm, minimum height=0.68cm, align=center, font=\sffamily\bfseries\scriptsize, text=exShiftFg},
+    ak/.style={draw=exAlphaFg!80, fill=exAlphaBg, rounded corners=2pt, minimum width=2.25cm, minimum height=0.68cm, align=center, font=\sffamily\bfseries\scriptsize, text=exAlphaFg},
+    on/.style={draw=exDanger!80, fill=exDangerBg, rounded corners=2pt, minimum width=2.25cm, minimum height=0.68cm, align=center, font=\sffamily\bfseries\scriptsize, text=exDanger},
+    al/.style={font=\ttfamily\bfseries\tiny, text=exAlphaFg}
+  ]
+    \foreach \i/\lbl in {0/F1,1/F2,2/F3,3/F4,4/F5,5/F6} {
+      \node[fk] at (\i*2.02 + 0.9, 6.9) {\lbl};
+    }
+
+    \node[k] at (1.15, 6.0) {SYMB};
+    \node[k] at (3.55, 6.0) {PLOT};
+    \node[k] at (5.95, 6.0) {NUM};
+    \node[k] at (8.35, 6.0) {VIEWS};
+    \node[k, minimum width=0.88cm, minimum height=0.42cm] at (10.75, 6.18) {$\uparrow$};
+    \node[k, minimum width=0.88cm, minimum height=0.42cm] at (10.75, 5.18) {$\downarrow$};
+    \node[k, minimum width=0.68cm, minimum height=0.42cm] at (10.02, 5.68) {$\leftarrow$};
+    \node[k, minimum width=0.68cm, minimum height=0.42cm] at (11.48, 5.68) {$\rightarrow$};
+
+    \node[k] at (1.15, 5.15) {HOME};
+    \node[k] at (3.55, 5.15) {APPS};
+    \node[k] at (5.95, 5.15) {a b/c\\[-2pt]\textcolor{exAlphaFg}{\tiny C}};
+    \node[k] at (8.35, 5.15) {x,t,$\theta$,n\\[-2pt]\textcolor{exAlphaFg}{\tiny D}};
+
+    \node[k] at (1.15, 4.30) {VARS\\[-2pt]\textcolor{exAlphaFg}{\tiny A}};
+    \node[k] at (3.55, 4.30) {MATH\\[-2pt]\textcolor{exAlphaFg}{\tiny B}};
+    \node[k] at (5.95, 4.30) {SIN\\[-2pt]\textcolor{exAlphaFg}{\tiny E}};
+    \node[k] at (8.35, 4.30) {COS\\[-2pt]\textcolor{exAlphaFg}{\tiny F}};
+    \node[k] at (10.75, 4.30) {BS ($\leftarrow$)};
+
+    \node[k] at (1.15, 3.45) {TAN\\[-2pt]\textcolor{exAlphaFg}{\tiny G}};
+    \node[k] at (3.55, 3.45) {LN\\[-2pt]\textcolor{exAlphaFg}{\tiny H}};
+    \node[k] at (5.95, 3.45) {LOG\\[-2pt]\textcolor{exAlphaFg}{\tiny I}};
+    \node[k] at (8.35, 3.45) {$x^2$\\[-2pt]\textcolor{exAlphaFg}{\tiny J}};
+    \node[k] at (10.75, 3.45) {$x^y$\\[-2pt]\textcolor{exAlphaFg}{\tiny K}};
+
+    \node[k] at (1.15, 2.60) {( \\[-2pt]\textcolor{exAlphaFg}{\tiny L}};
+    \node[k] at (3.55, 2.60) {) \\[-2pt]\textcolor{exAlphaFg}{\tiny M}};
+    \node[k] at (5.95, 2.60) {$\div$\\[-2pt]\textcolor{exAlphaFg}{\tiny N}};
+    \node[k] at (8.35, 2.60) {,\\[-2pt]\textcolor{exAlphaFg}{\tiny O}};
+    \node[k] at (10.75, 2.60) {$\times$\\[-2pt]\textcolor{exAlphaFg}{\tiny S}};
+
+    \node[ak] at (1.15, 1.75) {ALPHA};
+    \node[k] at (3.55, 1.75) {7\\[-2pt]\textcolor{exAlphaFg}{\tiny P}};
+    \node[k] at (5.95, 1.75) {8\\[-2pt]\textcolor{exAlphaFg}{\tiny Q}};
+    \node[k] at (8.35, 1.75) {9\\[-2pt]\textcolor{exAlphaFg}{\tiny R}};
+    \node[k] at (10.75, 1.75) {$-$ \\[-2pt]\textcolor{exAlphaFg}{\tiny W}};
+
+    \node[mk] at (1.15, 0.90) {SHIFT};
+    \node[k] at (3.55, 0.90) {4\\[-2pt]\textcolor{exAlphaFg}{\tiny T}};
+    \node[k] at (5.95, 0.90) {5\\[-2pt]\textcolor{exAlphaFg}{\tiny U}};
+    \node[k] at (8.35, 0.90) {6\\[-2pt]\textcolor{exAlphaFg}{\tiny V}};
+    \node[k] at (10.75, 0.90) {$+$\\[-2pt]\textcolor{exAlphaFg}{\tiny 空格}};
+
+    \node[on] at (1.15, 0.05) {ON/C};
+    \node[k] at (3.55, 0.05) {1\\[-2pt]\textcolor{exAlphaFg}{\tiny X}};
+    \node[k] at (5.95, 0.05) {2\\[-2pt]\textcolor{exAlphaFg}{\tiny Y}};
+    \node[k] at (8.35, 0.05) {3\\[-2pt]\textcolor{exAlphaFg}{\tiny Z}};
+    \node[k, fill=exTint] at (10.75, 0.05) {ENTER};
+
+    \node[k] at (3.55, -0.80) {0\\[-2pt]\textcolor{exAlphaFg}{\tiny "}};
+    \node[k] at (5.95, -0.80) {.\\[-2pt]\textcolor{exAlphaFg}{\tiny :}};
+    \node[k] at (8.35, -0.80) {($-$)\\[-2pt]\textcolor{exAlphaFg}{\tiny ;}};
+  \end{tikzpicture}
+  \caption{HP 39GII 按键布局与青色 \akey{ALPHA} 字符映射（\texttt{a-z} / \texttt{A-Z}、空格与标点）}
+  \label{fig:keypad}
+\end{figure}

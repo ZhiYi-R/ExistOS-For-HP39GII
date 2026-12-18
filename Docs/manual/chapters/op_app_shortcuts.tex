@@ -1,0 +1,113 @@
+% ============================================================================
+% 附录 A 与附录 B：快捷键速查表与持久化文件说明
+% ============================================================================
+\chapter{全系统快捷键速查表}
+
+\section{Bootloader、桌面与全局硬件组合键}
+
+\begin{xltabular}{\linewidth}{@{}L{42mm}L{32mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{按键 / 组合} & \thcell{生效范围} & \thcell{功能说明} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{按键 / 组合} & \thcell{生效范围} & \thcell{功能说明（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  卸电池 + \key{ON/C} + USB & 硬件断电态 & 进入 STMP3770 片内 ROM HID 恢复模式（\code{066F:3770}） \\
+  \rowcolor{exRowAlt}
+  开机按住 \key{F2} & Bootloader & 进入 USB MSC（U 盘）模式；按 \key{VIEWS} 退出 \\
+  开机按住 \key{F3} & Bootloader & 中断启动，停留在 EDB 刷机界面 \\
+  \rowcolor{exRowAlt}
+  开机按住 \key{HOME}/\key{VIEWS} & System 启动 & 单次跳过「开机自启 Calc」，直接进入桌面 \\
+  \keycombo{ON}{F5} & 全局（Bootloader） & 打开设备维护菜单（清空用户数据 / 擦除整片闪存 / 重启） \\
+  \rowcolor{exRowAlt}
+  \keycombo{ON}{F6} & 全局（Bootloader） & 同步 FTL 后立即硬件重启 \\
+  \keycombo{ON}{F3} & 全局（Bootloader） & 同步 FTL 与 RTC 后立即硬件关机 \\
+  \rowcolor{exRowAlt}
+  \keycombo{ON}{+} / \keycombo{ON}{-} & 全局（Bootloader） & 步进调节 LCD 硬件对比度（0..127，不写入配置） \\
+  \keycombo{ON}{F2} & 全局（CDC 38400） & 延时 1\,s 通过 USB CDC 输出 256$\times$127 灰度截屏 \\
+  \shiftcombo{ON/C} & 桌面 / Calc / 3D & 安全软关机（保存配置、同步 FTL 后断电） \\
+  \rowcolor{exRowAlt}
+  \key{HOME} & Calc / 3D / 桌面 & 返回桌面「应用（Apps）」页 \\
+  \key{APPS} & 桌面 / 3D / Calc 子页 & 进入或返回 Calc 编辑视图 \\
+  \rowcolor{exRowAlt}
+  \key{VIEWS} & 桌面 / Calc & 桌面返回或切换上次页面；Calc 打开视图切换面板 \\
+\end{xltabular}
+
+\section{Calc 编辑视图 \skey{SHIFT} 组合键速查}
+
+\begin{xltabular}{\linewidth}{@{}L{43mm}L{34mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{组合键} & \thcell{输入 / 动作} & \thcell{说明（2D 自然模式与 1D 线性模式）} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{组合键} & \thcell{输入 / 动作} & \thcell{说明（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \shiftcombo{F1} & 2D 模板面板 & 打开 4$\times$3 共 12 种自然数学模板 \\
+  \rowcolor{exRowAlt}
+  \shiftcombo{F2} & 增行 / 空框 / 括号 & 2D 矩阵内增行；否则 2D 跳至下个空框，1D 跳至匹配括号 \\
+  \shiftcombo{F3} & 增列 / \texttt{F<>D} & 2D 矩阵内增列；否则切换精确/小数显示 \\
+  \rowcolor{exRowAlt}
+  \shiftcombo{F4} & 2D 全屏查看 & 打开最新历史项的全屏 2D 排版视图 \\
+  \shiftcombo{F5} & EE 公式库 & 打开 196 条电子工程公式浏览器与求解器 \\
+  \rowcolor{exRowAlt}
+  \shiftcombo{F6} & $s$ 域 SysPlot & 打开波特图 / 根轨迹 / 奈奎斯特图视图 \\
+  \shiftcombo{HOME} / \shiftcombo{SYMB} & 模式设置 & 打开 Calc 7 项模式与显示设置 \\
+  \rowcolor{exRowAlt}
+  \shiftcombo{PLOT} / \shiftcombo{NUM} & 窗口 / 数值表设置 & 打开 2D 视口边界或数值表起止步长设置 \\
+  \shiftcombo{MATH} / \shiftcombo{VARS} & CAS 快捷 / 符号盘 & 10 项 CAS 模板 / 24 枚特殊符号与希腊字母 \\
+  \rowcolor{exRowAlt}
+  \shiftcombo{VIEWS} / \shiftcombo{0} & 按键帮助 & 打开两页内置快捷键帮助 \\
+  \shiftcombo{1} / \shiftcombo{2} / \shiftcombo{3} & \code{:=} / \code{i} / \code{pi} & 赋值符号、虚数单位、圆周率 \\
+  \rowcolor{exRowAlt}
+  \shiftcombo{4} / \shiftcombo{7} & 矩阵 / 列表编辑器 & 管理 \code{M1..M9}（最大 5$\times$5）与 \code{L1..L9}（最多 24 项） \\
+  \shiftcombo{5} / \shiftcombo{6} & \code{[} / \code{]} & 方括号（2D 自动伸缩） \\
+  \rowcolor{exRowAlt}
+  \shiftcombo{8} / \shiftcombo{9} & \code{\{} / \code{\}} & 花括号（2D 自动伸缩） \\
+  \shiftcombo{.} / \shiftcombo{,} & \code{=} / 内存查询 & 等号 / 弹出剩余 RAM 提示 \\
+  \rowcolor{exRowAlt}
+  \shiftcombo{(} / \shiftcombo{)} & 复制 / 粘贴 & 复制编辑区（为空时复制最新结果）/ 粘贴剪贴板 \\
+  \shiftcombo{$x^2$} / \shiftcombo{$x^y$} & $\sqrt{\square}$ / $\sqrt[n]{\square}$ & 平方根 / $n$ 次实数方根 \code{surd} \\
+  \rowcolor{exRowAlt}
+  \shiftcombo{SIN/COS/TAN} & \code{asin/acos/atan()} & 反三角函数 \\
+  \shiftcombo{LN} / \shiftcombo{LOG} & \code{exp()} / \code{10\^{}()} & 自然指数 $e^{\square}$ / 以 10 为底指数 $10^{\square}$ \\
+  \rowcolor{exRowAlt}
+  \shiftcombo{x,t,$\theta$,n} / \shiftcombo{a b/c} & \code{e} / \code{*pi/180} & 自然常数 $e$ / 角度转弧度因子 \\
+  \shiftcombo{($-$)} / \shiftcombo{$+$} & \code{abs()} / $\sum$ & 绝对值 / 求和模板 \\
+  \rowcolor{exRowAlt}
+  \shiftcombo{$-$} / \shiftcombo{$\times$} / \shiftcombo{$\div$} & \code{|\_} / \code{!} / \code{\^{}(-1)} & 复数极角符号 / 阶乘 / 倒数上标 \\
+  \shiftcombo{ENTER} / \shiftcombo{BS} & \code{ans} / 清空 & 插入上一结果 \code{ans} / 清空整个编辑区 \\
+  \rowcolor{exRowAlt}
+  \shiftcombo{$\leftarrow$} / \shiftcombo{$\rightarrow$} & 行首 / 行尾 & 将光标移至表达式最左端或最右端 \\
+\end{xltabular}
+
+\chapter{持久化文件与备份说明}
+
+ExistOS 用户分区采用 FatFs（2048\,B 扇区，GBK 编码，长文件名最长 255 字符，根目录为 \pathstr{/}）。在 USB MSC 模式下可见表~\ref{tab:fs-paths} 中的系统持久化文件。
+
+\begin{table}[htbp]
+  \centering
+  \caption{ExistOS 内部持久化文件与备份机制}
+  \label{tab:fs-paths}
+  \begin{tabularx}{\linewidth}{@{}L{46mm}L{26mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{文件路径} & \thcell{容量 / 校验} & \thcell{用途与写盘时机} \\
+    \midrule
+    \pathstr{/existos\_config.json}\newline\pathstr{/existos\_config.bak} & $\le 384$\,B\newline 32 位递增序号 & 双槽交替保存系统与 Calc 设置（语言、省电、对比度、自动关机、Swap、开机自启、角度制、精确/近似、2D 排版、有效位数等）。退出设置页、进出 Calc、执行终端 \cmd{sync} 或关机时写入。 \\
+    \rowcolor{exRowAlt}
+    \pathstr{/calc\_vars.txt}\newline\pathstr{/calc\_vars.bak} & $\le 12$\,KiB\newline 递增序号+CRC32 & 双槽交替保存 Calc 用户变量（最多 24 项，每项 $\le 96$\,B）以及矩阵 \code{M1..M9}、列表 \code{L1..L9}（每项 $\le 432$\,B）。矩阵/列表保存或清空时立即写入，普通变量在退出 Calc 时写入。 \\
+    \pathstr{/calc\_history.txt}\newline\pathstr{/calc\_history.bak} & $\le 9001$\,B\newline 递增序号+CRC32 & 双槽交替保存 Calc 最近 20 条历史（含精确/近似标记、表达式、主结果与标量备用表示文本）。退出 Calc 且存在改动时写入。 \\
+    \rowcolor{exRowAlt}
+    \pathstr{/crash/crash\_<ts>\_<seq>.log} & 文本转储 & 发生非 OOM、非栈溢出类 System 崩溃时生成，记录任务名、\code{PC/LR/SP/CPSR} 寄存器与 256\,B 原始栈内容。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+执行 \keycombo{ON}{F5} 中的 \code{Clear System Data} 或重装固件前，可通过开机按住 \key{F2} 进入 USB MSC 模式，将 \pathstr{/existos\_config.json}、\pathstr{/calc\_vars.txt} 与 \pathstr{/calc\_history.txt} 拷贝至电脑备份；重新格式化后再放回根目录即可恢复原有设置、变量、矩阵、列表与历史记录。

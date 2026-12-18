@@ -1,0 +1,93 @@
+% ============================================================================
+% 第 8 章：独立 3D 曲面绘图应用（Surface）
+% ============================================================================
+\chapter{独立 3D 曲面绘图应用（Surface）}
+
+\textbf{3D 绘图（Surface）} 是独立于 Calc 与 Giac CAS 的三维显式曲面 $z = f(x,y)$ 绘制应用，可从桌面 \softkey{F1}\;\texttt{应用} 页选择\textbf{3D绘图}（或按数字键 \key{3}）启动。
+
+\section{采样网格、引擎特性与内置预设}
+
+3D 应用内置独立的快速 RPN 表达式求值器（上限 72 操作码、16 常量、95 字符，支持函数清单见《函数手册》第 5 章）。\textbf{所有三角函数固定采用弧度制（RAD）}。
+
+曲面在方形定义域 $[-R, +R] \times [-R, +R]$（$R \in \{1, 2, 4, 8, 16\}$，默认 $\pm 4$）上采样 $25\times 25$ 个顶点构成 $24\times 24$ 个四边形面片；采用由远及近的平行投影画家算法绘制，按高度归一化并预计算 16 级灰度填充，支持叠加网格线框，并检测定义域外空洞与分母过零变号（遇到奇异面时断开面片）。
+
+按 \softkey{F2}\;\texttt{演示} 可在 6 组内置曲面之间轮换（自动将量程复位为 $\pm 4$）：
+\begin{enumerate}
+  \item \code{sin(x)*cos(y)}（启动默认，驻波曲面）
+  \item \code{x\^{}2-y\^{}2}（双曲抛物面）
+  \item \code{cos(2*sqrt(x\^{}2+y\^{}2))}（径向衰减波纹）
+  \item \code{sqrt(9-x\^{}2-y\^{}2)}（半径为 3 的上半球面）
+  \item \code{x*y}（双曲扭面）
+  \item \code{exp(-(x\^{}2+y\^{}2)/4)}（二维高斯曲面）
+\end{enumerate}
+
+\section{交互视图与按键说明}
+
+在 3D 应用任意子视图下，按 \key{HOME} 返回桌面，按 \key{APPS} 切换至 Calc，按 \shiftcombo{ON/C} 执行安全关机，按 \key{MATH} 或 \key{VIEWS} 打开当前视图的按键帮助浮层（按任意键关闭）。
+
+\subsection{环绕视角模式（Orbit，默认视图）}
+启动 3D 应用后默认进入环绕视角模式，使用方向键、数字键及底栏软键可调整方位角、俯仰角、缩放与显示范围（表~\ref{tab:surface-orbit}）。
+
+\begin{table}[H]
+  \centering
+  \caption{3D Surface 环绕视角（Orbit）按键对照}
+  \label{tab:surface-orbit}
+  \begin{tabularx}{\linewidth}{@{}L{40mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{按键} & \thcell{功能说明} \\
+    \midrule
+    \key{$\leftarrow$} / \key{$\rightarrow$}，\key{4} / \key{6} & 水平方位角旋转 $\pm 15^\circ$（$0^\circ\text{--}345^\circ$，默认 $30^\circ$）；\key{4}/\key{6} 快速旋转 $\pm 90^\circ$。 \\
+    \rowcolor{exRowAlt}
+    \key{$\uparrow$} / \key{$\downarrow$}，\key{2} / \key{8} & 俯仰角调节 $\pm 15^\circ$（范围 $15^\circ\text{--}75^\circ$，默认 $30^\circ$）；\key{2}/\key{8} 直达最小/最大俯仰角。 \\
+    \key{$+$} / \key{$-$} & 视图缩放 $50\%\text{--}200\%$（步进 $25\%$，默认 $100\%$）。 \\
+    \rowcolor{exRowAlt}
+    \key{BS} & 复位视角（\code{A30 E30 100\%}）并将追踪点归零至 $(0,0)$。 \\
+    \softkey{F1}\;\texttt{编辑} / \key{SYMB} & 打开 $z = f(x,y)$ 表达式编辑器。 \\
+    \rowcolor{exRowAlt}
+    \softkey{F2}\;\texttt{演示} & 轮换 6 组内置曲面预设。 \\
+    \softkey{F3}\;\texttt{着色}/\texttt{网格} & 切换纯灰度填充与叠加网格线框。 \\
+    \rowcolor{exRowAlt}
+    \softkey{F4}\;\texttt{量程} & 循环切换 XY 半径：$\pm 4 \to \pm 8 \to \pm 16 \to \pm 1 \to \pm 2$。 \\
+    \softkey{F5}\;\texttt{追踪} / \key{ENTER} / \key{NUM} & 进入 3D 顶点追踪（追踪态显示 \texttt{旋转}）；\shiftcombo{F5} 或 \key{PLOT} 进入 2D 截面切片。 \\
+    \rowcolor{exRowAlt}
+    \softkey{F6}\;\texttt{主页} / \key{ON/C} & 重绘期间取消网格计算；空闲时退出返回桌面（追踪态显示 \texttt{返回}）。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{3D 顶点追踪模式（Trace）}
+按 \softkey{F5}、\key{ENTER} 或 \key{NUM} 进入 3D 追踪后，方向键沿 $25\times 25$ 采样网格顶点移动（\key{$\leftarrow$}/\key{$\rightarrow$} 改变 $x$，\key{$\uparrow$}/\key{$\downarrow$} 改变 $y$），底栏显示坐标 \code{x=... y=... z=...}（定义域外显示「无定义」，超出视口范围显示「超界」）。按 \softkey{F6}\;\texttt{返回} 或 \key{ON/C} 返回环绕视角。
+
+\subsection{2D 截面切片模式（Cross-Section Slice）}
+在 Orbit 或 Trace 下按 \key{PLOT} 或 \shiftcombo{F5} 进入 2D 截面切片，沿固定 $y$（\code{X-Z}）或固定 $x$（\code{Y-Z}）按原曲面相同的 Z 轴比例绘制 25 点二维截面（缺失点在顶部标出倒三角）：
+\begin{itemize}
+  \item \softkey{F1}\;\texttt{X-Z} / \softkey{F2}\;\texttt{Y-Z} 切换切片方向；
+  \item \key{$\leftarrow$}/\key{$\rightarrow$} 沿当前截面追踪点，\key{$\uparrow$}/\key{$\downarrow$} 移动切片平面，\key{BS} 复位至 $(0,0)$；
+  \item \softkey{F3}\;\texttt{首点} / \softkey{F4}\;\texttt{末点} 跳至截面首/尾端点；
+  \item \softkey{F5}\;\texttt{追踪}（或 \key{ENTER}/\key{NUM}）携带当前坐标返回 3D 追踪模式；\softkey{F6}\;\texttt{返回}（或 \key{ON/C}/\key{PLOT}）退出切片。
+\end{itemize}
+
+\subsection{表达式编辑器（\softkey{F1}\;\texttt{编辑} / \key{SYMB}）}
+打开编辑器时原表达式处于整体选中替换态：直接输入新字符会替换旧式，按方向键或 \key{BS} 进入光标微调态。编辑器不使用 \akey{ALPHA}，变量与常用函数均通过直接按键输入（表~\ref{tab:surface-edit}）。编辑完毕按 \softkey{F5}\;\texttt{绘图}、\key{ENTER} 或 \key{PLOT} 重新采样渲染；若新表达式无有效面片，保留原曲面显示。
+
+\begin{table}[H]
+  \centering
+  \caption{3D 表达式编辑器常用按键}
+  \label{tab:surface-edit}
+  \begin{tabularx}{\linewidth}{@{}L{44mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{按键} & \thcell{输入内容 / 动作} \\
+    \midrule
+    \softkey{F1}\;\texttt{x} / \key{x,t,$\theta$,n} & 输入 \code{x}（配 \skey{SHIFT} 输入 \code{y}） \\
+    \rowcolor{exRowAlt}
+    \softkey{F2}\;\texttt{y} / \key{VARS} & 输入 \code{y} \\
+    \softkey{F3}\;\texttt{sqrt} / \shiftcombo{F3} & 输入 \code{sqrt(} / \code{abs(} \\
+    \rowcolor{exRowAlt}
+    \softkey{F4}\;\texttt{清空} / \shiftcombo{BS} & 清空表达式 \\
+    \key{a b/c} & 输入 \code{pi} \\
+    \rowcolor{exRowAlt}
+    \key{SIN}\,/\,\key{COS}\,/\,\key{TAN}\newline\key{LN}\,/\,\key{LOG}\,/\,\key{$x^2$}\,/\,\key{$x^y$} & 对应初等函数与幂次（配 \skey{SHIFT} 为反三角、\code{exp(}、\code{sqrt(}） \\
+    \softkey{F5}\;\texttt{绘图} / \key{ENTER} / \key{PLOT} & 确认并渲染曲面（\softkey{F6}\;\texttt{返回} / \key{ON/C} 取消编辑） \\
+    \bottomrule
+  \end{tabularx}
+\end{table}

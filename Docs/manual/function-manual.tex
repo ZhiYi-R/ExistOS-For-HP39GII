@@ -1,0 +1,71 @@
+% !TeX program = xelatex
+% ============================================================================
+% ExistOS-For-HP39GII 函数手册（主文档）
+% ============================================================================
+\documentclass[10.5pt,a4paper,oneside,openany]{book}
+\usepackage{existos-manual}
+
+\setmanualshorttitle{ExistOS-For-HP39GII 函数手册}
+
+\hypersetup{
+  pdftitle={ExistOS-For-HP39GII 函数手册},
+  pdfauthor={ExistOS-For-HP39GII Project},
+  pdfsubject={HP 39GII 开源固件 CAS 函数、绘图引擎规范与 196 条电子工程公式参考手册},
+  pdfkeywords={ExistOS, HP 39GII, Giac CAS, 函数手册, 符号计算, EE 公式, RPN 绘图, Bode}
+}
+
+\begin{document}
+
+% --- 封面 ---
+\frontmatter
+\makemanualcover
+  {ExistOS-For-HP39GII\\函数手册}
+  {内置 Giac CAS 命令详解、原生 2D/3D/$s$ 域绘图与统计引擎规范、196 条电子工程公式清单与固件符号索引}
+  {DOC-FN-01}
+  {运算语法、Calc 125 项目录命令、Giac 进阶函数、原生绘图/分析引擎、196 条 EE 公式与完整符号索引}
+  {\texttt{ZhiYi-R/ExistOS-For-HP39GII} 仓库 \texttt{main} 分支}
+
+% --- 前言与收录范围 ---
+\chapter*{收录范围与阅读说明}
+\addcontentsline{toc}{chapter}{收录范围与阅读说明}
+
+本手册为 \textbf{ExistOS-For-HP39GII} 固件的函数与公式参考手册。ExistOS 所内置的 Giac 1.4.9 为面向嵌入式平台裁剪的版本，移除了 3D 几何、LaTeX/MathML 导出、PARI/GP 接口及 Logo 海龟绘图等桌面模块。本手册仅以当前分支实际编译进入固件的命令集合为基准，将可用命令与已移除的占位命令明确区分。
+
+\section*{内容分类总览}
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}L{40mm}C{21mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{类别} & \thcell{规模} & \thcell{对应章节与说明} \\
+  \midrule
+  \textbf{语法、常量与词法关键字} & 173 + 58 项 & 第 1 章：Xcas 语法模式、内置常量、词法分析器内置命令，以及控制流、求解器与绘图属性关键字。 \\
+  \rowcolor{exRowAlt}
+  \textbf{Calc 目录命令与快捷模板} & 125 + 20 项 & 第 2--3 章：\key{MATH} 键函数目录与 \softkey{F1}/\softkey{F2} 快捷面板命令详解（含 3 项未在词法表注册目录项的替代写法）。 \\
+  \textbf{Giac 进阶函数专题} & 约 190 项 & 第 4 章：特殊函数、高等线性代数、多项式与数论、概率分布与非线性回归、信号变换与列表编程函数。 \\
+  \rowcolor{exRowAlt}
+  \textbf{原生绘图与统计引擎规范} & 4 套引擎 & 第 5 章：2D/3D 快速 RPN 绘图函数集、$s$ 域传递函数语法、自动微分与区间算术定积分白名单、列表统计公式。 \\
+  \textbf{电子工程教材公式库} & 196 条 & 第 6 章：覆盖电路与电磁场、信号与系统、模拟电子技术、高频与微波、自动控制、数字信号处理、电源与物理常数。 \\
+  \rowcolor{exRowAlt}
+  \textbf{固件 Giac 符号总索引} & 1,464 + 86 项 & 第 7 章：固件中全部 1,464 个可用词法函数（按学科分类并合并大小写及双语别名），以及 86 个返回 \code{"Not available"} 的占位命令。 \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+\section*{函数条目格式说明}
+第 2--3 章采用卡片格式：标题栏依次列出函数名、调用语法（方括号 \code{[,opt]} 表示可选参数）与所属分类；正文给出参数含义、返回值、计算示例（\code{输入 $\Rightarrow$ 输出}）与边界条件。除另有标注外，所有示例均在\textbf{弧度制（RAD）}与\textbf{精确模式（EXACT）}下运行。
+
+% --- 目录 ---
+\tableofcontents
+
+% --- 正文 ---
+\mainmatter
+\input{chapters/fn_01_syntax}
+\input{chapters/fn_02_catalog_core}
+\input{chapters/fn_03_catalog_more}
+\input{chapters/fn_04_giac_advanced}
+\input{chapters/fn_05_native_engines}
+\input{chapters/fn_06_ee_formulas}
+\input{chapters/fn_07_giac_index}
+
+\end{document}

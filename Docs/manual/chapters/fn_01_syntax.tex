@@ -1,0 +1,86 @@
+% ============================================================================
+% 第 1 章：运算语法、内置常量与词法关键字
+% ============================================================================
+\chapter{运算语法、内置常量与词法关键字}
+
+\section{Xcas 语法模式与运算符}
+
+ExistOS Calc 在初始化 Giac 上下文时启用标准 Xcas 语法模式（\code{python\_compat(0)}）及自动同类项合并（\code{autosimplify("regroup")}）。该模式下，\code{\^{}} 表示乘方，\code{int(f,x)} 表示符号积分；列表与矩阵索引采用 0 基方括号 \code{L[0]}，也可配合 \code{mid} 或 \code{at} 访问。
+
+\begin{table}[htbp]
+  \centering
+  \caption{ExistOS Calc 核心运算符与语法速查}
+  \label{tab:ops-syntax}
+  \begin{tabularx}{\linewidth}{@{}L{30mm}L{28mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{运算符 / 记法} & \thcell{类别} & \thcell{说明与示例} \\
+    \midrule
+    \code{+}, \code{-}, \code{*}, \code{/}, \code{\^{}} (\code{**}) & 算术与乘方 & 乘方右结合：\code{2\^{}3\^{}2} $= 2^9 = 512$；支持隐式乘法 \code{2x}、\code{3(x+1)}。 \\
+    \rowcolor{exRowAlt}
+    \code{!}, \code{mod} & 阶乘与取模 & \code{5!} $= 120$；\code{17 mod 5} $= 2$（等价于 \code{irem(17,5)}）。 \\
+    \code{.+}, \code{.-}, \code{.*}, \code{./}, \code{.\^{}} & 逐元素运算 & 列表或矩阵按元素运算，如 \code{[1,2,3].\^{}2 => [1,4,9]}。 \\
+    \rowcolor{exRowAlt}
+    \code{:=}, \code{=>} & 赋值与存储 & \code{a:=5} 或 \code{5=>a} 将 5 存入 \code{a}；\code{f(x):=x\^{}2+1} 定义函数。 \\
+    \code{=}, \code{==}, \code{!=} & 方程与比较 & 单个 \code{=} 构造符号方程（如 \code{solve(x\^{}2=2,x)}）；\code{==}、\code{!=}、\code{<}、\code{<=}、\code{>}、\code{>=} 返回布尔值。 \\
+    \rowcolor{exRowAlt}
+    \code{and}, \code{or}, \code{not}, \code{xor} & 逻辑运算 & 布尔条件组合，用于 \code{when}、\code{ifte}、\code{piecewise} 与 \code{if}。 \\
+    \code{|\_} & 极坐标复数 & \code{2|\_(pi/3)} 表示 $2e^{i\pi/3} = 1 + \sqrt{3}i$；2D 排版显示为 $2\angle \frac{\pi}{3}$。 \\
+    \rowcolor{exRowAlt}
+    \code{->} & 匿名函数 & \code{(x->x\^{}2+1)(3) => 10}；常与 \code{map}、\code{select}、\code{apply} 配合。 \\
+    \code{a..b} & 区间记法 & 范围区间，用于 \code{fsolve(cos(x)=x, x=0..1)} 或切片。 \\
+    \rowcolor{exRowAlt}
+    \code{[...]}, \code{[[...]]} & 列表与矩阵 & 列表 \code{[1,2,3]}；2$\times$2 矩阵 \code{[[1,2],[3,4]]}；集合写作 \code{\%\{...\}} 或 \code{set[...]}。 \\
+    \code{ans} & 上一结果 & Calc 自动将裸 \code{ans} 展开为 \code{ans()}，引用最近一次有效结果。 \\
+    \rowcolor{exRowAlt}
+    \code{;} / \code{:;} & 语句分隔 & 多条语句用分号分隔；末尾加 \code{:;} 抑制输出。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{内置数学常量与系统变量}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Giac CAS 内置数学常量与系统变量}
+  \label{tab:constants}
+  \begin{tabularx}{\linewidth}{@{}L{34mm}L{28mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{常量 / 符号} & \thcell{数学值 / 含义} & \thcell{说明} \\
+    \midrule
+    \code{pi}, \code{PI}, \code{Pi} & $\pi \approx 3.14159265359$ & 圆周率；\shiftcombo{3} 直接输入。 \\
+    \rowcolor{exRowAlt}
+    \code{e} & $e \approx 2.71828182846$ & 自然对数底数；\shiftcombo{x,t,$\theta$,n} 直接输入。 \\
+    \code{i}, \code{I} & $\sqrt{-1}$ & 虚数单位；\shiftcombo{2} 直接输入（EE 求解器亦接受 \code{j}/\code{J}）。 \\
+    \rowcolor{exRowAlt}
+    \code{oo}, \code{infinity}, \code{plus\_inf}, \code{inf} & $+\infty$ & 正无穷大（\code{-oo}、\code{minus\_inf} 为 $-\infty$，\code{unsigned\_inf} 为无符号无穷 $\infty$）。 \\
+    \code{euler\_gamma} & $\gamma \approx 0.5772156649$ & 欧拉-马歇罗尼常数。 \\
+    \rowcolor{exRowAlt}
+    \code{true}/\code{True}, \code{false}/\code{False} & 布尔真/假 & 条件表达式与谓词返回值。 \\
+    \code{undef} & 未定义值 & 出现 $0/0$、发散广义积分或无定义求值时返回。 \\
+    \rowcolor{exRowAlt}
+    \code{Digits}, \code{epsilon}, \code{angle\_radian}, \code{approx\_mode}, \code{complex\_mode}, \code{all\_trig\_solutions} & CAS 模式变量 & 可在表达式中读取或调整；其中 \code{angle\_radian} 与 \code{approx\_mode} 每次求值前由 Calc 界面设置同步。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{词法分析器内置命令与 173 项关键字}
+
+\subsection{词法分析器内置命令}
+除第 7 章静态函数表外，下列命令直接由词法规则绑定至内部函数（可直接调用）：
+\begin{quote}\ttfamily\small
+ans, Ans, expand, purge, sto, ifte, when, mod, log, logb, ln, exp, sqrt, asin, acos, atan, asinh, acosh, atanh, derive, limit, partfrac, product, prod, regroup, factorial, cross, trn, sort, iquo, irem, quorem, iquorem, ifactors, subs, subsop, pcoeff, greduce, lgamma, ugamma, randNorm, srand, print, throw, bitand, bitnot, bitxor, shift, rotate, equal, same, not, xor, union, intersect, minus, is\_inside
+\end{quote}
+
+\subsection{173 项词法关键字、求解器选项与属性常量}
+下列符号保留为编程控制字、类型名、算法选项或绘图属性（含法语兼容关键字）：
+
+\begin{description}\raggedright\footnotesize
+  \item[流程控制与函数定义（47 项）] \texttt{if, then, elif, else, fi, end\_if, for, from, to, downto, by, step, in, do, od, end\_do, end\_for, while, end\_while, until, continue, next, switch, case, default, otherwise, end\_case, esac, proc, end\_proc, func, function, endfunc, begin, end, local, global, var, args, return, try, catch, try\_catch, IFERR, THEN, ELSE, END}（法语同义：\texttt{si, alors, sinon, fsi, pour, de, jusque, pas, faire, ffaire, fpour, tantque, ftantque, fonction, ffonction, ffunction, retourne}）。
+  \item[数值求根与积分算法选项（18 项）] \texttt{bisection\_solver, brent\_solver, dnewton\_solver, falsepos\_solver, hybrid\_solver, hybridj\_solver, hybrids\_solver, hybridsj\_solver, newton\_solver, newtonj\_solver, secant\_solver, steffenson\_solver, gauss15, left\_rectangle, right\_rectangle, middle\_point, trapezoid, simpson, rombergt, rombergm, adaptive}（法语同义：\texttt{rectangle\_gauche, rectangle\_droit, point\_milieu, trapeze}）。
+  \item[代数、多项式与矩阵分解选项（22 项）] \texttt{algebraic, bareiss, base, confrac, double, expln, expression, faddeev, fadeev, float, fullparfrac, golub\_reinsch\_decomp, golub\_reinsch\_mod\_decomp, identifier, integer, jacobi\_decomp, keep\_pivot, minor\_det, negint, nonnegint, nonposint, parfrac, plex, polynom, posint, rational, rational\_det, revlex, rur, set, tdeg, trig, unfactored, of}。
+  \item[布尔、集合与绘图属性常量（43 项）] \texttt{true, True, false, False, intersect, union, minus, axes, filled, rempli, black, noir, white, blanc, red, rouge, green, vert, blue, bleu, cyan, magenta, yellow, jaune, line\_width\_2..line\_width\_8, plus\_point, rhombus\_point, square\_point, star\_point, triangle\_point, quadrant1..quadrant4, gl\_x, gl\_y, nstep, resolution, tstep, ustep, vstep, xstep, ystep, zstep}。
+\end{description}
+
+\begin{notebox}[结果大小与输出长度限制]
+受 512\,KiB 片上 SRAM 约束，Calc 对单次结果设有两项上限：符号表达式树节点数超过 256 时中止输出并显示「结果过大」（英文 \code{Result too large}，清除 \code{ans}）；格式化文本长度达到 256 字节时显示「结果过长，请用 ans」（英文 \code{Result too long - use ans}，保留完整 \code{ans} 供后续 \code{approx(ans)} 或索引提取，矩阵与列表仍可按 \softkey{F3}\;\texttt{F<>D} 按缩减有效位数预览）。
+\end{notebox}

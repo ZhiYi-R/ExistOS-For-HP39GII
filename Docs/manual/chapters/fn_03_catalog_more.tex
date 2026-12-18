@@ -1,0 +1,132 @@
+% ============================================================================
+% 第 3 章：Calc 目录精解（下）：三角双曲、指对、数论与统计
+% ============================================================================
+\chapter{Calc 目录精解（下）：三角、指对、数论与统计}
+
+本章续接第 2 章，介绍 \key{MATH} 键 \textbf{CAS 函数目录}中余下 61 项命令。
+
+\section{三角、双曲与指数对数函数（三角 / \texttt{Trig}，23 项）}
+
+\begin{funcdef}{sin / cos / tan}{sin(x) \;|\; cos(x) \;|\; tan(x)}{Trig}
+基本三角函数，受当前角度制（\code{RAD}/\code{DEG}）控制，支持复数参数及常见特殊角（$0, \pi/6, \pi/4, \pi/3, \pi/2$ 等）精确化简。固件同时提供 \cmd{cot}、\cmd{sec}、\cmd{csc}。\\
+\textbf{示例}：\code{sin(pi/3)} $\Rightarrow$ \code{sqrt(3)/2}；DEG 模式下 \code{cos(60)} $\Rightarrow$ \code{1/2}。
+\end{funcdef}
+
+\begin{funcdef}{asin / acos / atan}{asin(x) \;|\; acos(x) \;|\; atan(x)}{Trig}
+反三角函数，输出随当前角度制取弧度或角度；实数主值区间分别为 $[-\pi/2,\pi/2]$、$[0,\pi]$、$(-\pi/2,\pi/2)$。四象限二元反正切见 \cmd{atan2(y,x)}。\\
+\textbf{示例}：\code{atan(1)} $\Rightarrow$ \code{pi/4}（RAD）或 \code{45}（DEG）。
+\end{funcdef}
+
+\begin{funcdef}{sinh / cosh / tanh}{sinh(x) \;|\; cosh(x) \;|\; tanh(x)}{Trig}
+双曲正弦 $\frac{e^x-e^{-x}}{2}$、双曲余弦 $\frac{e^x+e^{-x}}{2}$ 与双曲正切 $\frac{\sinh x}{\cosh x}$，支持实数与复数参数，不受角度制影响。\\
+\textbf{示例}：\code{cosh(0)} $\Rightarrow$ \code{1}；\code{sinh(ln(2))} $\Rightarrow$ \code{3/4}。
+\end{funcdef}
+
+\begin{funcdef}{asinh / acosh / atanh}{asinh(x) \;|\; acosh(x) \;|\; atanh(x)}{Trig}
+反双曲函数，实数定义域分别为 $\mathbb{R}$、$[1, +\infty)$ 与 $(-1, 1)$；超出实数域时返回复主值。可用 \code{simplify} 或 \code{hyp2exp} 转为对数形式。\\
+\textbf{示例}：\code{asinh(0)} $\Rightarrow$ \code{0}；\code{atanh(1/2)} $\Rightarrow$ \code{ln(3)/2}。
+\end{funcdef}
+
+\begin{funcdef}{exp / ln / log10}{exp(x) \;|\; ln(x) \;|\; log10(x)}{Trig}
+计算自然指数 $e^x$、自然对数 $\ln x$（Xcas 模式下 \code{log(x)} 与 \code{ln(x)} 等价）与常用对数 $\log_{10} x$。任意底对数请使用 \cmd{logb(x, base)}。\\
+\textbf{示例}：\code{ln(e\^{}5)} $\Rightarrow$ \code{5}；\code{log10(1000)} $\Rightarrow$ \code{3}。
+\end{funcdef}
+
+\begin{funcdef}{texpand / tcollect}{texpand(expr) \;|\; tcollect(expr)}{Trig}
+\code{texpand} 展开和差角、倍角及指对数表达式；\code{tcollect} 将同角正余弦幂次与乘积合并为倍角和。\\
+\textbf{示例}：\code{texpand(sin(x+y))} $\Rightarrow$ \code{sin(x)*cos(y)+cos(x)*sin(y)}；\code{tcollect(sin(x)*cos(x))} $\Rightarrow$ \code{sin(2*x)/2}。
+\end{funcdef}
+
+\begin{funcdef}{trigsimplify}{tsimplify(expr) \;|\; trigsin / trigcos / trigtan}{Trig / 替代说明}
+当前固件静态词法表未注册 \code{trigsimplify} 名称。化简三角或超越表达式请使用 \cmd{tsimplify(expr)}，或使用定向改写命令 \cmd{trigsin}（转为正弦）、\cmd{trigcos}（转为余弦）、\cmd{trigtan}（转为正切）与 \cmd{simplify}。\\
+\textbf{示例}：\code{tsimplify(sin(x)\^{}2+cos(x)\^{}2)} $\Rightarrow$ \code{1}；\code{trigsin(cos(x)\^{}2)} $\Rightarrow$ \code{1-sin(x)\^{}2}。
+\end{funcdef}
+
+\begin{funcdef}{trig2exp / exp2trig}{trig2exp(expr) \;|\; exp2trig(expr)}{Trig}
+按欧拉公式 $e^{ix} = \cos x + i\sin x$ 实现三角函数与复指数函数的互换。\\
+\textbf{示例}：\code{trig2exp(cos(x))} $\Rightarrow$ \code{(exp(i*x)+exp(-i*x))/2}。
+\end{funcdef}
+
+\begin{funcdef}{lin / halftan / lncollect}{lin(expr) \;|\; halftan(expr) \;|\; lncollect(expr)}{Trig}
+\code{lin} 将指数与双曲乘积线性化（三角乘积线性化见 \cmd{tlin}）；\code{halftan} 将 $\sin x, \cos x, \tan x$ 改写为 $\tan(x/2)$ 的有理式；\code{lncollect} 将对数线性组合合并为单个对数。\\
+\textbf{示例}：\code{lncollect(ln(a)+2*ln(b))} $\Rightarrow$ \code{ln(a*b\^{}2)}；\code{halftan(sin(x))} $\Rightarrow$ \code{2*tan(x/2)/(tan(x/2)\^{}2+1)}。
+\end{funcdef}
+
+\section{数值转换、数论、复数与变量管理（数论 / \texttt{Num}，24 项）}
+
+\begin{funcdef}{approx / exact}{approx(expr[, digits]) \;|\; exact(x)}{Num}
+\code{approx} 将精确表达式转换为浮点近似值（可选指定有效位数；别名 \cmd{evalf}）；\code{exact} 利用连分数展开将浮点数还原为有理分数。\\
+\textbf{示例}：\code{approx(pi, 10)} $\Rightarrow$ \code{3.141592654}；\code{exact(0.375)} $\Rightarrow$ \code{3/8}。
+\end{funcdef}
+
+\begin{funcdef}{ifactor / isprime / nextprime}{ifactor(n) \;|\; isprime(n) \;|\; nextprime(n)}{Num}
+基于 LibTomMath 任意精度整数实现：\code{ifactor} 输出质因数分解乘积（列表格式见 \cmd{ifactors}）；\code{isprime} 做素性检验；\code{nextprime} 返回严格大于 \var{n} 的最小素数（前一个素数见 \cmd{prevprime}）。\\
+\textbf{示例}：\code{ifactor(360)} $\Rightarrow$ \code{2\^{}3*3\^{}2*5}；\code{nextprime(100)} $\Rightarrow$ \code{101}。
+\end{funcdef}
+
+\begin{funcdef}{gcd / lcm}{gcd(a, b, ...) \;|\; lcm(a, b, ...)}{Num}
+计算整数或多项式的最大公约数（GCD）与最小公倍数（LCM），支持列表参数。扩展欧几里得算法见 \cmd{iegcd(a,b)}（整数）与 \cmd{egcd(p,q)}（多项式）。\\
+\textbf{示例}：\code{gcd(48, 180)} $\Rightarrow$ \code{12}；\code{lcm(x\^{}2-1, x\^{}2-2*x+1)} $\Rightarrow$ \code{(x-1)\^{}2*(x+1)}。
+\end{funcdef}
+
+\begin{funcdef}{iquo / irem / powmod}{iquo(a, b) \;|\; irem(a, b) \;|\; powmod(a, n, m)}{Num}
+\code{iquo} 与 \code{irem} 返回整数欧氏除法的商与余数（同时返回见 \cmd{iquorem}）；\code{powmod} 计算大整数模幂 $a^n \bmod m$。\\
+\textbf{示例}：\code{iquo(23, 5)} $\Rightarrow$ \code{4}；\code{irem(23, 5)} $\Rightarrow$ \code{3}；\code{powmod(2, 100, 1000)} $\Rightarrow$ \code{376}。
+\end{funcdef}
+
+\begin{funcdef}{comb / perm / factorial}{comb(n, k) \;|\; perm(n, k) \;|\; factorial(n)}{Num}
+计算二项式系数 $\binom{n}{k}$、排列数 $\frac{n!}{(n-k)!}$ 与阶乘 $n!$（阶乘亦可写作 \code{n!}）。当 $k > n$ 或 $k < 0$ 时 \code{comb} 与 \code{perm} 返回 \code{0}。\\
+\textbf{示例}：\code{comb(10, 3)} $\Rightarrow$ \code{120}；\code{perm(5, 3)} $\Rightarrow$ \code{60}；\code{factorial(6)} $\Rightarrow$ \code{720}。
+\end{funcdef}
+
+\begin{funcdef}{sqrt / surd / abs}{sqrt(x) \;|\; surd(x, n) \;|\; abs(x)}{Num}
+\code{sqrt} 计算平方根；\code{surd(x,n)} 计算实数 $n$ 次方根（当 $x < 0$ 且 $n$ 为奇数时返回实负根，而 \code{x\^{}(1/n)} 返回复主支）；\code{abs} 计算实数绝对值或复数模 $|z|$。\\
+\textbf{示例}：\code{surd(-8, 3)} $\Rightarrow$ \code{-2}；\code{abs(3+4*i)} $\Rightarrow$ \code{5}。
+\end{funcdef}
+
+\begin{funcdef}{floor / ceil / round}{floor(x) \;|\; ceil(x) \;|\; round(x[, digits])}{Num}
+\code{floor} 向下取整 $\lfloor x \rfloor$；\code{ceil} 向上取整 $\lceil x \rceil$；\code{round} 四舍五入至整数或保留 \var{digits} 位小数（负数表示向小数点左侧取整）。\\
+\textbf{示例}：\code{floor(-2.3)} $\Rightarrow$ \code{-3}；\code{ceil(2.1)} $\Rightarrow$ \code{3}；\code{round(pi, 4)} $\Rightarrow$ \code{3.1416}。
+\end{funcdef}
+
+\begin{funcdef}{re / im / conj / arg}{re(z) \;|\; im(z) \;|\; conj(z) \;|\; arg(z)}{Num}
+提取复数 $z = a + bi$ 的实部 $a$、虚部 $b$、共轭复数 $a - bi$ 与辐角 $\arg(z)$（弧度或角度随当前角度制；直角/极坐标互转见 \cmd{polar\_coordinates}、\cmd{rectangular\_coordinates}）。\\
+\textbf{示例}：\code{re(3+4*i)} $\Rightarrow$ \code{3}；\code{im(3+4*i)} $\Rightarrow$ \code{4}；\code{conj(3+4*i)} $\Rightarrow$ \code{3-4*i}；\code{arg(1+i)} $\Rightarrow$ \code{pi/4}。
+\end{funcdef}
+
+\begin{funcdef}{purge}{purge(var)}{Num}
+解除用户自定义变量或函数绑定，将其恢复为自由符号（词法内置命令；亦可在 \key{VARS} 弹窗按 \key{BS} 删除）。\\
+\textbf{示例}：\code{a:=10; purge(a); a+1} $\Rightarrow$ \code{a+1}。
+\end{funcdef}
+
+\section{统计、概率分布、序列与随机数（统计 / \texttt{Stat}，14 项）}
+
+\begin{funcdef}{mean / stddev / variance / median}{mean(L[, W]) \;|\; stddev(L[, W]) \;|\; variance(L[, W]) \;|\; median(L[, W])}{Stat}
+对数据列表 \var{L}（可选权重/频数列表 \var{W}）计算算术平均值、总体标准差（分母 $n$；样本标准差见 \cmd{stddevp}/\cmd{stdDev}）、总体方差与中位数。\\
+\textbf{示例}：\code{mean([2,4,6,8])} $\Rightarrow$ \code{5}；\code{median([1,9,3,7])} $\Rightarrow$ \code{5}。
+\end{funcdef}
+
+\begin{funcdef}{sort / size / min / max}{sort(L) \;|\; size(obj) \;|\; min(L) \;|\; max(L)}{Stat}
+\code{sort} 对列表升序排序（支持传入自定义比较函数）；\code{size} 返回列表长度、字符串字符数或矩阵行数（行列维数见 \cmd{dim}）；\code{min}/\code{max} 返回列表或参数序列中的最小/最大值。\\
+\textbf{示例}：\code{sort([5,1,4,2])} $\Rightarrow$ \code{[1,2,4,5]}；\code{size([10,20,30])} $\Rightarrow$ \code{3}。
+\end{funcdef}
+
+\begin{funcdef}{seq}{seq(expr, var, a, b[, step])}{Stat}
+按步长（默认为 1）生成序列列表 $[f(a), f(a+\text{step}), \dots, f(b)]$。\\
+\textbf{示例}：\code{seq(k\^{}2, k, 1, 5)} $\Rightarrow$ \code{[1, 4, 9, 16, 25]}。
+\end{funcdef}
+
+\begin{funcdef}{binomial}{binomial(n, p, k)}{Stat}
+计算二项分布 $B(n, p)$ 的概率质量函数 $P(X = k) = \binom{n}{k} p^k (1-p)^{n-k}$（累计分布与分位数见 \cmd{binomial\_cdf}、\cmd{binomial\_icdf}）。\\
+\textbf{示例}：\code{binomial(5, 0.5, 2)} $\Rightarrow$ \code{0.3125}。
+\end{funcdef}
+
+\begin{funcdef}{normald / normal\_cdf}{normald(mu, sigma, x) \;|\; normal\_cdf(mu, sigma, x[, y])}{Stat}
+\code{normald} 计算正态分布 $N(\mu, \sigma^2)$ 在 $x$ 处的概率密度（PDF）；\code{normal\_cdf} 计算累计概率 $P(X \le x)$ 或区间概率 $P(x \le X \le y)$（省略 $\mu, \sigma$ 时默认为 $N(0,1)$；分位数见 \cmd{normal\_icdf}）。\\
+\textbf{示例}：\code{normal\_cdf(0, 1, -1, 1)} $\Rightarrow$ \code{0.682689492137}。
+\end{funcdef}
+
+\begin{funcdef}{rand / randint}{rand([n]) \;|\; randint(a, b)}{Stat}
+基于 TinyMT32 伪随机数生成器：\code{rand()} 返回 $[0,1)$ 均匀随机浮点数，\code{rand(n)} 返回 $0\text{..}n-1$ 随机整数；\code{randint(a,b)} 返回闭区间 $[a,b]$ 随机整数（设置随机种子见 \cmd{srand}）。\\
+\textbf{示例}：\code{randint(1, 6)} $\Rightarrow$ 返回闭区间 $[1, 6]$ 内的随机整数。
+\end{funcdef}

@@ -1,0 +1,1410 @@
+% ============================================================================
+% 第 7 章：固件 Giac 词法函数索引与未启用命令清单
+% ============================================================================
+\chapter{固件 Giac 词法函数索引与未启用命令清单}
+
+ExistOS 内置的 Giac 静态词法函数表包含 1,550 个独立词法名称（共 1,551 项，其中 \code{reverse} 在上游表中重复登记一次）：\textbf{1,464 个}已链接实际实现（第 7.1 节按功能分类列出），\textbf{86 个}对应已移除桌面模块的占位命令，调用时返回 \code{"Not available"}（中文界面显示为「此命令未启用」，第 7.2 节列出）。第 1 章给出的词法分析器内置命令（如 \code{expand}、\code{purge}、\code{mod}、\code{ifte}）同样可用。
+
+\section{固件可用 Giac 词法函数分类索引（共 1,464 项）}
+
+同一功能的不同大小写写法（如 \code{acos} 与 \code{ACOS}）或双语别名（如 \code{area} 与 \code{aire}）合并列于同一条目中，括号内为兼容别名。在「程序控制流、列表字符串、RPN 栈运算与交互 I/O」分组中，面向桌面图形界面的交互函数（如 \code{click}、\code{inputform}、\code{getKey}）在 ExistOS 上不弹窗，仅作空操作返回。
+
+\begingroup
+\setlength{\multicolsep}{6pt plus 2pt minus 2pt}
+\setlength{\premulticols}{5\baselineskip}
+\raggedcolumns
+
+\begin{multicols}{3}[\subsection{初等函数、三角、双曲、复数与特殊函数（156 项）}]
+\raggedright\ttfamily\scriptsize\setlength{\parindent}{0pt}\setlength{\parskip}{1.2pt}
+abs\par
+acos \textcolor{exMuted}{(ACOS)}\par
+acosh \textcolor{exMuted}{(ACOSH)}\par
+additionally\par
+ALOG\par
+alog10\par
+and\par
+approx\par
+arg \textcolor{exMuted}{(ARG)}\par
+array\_\allowbreak{}sto\par
+asin \textcolor{exMuted}{(ASIN)}\par
+asinh \textcolor{exMuted}{(ASINH)}\par
+assume\par
+atan \textcolor{exMuted}{(ATAN)}\par
+atanh \textcolor{exMuted}{(ATANH)}\par
+bezout\_\allowbreak{}entiers\par
+calc\_\allowbreak{}mode\par
+ceil\par
+ceiling \textcolor{exMuted}{(CEILING)}\par
+chinrem\par
+Ci\par
+Ci0\par
+comb \textcolor{exMuted}{(COMB)}\par
+conj \textcolor{exMuted}{(CONJ)}\par
+cos \textcolor{exMuted}{(COS)}\par
+cosh \textcolor{exMuted}{(COSH)}\par
+cyclotomic\par
+decrement\par
+Dirac\par
+div\par
+divcrement\par
+divmod\par
+egcd\par
+Ei\par
+Ei0\par
+Ei\_\allowbreak{}f\par
+erf\par
+erfc\par
+erfs\par
+et\par
+Eta\par
+eval\par
+evalf\par
+evalm\par
+exp \textcolor{exMuted}{(EXP)}\par
+factorial\par
+floor \textcolor{exMuted}{(FLOOR)}\par
+fracmod\par
+Gamma\par
+gcd\par
+giac\par
+Heaviside\par
+ichinrem\par
+ichrem\par
+id\par
+iegcd\par
+igamma\_\allowbreak{}exp\par
+igcd\par
+im \textcolor{exMuted}{(IM)}\par
+imag\par
+increment\par
+intDiv\par
+inv\par
+INVERSE\par
+iquo\par
+iquorem\par
+iquosto\par
+iratrecon\par
+irem\par
+iremsto\par
+is\_\allowbreak{}prime\par
+is\_\allowbreak{}pseudoprime\par
+jacobi\_\allowbreak{}symbol\par
+lcm\par
+legendre\_\allowbreak{}symbol\par
+ln \textcolor{exMuted}{(LN)}\par
+lnGamma\_\allowbreak{}minus\par
+log10\par
+max \textcolor{exMuted}{(MAX)}\par
+min \textcolor{exMuted}{(MIN)}\par
+modp\par
+mods\par
+multcrement\par
+multiply\par
+nCr\par
+nextprime\par
+non\par
+nPr\par
+or \textcolor{exMuted}{(ou)}\par
+order\_\allowbreak{}size\par
+perm \textcolor{exMuted}{(PERM)}\par
+powermod\par
+powmod\par
+prevprime\par
+PRINT\par
+printpow\par
+Psi\par
+Psi\_\allowbreak{}minus\_\allowbreak{}ln\par
+quo\par
+quorem\par
+quote \textcolor{exMuted}{(QUOTE)}\par
+rdiv\par
+re \textcolor{exMuted}{(RE)}\par
+real\par
+rem\par
+remain\par
+restart\_\allowbreak{}vars\par
+rm\_\allowbreak{}a\_\allowbreak{}z\par
+rm\_\allowbreak{}all\_\allowbreak{}vars\par
+round \textcolor{exMuted}{(ROUND)}\par
+Si\par
+SiCi\_\allowbreak{}f\par
+SiCi\_\allowbreak{}g\par
+sign \textcolor{exMuted}{(SIGN)}\par
+sin \textcolor{exMuted}{(SIN)}\par
+sinh \textcolor{exMuted}{(SINH)}\par
+smod\par
+sq\par
+sqrt\par
+sto\par
+subst\par
+substituer\par
+table\par
+tan \textcolor{exMuted}{(TAN)}\par
+tanh \textcolor{exMuted}{(TANH)}\par
+unquote\par
+version\par
+Zeta\par
+\end{multicols}
+
+\begin{multicols}{3}[\subsection{微积分、常微分方程、级数与积分变换（50 项）}]
+\raggedright\ttfamily\scriptsize\setlength{\parindent}{0pt}\setlength{\parskip}{1.2pt}
+add\par
+bernoulli\par
+bounded\_\allowbreak{}function\par
+critical\par
+deriver\par
+desolve\par
+developper\par
+developper\_\allowbreak{}transcendant\par
+diff\par
+domain\par
+dsolve\par
+euler\_\allowbreak{}mac\_\allowbreak{}laurin\par
+expexpand\par
+fonction\_\allowbreak{}derivee\par
+fourier\_\allowbreak{}an\par
+fourier\_\allowbreak{}bn\par
+fourier\_\allowbreak{}cn\par
+function\_\allowbreak{}diff\par
+gaussquad\par
+grad\par
+ibpdv\par
+ilaplace\par
+implicit\_\allowbreak{}diff\par
+integrate\par
+integrer\par
+invlaplace\par
+invztrans\par
+Kronecker\par
+laplace\par
+limit\par
+limite\par
+lin\par
+lineariser\par
+lineariser\_\allowbreak{}trigo\par
+lnexpand\par
+odesolve\par
+residue\par
+revert\par
+romberg\par
+series\par
+singular\par
+somme\par
+sum \textcolor{exMuted}{(Sum)}\par
+surd\par
+texpand\par
+tlin\par
+trigexpand\par
+wz\_\allowbreak{}certificate\par
+ztrans\par
+\end{multicols}
+
+\begin{multicols}{3}[\subsection{方程求解、多项式代数、实根隔离与数论（74 项）}]
+\raggedright\ttfamily\scriptsize\setlength{\parindent}{0pt}\setlength{\parskip}{1.2pt}
+abcuv\par
+algsubs\par
+algvar\par
+background\par
+cfsolve\par
+collect\par
+complexroot\par
+crationalroot\par
+debug\_\allowbreak{}infolevel\par
+divis\par
+e2r\par
+eliminate\par
+euler\par
+evala\par
+ezgcd\par
+f2nd\par
+facteurs\_\allowbreak{}premiers\par
+factor\par
+factoriser\par
+factoriser\_\allowbreak{}entier\par
+factors\par
+fft\_\allowbreak{}mult\_\allowbreak{}size\par
+FNROOT\par
+fsolve\par
+fxnd\par
+galoisconj\par
+gbasis\par
+greduce\par
+heap\_\allowbreak{}mult\par
+heugcd\par
+horner\par
+iabcuv\par
+idivis\par
+ifactor\par
+ifactors\par
+in\_\allowbreak{}ideal\par
+ithprime\par
+linsolve\par
+lvar\par
+maple\_\allowbreak{}ifactors\par
+max\_\allowbreak{}algext\par
+min\_\allowbreak{}proba\_\allowbreak{}time\par
+modgcd\par
+modgcd\_\allowbreak{}cachesize\par
+newton\par
+non\_\allowbreak{}recursive\_\allowbreak{}normal\par
+normal\par
+nprimes\par
+pa2b2\par
+partfrac\par
+Phi\par
+poslbdLMQ\par
+posubLMQ\par
+propfrac \textcolor{exMuted}{(propFrac)}\par
+psrgcd\par
+r2e\par
+rationalroot\par
+realproot\par
+realroot\par
+reset\_\allowbreak{}solve\_\allowbreak{}counter\par
+resoudre\par
+resoudre\_\allowbreak{}systeme\_\allowbreak{}lineaire\par
+resultant\par
+rootof\par
+simp2\par
+solve\par
+solve\_\allowbreak{}zero\_\allowbreak{}extremum\par
+step\_\allowbreak{}infolevel\par
+sturm\par
+sturmab\par
+sturmseq\par
+VAS\par
+VAS\_\allowbreak{}positive\par
+\end{multicols}
+
+\begin{multicols}{3}[\subsection{矩阵、向量、线性代数与二次型（66 项）}]
+\raggedright\ttfamily\scriptsize\setlength{\parindent}{0pt}\setlength{\parskip}{1.2pt}
+a2q\par
+basis\par
+blockmatrix\_\allowbreak{}mult\_\allowbreak{}size\par
+cell\par
+cholesky\par
+cross \textcolor{exMuted}{(CROSS)}\par
+crossP\par
+crossproduct\par
+csv2gen\par
+det \textcolor{exMuted}{(DET)}\par
+det\_\allowbreak{}minor\par
+egv\par
+egvl\par
+eigVc\par
+eigVl\par
+gauss\par
+gaussjord\par
+hessenberg\par
+ibasis\par
+IDENMAT\par
+identity\par
+idn\par
+ihermite\par
+image\par
+invd\_\allowbreak{}blocksize\par
+ismith\par
+jordan\par
+ker\par
+kernel\par
+lapack\_\allowbreak{}limit\par
+len\par
+length\par
+lll\par
+lll\_\allowbreak{}reduce\par
+lu\par
+matpow\par
+nops\par
+nullspace\par
+padic\_\allowbreak{}linsolve\par
+pcar\par
+pcar\_\allowbreak{}hessenberg\par
+pcoeff\par
+peval\par
+proot\par
+q2a\par
+qr\par
+randMat\par
+randmatrix\par
+randvector\par
+ranm\par
+ranv\par
+rat\_\allowbreak{}jordan\par
+rat\_\allowbreak{}jordan\_\allowbreak{}block\par
+reduced\_\allowbreak{}conic\par
+reduced\_\allowbreak{}quadric\par
+rref \textcolor{exMuted}{(RREF)}\par
+size\par
+strassen\_\allowbreak{}limit\par
+svd\par
+sylvester\par
+trace\par
+tran\par
+transpose\par
+\end{multicols}
+
+\begin{multicols}{3}[\subsection{概率分布、数理统计与回归分析（129 项）}]
+\raggedright\ttfamily\scriptsize\setlength{\parindent}{0pt}\setlength{\parskip}{1.2pt}
+Airy\_\allowbreak{}Ai\par
+Airy\_\allowbreak{}Bi\par
+BesselI \textcolor{exMuted}{(besselI)}\par
+BesselJ \textcolor{exMuted}{(besselJ)}\par
+BesselK \textcolor{exMuted}{(besselK)}\par
+BesselY \textcolor{exMuted}{(besselY)}\par
+Beta\par
+betad\par
+betad\_\allowbreak{}cdf\par
+betad\_\allowbreak{}icdf\par
+binomial \textcolor{exMuted}{(BINOMIAL)}\par
+binomial\_\allowbreak{}cdf\par
+binomial\_\allowbreak{}icdf\par
+black\par
+blue\par
+cauchy\par
+cauchy\_\allowbreak{}cdf\par
+cauchy\_\allowbreak{}icdf\par
+cauchyd\par
+cauchyd\_\allowbreak{}cdf\par
+cauchyd\_\allowbreak{}icdf\par
+cdf\par
+cdfplot\par
+chisquare\par
+chisquare\_\allowbreak{}cdf\par
+chisquare\_\allowbreak{}icdf\par
+chisquared\par
+chisquared\_\allowbreak{}cdf\par
+chisquared\_\allowbreak{}icdf\par
+chisquaret\par
+cyan\par
+exponential\par
+exponential\_\allowbreak{}cdf\par
+exponential\_\allowbreak{}icdf\par
+exponentiald\par
+exponentiald\_\allowbreak{}cdf\par
+exponentiald\_\allowbreak{}icdf\par
+filled\par
+fisher\par
+fisher\_\allowbreak{}cdf\par
+fisher\_\allowbreak{}icdf\par
+fisherd\par
+fisherd\_\allowbreak{}cdf\par
+fisherd\_\allowbreak{}icdf\par
+gammad\par
+gammad\_\allowbreak{}cdf\par
+gammad\_\allowbreak{}icdf\par
+geometric\par
+geometric\_\allowbreak{}cdf\par
+geometric\_\allowbreak{}icdf\par
+green\par
+harmonic\par
+hidden\_\allowbreak{}name\par
+icdf\par
+kolmogorovd\par
+kolmogorovt\par
+magenta\par
+mgf\par
+moyal\par
+multinomial\par
+negbinomial\par
+negbinomial\_\allowbreak{}cdf\par
+negbinomial\_\allowbreak{}icdf\par
+normal\_\allowbreak{}cdf\par
+normal\_\allowbreak{}icdf\par
+normald \textcolor{exMuted}{(NORMALD)}\par
+normald\_\allowbreak{}cdf\par
+normald\_\allowbreak{}icdf\par
+normalt\par
+plotcdf\par
+poisson \textcolor{exMuted}{(POISSON)}\par
+poisson\_\allowbreak{}cdf\par
+poisson\_\allowbreak{}icdf\par
+polygamma\par
+randbinomial\par
+randchisquare\par
+randchisquared\par
+randexp\par
+randfisher\par
+randfisherd\par
+randgeometric\par
+randmultinomial\par
+randNorm\par
+randnormald\par
+randpoisson\par
+randstudent\par
+randstudentd\par
+red\par
+snedecor\par
+snedecor\_\allowbreak{}cdf\par
+snedecor\_\allowbreak{}icdf\par
+snedecord\par
+snedecord\_\allowbreak{}cdf\par
+snedecord\_\allowbreak{}icdf\par
+student\par
+student\_\allowbreak{}cdf\par
+student\_\allowbreak{}icdf\par
+studentd\par
+studentd\_\allowbreak{}cdf\par
+studentd\_\allowbreak{}icdf\par
+studentt\par
+uniform\par
+uniform\_\allowbreak{}cdf\par
+uniform\_\allowbreak{}icdf\par
+uniformd\par
+uniformd\_\allowbreak{}cdf\par
+uniformd\_\allowbreak{}icdf\par
+UTPC\par
+UTPF\par
+UTPN\par
+UTPT\par
+weibull\par
+weibull\_\allowbreak{}cdf\par
+weibull\_\allowbreak{}icdf\par
+weibulld\par
+weibulld\_\allowbreak{}cdf\par
+weibulld\_\allowbreak{}icdf\par
+white\par
+wilcoxonp\par
+wilcoxons\par
+wilcoxont\par
+yellow\par
+\end{multicols}
+
+\begin{multicols}{3}[\subsection{排列组合与置换群（38 项）}]
+\raggedright\ttfamily\scriptsize\setlength{\parindent}{0pt}\setlength{\parskip}{1.2pt}
+c1oc2\par
+c1op2\par
+curl\par
+cycle2perm\par
+cycleinv\par
+cycles2permu\par
+divergence\par
+groupermu\par
+hadamard\par
+hermite\par
+hessian\par
+hilbert\par
+is\_\allowbreak{}cycle\par
+is\_\allowbreak{}permu\par
+join\par
+laguerre\par
+laplacian\par
+legendre\par
+nextperm\par
+p1oc2\par
+p1op2\par
+perminv\par
+permu2cycles\par
+permu2mat\par
+permuorder\par
+prevperm\par
+randperm\par
+signature\par
+sizes\par
+smith\par
+split\par
+sum\_\allowbreak{}riemann\par
+syst2mat\par
+tchebyshev1\par
+tchebyshev2\par
+trn \textcolor{exMuted}{(TRN)}\par
+vandermonde\par
+\end{multicols}
+
+\begin{multicols}{3}[\subsection{符号替换、综合代数与 Maple / TI-89 兼容函数（477 项）}]
+\raggedright\ttfamily\scriptsize\setlength{\parindent}{0pt}\setlength{\parskip}{1.2pt}
+about\par
+accumulate\_\allowbreak{}head\_\allowbreak{}tail\par
+acos2asin\par
+acos2atan\par
+acot \textcolor{exMuted}{(ACOT)}\par
+acoth\par
+acsc \textcolor{exMuted}{(ACSC)}\par
+add\_\allowbreak{}autosimplify\par
+add\_\allowbreak{}language\par
+adjoint\_\allowbreak{}matrix\par
+animate\par
+animate3d\par
+Archive\par
+arclen \textcolor{exMuted}{(arcLen)}\par
+areaplot\par
+array\par
+asec \textcolor{exMuted}{(ASEC)}\par
+asin2acos\par
+asin2atan\par
+assign\par
+atan2\par
+atan2acos\par
+atan2asin\par
+atrig2ln\par
+augment\par
+avgRC\par
+axis\par
+bar\_\allowbreak{}plot \textcolor{exMuted}{(barplot)}\par
+batons\par
+binprint\par
+bitand\par
+bitor\par
+bitxor\par
+BlockDiagonal\par
+blockmatrix\par
+border\par
+boxwhisker\par
+camembert\par
+canonical\_\allowbreak{}form\par
+caseval\par
+cat\par
+center2interval\par
+cfactor \textcolor{exMuted}{(cFactor)}\par
+changebase\par
+charpoly\par
+chrem\par
+Circle\par
+classes\par
+clear\par
+close\par
+ClrDraw\par
+ClrGraph\par
+ClrIO\par
+coeff\par
+coeffs\par
+col\par
+coldim \textcolor{exMuted}{(colDim)}\par
+colnorm \textcolor{exMuted}{(colNorm, COLNORM)}\par
+colspace\par
+combine\par
+comDenom\par
+companion\par
+compare\par
+complex\par
+confidence\par
+conjugate\_\allowbreak{}gradient\par
+content\par
+convexhull\par
+copy\par
+CopyVar\par
+correlation\par
+cos2sintan\par
+cot \textcolor{exMuted}{(COT)}\par
+coth\par
+count\par
+count\_\allowbreak{}eq\par
+count\_\allowbreak{}inf\par
+count\_\allowbreak{}sup\par
+covariance\par
+covariance\_\allowbreak{}correlation\par
+cp\par
+cpartfrac\par
+csc \textcolor{exMuted}{(CSC)}\par
+csch\par
+csolve \textcolor{exMuted}{(cSolve)}\par
+cumsum \textcolor{exMuted}{(cumSum)}\par
+cumulated\_\allowbreak{}frequencies\par
+curvature\par
+CyclePic\par
+czeros \textcolor{exMuted}{(cZeros)}\par
+dayofweek\par
+degree\par
+DELCOL\par
+delcols\par
+DelFold\par
+DELROW\par
+delrows\par
+deltalist\par
+denom\par
+deSolve\par
+Det\par
+dfc\par
+dfc2f\par
+diag\par
+dim\par
+dir \textcolor{exMuted}{(ls)}\par
+DispG\par
+DispHome\par
+divide\par
+divisors\par
+divpc\par
+dot \textcolor{exMuted}{(DOT)}\par
+dotP\par
+dotprod\par
+draw\_\allowbreak{}arc\par
+draw\_\allowbreak{}circle\par
+draw\_\allowbreak{}filled\_\allowbreak{}arc\par
+draw\_\allowbreak{}filled\_\allowbreak{}circle\par
+draw\_\allowbreak{}line\par
+draw\_\allowbreak{}pixel \textcolor{exMuted}{(set\_\allowbreak{}pixel)}\par
+draw\_\allowbreak{}polygon\par
+draw\_\allowbreak{}rectangle\par
+draw\_\allowbreak{}string\par
+DrawSlp\par
+droit\par
+droite\_\allowbreak{}tangente\par
+dtype\par
+ecart\_\allowbreak{}type\par
+ecart\_\allowbreak{}type\_\allowbreak{}population\par
+eigenvals\par
+eigenvalues\par
+eigenvectors\par
+eigenvects\par
+epsilon2zero\par
+equal2diff\par
+equal2list\par
+evalc\par
+evalfa\par
+even\par
+evolute\par
+exact\par
+Exec\par
+exp2list\par
+exp2pow\par
+exp2trig\par
+expln2trig\par
+exponential\_\allowbreak{}regression\par
+exponential\_\allowbreak{}regression\_\allowbreak{}plot\par
+Factor\par
+factor\_\allowbreak{}xn\par
+factoriser\_\allowbreak{}sur\_\allowbreak{}C\par
+factoriser\_\allowbreak{}xn\par
+fclose\par
+fcoeff\par
+fft\par
+Fill\par
+fill\_\allowbreak{}rect\par
+find\par
+flatten\par
+flatten1\par
+float\par
+float2rational\par
+fMax\par
+fMin\par
+fmod\par
+fopen\par
+format\par
+fPart\par
+fprint\par
+frac\par
+frenet\par
+frequencies\par
+frobenius\_\allowbreak{}norm\par
+froot\par
+gauche\par
+gauss\_\allowbreak{}seidel\_\allowbreak{}linsolve\par
+Gcd\par
+gcdex \textcolor{exMuted}{(Gcdex)}\par
+genpoly\par
+Get\par
+get\_\allowbreak{}pixel\par
+GetCalc\par
+getDenom\par
+GetFold\par
+getNum\par
+getType\par
+ggbalt\par
+ggbsort\par
+gramschmidt\par
+graph\_\allowbreak{}scc\par
+halftan\par
+halftan\_\allowbreak{}hyp2exp\par
+hamdist\par
+hexprint\par
+histogram\par
+hold\par
+hyp2exp\par
+ibpu\par
+icontent\par
+ifft\par
+igcdex\par
+implicitplot3d\par
+Input\par
+InputStr\par
+insert\par
+inString\par
+int \textcolor{exMuted}{(Int)}\par
+interp\par
+interval2center\par
+inverse \textcolor{exMuted}{(Inverse)}\par
+iPart\par
+is\_\allowbreak{}polynomial\par
+isfinite\par
+isinf\par
+isnan\par
+isprime \textcolor{exMuted}{(isPrime)}\par
+jacobi\_\allowbreak{}linsolve\par
+JordanBlock\par
+keydown\par
+l1norm\par
+l2norm\par
+lagrange\par
+lcoeff\par
+ldegree\par
+left\par
+lgcd\par
+lhs\par
+ligne\_\allowbreak{}polygonale\par
+ligne\_\allowbreak{}polygonale\_\allowbreak{}pointee\par
+Line\par
+linear\_\allowbreak{}interpolate\par
+linear\_\allowbreak{}regression\par
+linear\_\allowbreak{}regression\_\allowbreak{}plot\par
+LineHorz\par
+linetan \textcolor{exMuted}{(LineTan)}\par
+LineVert\par
+linfnorm\par
+link2giac\par
+linspace\par
+lis\par
+lis\_\allowbreak{}phrase\par
+list2exp\par
+list2mat\par
+listplot\par
+lncollect\par
+locate\par
+logarithmic\_\allowbreak{}regression\par
+logarithmic\_\allowbreak{}regression\_\allowbreak{}plot\par
+logb\par
+logistic\_\allowbreak{}regression\par
+logistic\_\allowbreak{}regression\_\allowbreak{}plot\par
+lower\par
+LU\par
+makemod\par
+markov\par
+mat2list\par
+matrix\_\allowbreak{}norm\par
+maxnorm\par
+mean\par
+median\par
+mid\par
+mkdir\par
+more\par
+moustache\par
+moyenne\par
+mRow\par
+mRowAdd\par
+mul\par
+mult\_\allowbreak{}c\_\allowbreak{}conjugate\par
+mult\_\allowbreak{}conjugate\par
+multiplier\_\allowbreak{}conjugue\par
+multiplier\_\allowbreak{}conjugue\_\allowbreak{}complexe\par
+ncols\par
+nDeriv\par
+NewFold\par
+newList\par
+newMat\par
+NewPic\par
+nInt\par
+norm\par
+normalize\par
+nrows\par
+nSolve\par
+nuage\_\allowbreak{}points\par
+Nullspace\par
+numer\par
+octprint\par
+odd\par
+open\par
+ord\par
+os\_\allowbreak{}version\par
+osculating\_\allowbreak{}circle\par
+Output\par
+pade\par
+parabolic\_\allowbreak{}interpolate\par
+pivot\par
+plotarea\par
+plotlist\par
+pmin\par
+polar2rectangular\par
+poly2symb\par
+polyEval\par
+polygonplot\par
+polygonscatterplot\par
+polynomial\_\allowbreak{}regression\par
+polynomial\_\allowbreak{}regression\_\allowbreak{}plot\par
+pop\par
+potential\par
+pow2exp\par
+power\_\allowbreak{}regression\par
+power\_\allowbreak{}regression\_\allowbreak{}plot\par
+powexpand\par
+prediction\par
+prediction95\par
+preval\par
+primpart\par
+printf\par
+product\par
+Prompt\par
+ptayl\par
+PtOff\par
+PtOn\par
+PtText\par
+python\_\allowbreak{}list\par
+QR\par
+quantile\par
+quartile1\par
+quartile3\par
+quartiles\par
+Quo\par
+randmarkov\par
+randpoly \textcolor{exMuted}{(randPoly)}\par
+RandSeed\par
+range\par
+rank \textcolor{exMuted}{(Rank, RANK)}\par
+rassembler\_\allowbreak{}trigo\par
+ratnormal\par
+RclPic\par
+readrgb\par
+readwav\par
+rectangular2polar\par
+rectangular2spherical\par
+ref\par
+Rem\par
+remove\_\allowbreak{}language\par
+reorder\par
+resoudre\_\allowbreak{}dans\_\allowbreak{}C\par
+restart\par
+restart\_\allowbreak{}modes\par
+Resultant\par
+reverse \textcolor{exMuted}{(REVERSE)}\par
+reverse\_\allowbreak{}rsolve\par
+revlist\par
+rgb\par
+rhs\par
+right\par
+rm\par
+roots\par
+rotate\par
+row\par
+rowAdd\par
+rowdim \textcolor{exMuted}{(rowDim)}\par
+rownorm \textcolor{exMuted}{(rowNorm, ROWNORM)}\par
+rowspace\par
+rowswap \textcolor{exMuted}{(rowSwap)}\par
+RplcPic\par
+Rref\par
+rsolve\par
+scalar\_\allowbreak{}product\par
+scalarProduct\par
+scatterplot\par
+sec \textcolor{exMuted}{(SEC)}\par
+sech\par
+semi\_\allowbreak{}augment\par
+seq\par
+seqsolve\par
+set\_\allowbreak{}language\par
+shift\par
+shift\_\allowbreak{}phase\par
+show\par
+show\_\allowbreak{}language\par
+simplex\_\allowbreak{}reduce\par
+simplifier\par
+simplify\par
+simult\par
+sin2costan\par
+sin\_\allowbreak{}regression\par
+sin\_\allowbreak{}regression\_\allowbreak{}plot\par
+sincos\par
+sorta \textcolor{exMuted}{(SortA)}\par
+sortd \textcolor{exMuted}{(SortD)}\par
+soundsec\par
+spherical2rectangular\par
+spline\par
+sqrfree\par
+stddev \textcolor{exMuted}{(stdDev)}\par
+stddevp\par
+StoPic\par
+Store\par
+strip\par
+subMat\par
+submatrix\par
+subtype\par
+suppress\par
+swaprow \textcolor{exMuted}{(SWAPROW)}\par
+symb2poly\par
+tabvar\par
+tan2cossin2\par
+tan2sincos\par
+tan2sincos2\par
+taux\_\allowbreak{}accroissement\par
+taylor\par
+tcoeff\par
+tcollect \textcolor{exMuted}{(tCollect)}\par
+tcollectsin\par
+tExpand\par
+textinput\par
+time\par
+total\_\allowbreak{}degree\par
+trig2exp\par
+trigcos\par
+trigsin\par
+trigtan\par
+trunc\par
+truncate \textcolor{exMuted}{(TRUNCATE)}\par
+tsimplify\par
+Unarchiv\par
+unarchive\_\allowbreak{}ti\par
+unitV\par
+upper\par
+valuation\par
+variance\par
+vpotential\par
+writergb\par
+writewav\par
+zeros\par
+zip\par
+ZoomRcl\par
+ZoomSto\par
+$\Delta$LIST\par
+\end{multicols}
+
+\begin{multicols}{3}[\subsection{程序控制流、列表字符串、RPN 栈运算与交互 I/O（258 项）}]
+\raggedright\ttfamily\scriptsize\setlength{\parindent}{0pt}\setlength{\parskip}{1.2pt}
+\%\par
+\%CHANGE\par
+\%TOTAL\par
+.\par
+ABS\par
+ADDCOL\par
+ADDROW\par
+alg\par
+alors\par
+ans \textcolor{exMuted}{(Ans)}\par
+append\par
+apply\par
+ARC\par
+asc\par
+assert\par
+autosimplify\par
+break\par
+breakpoint\par
+cas\_\allowbreak{}setup\par
+cd\par
+Celsius2Fahrenheit\par
+char\par
+choice\par
+CHOOSE\par
+choosebox\par
+chr\par
+click\par
+colswap \textcolor{exMuted}{(colSwap)}\par
+comment\par
+concat \textcolor{exMuted}{(CONCAT)}\par
+cond \textcolor{exMuted}{(COND)}\par
+cont\par
+contains\par
+convert\par
+convertir\par
+de\par
+debug\par
+DEGXRAD\par
+del\par
+DelVar\par
+DISP\par
+DROP\par
+DUP\par
+EDITMAT\par
+EIGENVAL\par
+EIGENVV\par
+entry\par
+eval\_\allowbreak{}level\par
+evalb\par
+execute\par
+EXPM1\par
+EXPORT\par
+expr\par
+extend\par
+Fahrenheit2Celsius\par
+faire\par
+filter\par
+findhelp\par
+fonction\par
+frexp\par
+geo2d\par
+geo3d\par
+get\_\allowbreak{}key \textcolor{exMuted}{(getKey)}\par
+GETKEY\par
+ggb\_\allowbreak{}ang\par
+goto\par
+halt\par
+has\par
+hasard\par
+heapify\par
+heappop\par
+heappush\par
+help\par
+HMSX\par
+hp38\par
+IFTE\par
+indets\par
+index\par
+inferieur\_\allowbreak{}strict\_\allowbreak{}sort\par
+input \textcolor{exMuted}{(saisir, INPUT)}\par
+inputform\par
+insmod\par
+integer\_\allowbreak{}format\par
+interactive\par
+is\_\allowbreak{}included\par
+ISOLATE\par
+ITERATE\par
+javascript\par
+kill\par
+label\par
+ldexp\par
+LINE\par
+LINEAR?\par
+lname\par
+LNP1\par
+LOG\par
+LQ\par
+lsmod\par
+lsq \textcolor{exMuted}{(LSQ)}\par
+makelist \textcolor{exMuted}{(MAKELIST)}\par
+makemat \textcolor{exMuted}{(MAKEMAT)}\par
+makesuite\par
+makevector\par
+MANT\par
+mantissa\par
+map\par
+maple2mupad\par
+maple2xcas\par
+maple\_\allowbreak{}mode\par
+matrix\par
+MAXREAL\par
+member\par
+MINREAL\par
+MINUS\par
+mksa\par
+MOD\par
+monotonic\par
+mpzclass\_\allowbreak{}allowed\par
+MSGBOX\par
+mupad2maple\par
+mupad2xcas\par
+nodisp\par
+nop \textcolor{exMuted}{(Nop, NOP)}\par
+NTHROOT\par
+op\par
+output\par
+OVER\par
+part\par
+pas\par
+Pause\par
+PICK\par
+piecewise \textcolor{exMuted}{(PIECEWISE)}\par
+PIXOFF\par
+PIXON\par
+pointer\par
+POLYCOEF\par
+POLYEVAL\par
+POLYFORM\par
+POLYROOT\par
+PopUp\par
+POS\par
+pour \textcolor{exMuted}{(tantque)}\par
+prepend\par
+print\par
+prog\_\allowbreak{}eval\_\allowbreak{}level\par
+pwd\par
+python\par
+python\_\allowbreak{}compat\par
+QUAD\par
+quest\par
+RADXDEG\par
+ramene\par
+rand\par
+randint\par
+RANDMAT\par
+random \textcolor{exMuted}{(RANDOM)}\par
+randrange\par
+RANDSEED\par
+RCL\par
+read\par
+read16\par
+read32\par
+read\_\allowbreak{}nand\par
+RECT\par
+RECURSE\par
+redim \textcolor{exMuted}{(REDIM)}\par
+regroup\par
+remove\par
+replace \textcolor{exMuted}{(REPLACE)}\par
+rmbreakpoint\par
+rmmod\par
+rmwatch\par
+rpn\par
+sauve\par
+save\_\allowbreak{}history\par
+scale \textcolor{exMuted}{(SCALE)}\par
+scaleadd \textcolor{exMuted}{(SCALEADD)}\par
+schur \textcolor{exMuted}{(SCHUR)}\par
+select\par
+SetFold\par
+shuffle\par
+si\par
+sialorssinon\par
+sinon\par
+SIZE\par
+sleep\par
+sommet\par
+sort \textcolor{exMuted}{(SORT)}\par
+sorted\par
+SPECNORM\par
+SPECRAD\par
+spreadsheet\par
+srand\par
+sst\par
+sst\_\allowbreak{}in\par
+str\par
+string\par
+SUB\par
+SVD\par
+svl \textcolor{exMuted}{(SVL)}\par
+SWAP\par
+swapcol \textcolor{exMuted}{(SWAPCOL)}\par
+tablefunc\par
+tableseq\par
+TAYLOR\par
+testfunc\par
+tests\par
+threads\_\allowbreak{}allowed\par
+throw\par
+TRACE\par
+type\par
+ufactor\par
+unapply\par
+usimplify\par
+VIEWS\par
+WAIT\par
+warn\_\allowbreak{}equal\_\allowbreak{}in\_\allowbreak{}prog\par
+watch\par
+whattype\par
+when\par
+widget\_\allowbreak{}size\par
+with\_\allowbreak{}sqrt\par
+write\par
+write16\par
+write32\par
+xcas\par
+xcas\_\allowbreak{}mode\par
+XHMS\par
+XPON\par
+xyztrange\par
+$\Pi$LIST\par
+$\Sigma$\par
+$\Sigma$LIST\par
+$\partial$\par
+$\int$\par
+\end{multicols}
+
+\begin{multicols}{3}[\subsection{2D 解析几何与绘图对象指令（216 项）}]
+\raggedright\ttfamily\scriptsize\setlength{\parindent}{0pt}\setlength{\parskip}{1.2pt}
+abscissa\par
+affichage \textcolor{exMuted}{(display)}\par
+affix\par
+aire \textcolor{exMuted}{(area)}\par
+altitude \textcolor{exMuted}{(hauteur)}\par
+angle\par
+angleat\par
+angleatraw\par
+animation\par
+arc\par
+archive\par
+areaat\par
+areaatraw\par
+as\_\allowbreak{}function\_\allowbreak{}of\par
+back\par
+barycenter \textcolor{exMuted}{(barycentre)}\par
+bezier \textcolor{exMuted}{(Bezier)}\par
+bisector \textcolor{exMuted}{(bissectrice)}\par
+bitmap\par
+center \textcolor{exMuted}{(centre)}\par
+cercle \textcolor{exMuted}{(circle)}\par
+circonscrit \textcolor{exMuted}{(circumcircle)}\par
+color\par
+conic \textcolor{exMuted}{(conique)}\par
+contourplot\par
+coordinates \textcolor{exMuted}{(coordonnees)}\par
+cote\par
+courbe\_\allowbreak{}parametrique\par
+courbe\_\allowbreak{}polaire\par
+cross\_\allowbreak{}ratio\par
+curve\par
+densityplot\par
+distance\par
+distance2\par
+distanceat\par
+distanceatraw\par
+division\_\allowbreak{}point\par
+DrawFunc\par
+DrawInv\par
+DrawParm\par
+DrawPol\par
+droite \textcolor{exMuted}{(line)}\par
+DrwCtour\par
+element\par
+ellipse\par
+envelope\par
+equation\par
+equilateral\_\allowbreak{}triangle\par
+erase3d\par
+exbisector\par
+excircle\par
+extract\_\allowbreak{}measure\par
+faces\par
+fieldplot\par
+frame\_\allowbreak{}2d\par
+frame\_\allowbreak{}3d\par
+funcplot\par
+Graph\par
+graphe\par
+graphe3d\par
+graphe\_\allowbreak{}suite\par
+grid\_\allowbreak{}paper\par
+half\_\allowbreak{}line\par
+harmonic\_\allowbreak{}conjugate\par
+harmonic\_\allowbreak{}division\par
+head\par
+hexagon\par
+homothetie \textcolor{exMuted}{(homothety)}\par
+hyperbola \textcolor{exMuted}{(hyperbole)}\par
+hyperplan\par
+hypersphere\par
+hypersurface\par
+implicitplot\par
+incircle \textcolor{exMuted}{(inscrit)}\par
+inequationplot\par
+innertln\par
+inter\par
+inter\_\allowbreak{}unique \textcolor{exMuted}{(single\_\allowbreak{}inter)}\par
+interactive\_\allowbreak{}odeplot\par
+interactive\_\allowbreak{}plotode\par
+inversion\par
+is\_\allowbreak{}3dpoint\par
+is\_\allowbreak{}collinear\par
+is\_\allowbreak{}concyclic\par
+is\_\allowbreak{}conjugate\par
+is\_\allowbreak{}coplanar\par
+is\_\allowbreak{}element\par
+is\_\allowbreak{}equilateral\par
+is\_\allowbreak{}harmonic\par
+is\_\allowbreak{}harmonic\_\allowbreak{}circle\_\allowbreak{}bundle\par
+is\_\allowbreak{}harmonic\_\allowbreak{}line\_\allowbreak{}bundle\par
+is\_\allowbreak{}isosceles\par
+is\_\allowbreak{}orthogonal\par
+is\_\allowbreak{}parallel\par
+is\_\allowbreak{}parallelogram\par
+is\_\allowbreak{}perpendicular\par
+is\_\allowbreak{}rectangle\par
+is\_\allowbreak{}rhombus\par
+is\_\allowbreak{}square\par
+isobarycenter\par
+isopolygon\par
+isosceles\_\allowbreak{}triangle\par
+legend\par
+line\_\allowbreak{}inter\par
+line\_\allowbreak{}paper\par
+locus\par
+median\_\allowbreak{}line \textcolor{exMuted}{(mediane)}\par
+mediatrice \textcolor{exMuted}{(perpen\_\allowbreak{}bisector)}\par
+midpoint \textcolor{exMuted}{(milieu)}\par
+odeplot\par
+open\_\allowbreak{}polygon\par
+ordinate \textcolor{exMuted}{(ordonnee)}\par
+orthocenter\par
+orthogonal\par
+Ox\_\allowbreak{}2d\_\allowbreak{}unit\_\allowbreak{}vector\par
+Ox\_\allowbreak{}3d\_\allowbreak{}unit\_\allowbreak{}vector\par
+Oy\_\allowbreak{}2d\_\allowbreak{}unit\_\allowbreak{}vector\par
+Oy\_\allowbreak{}3d\_\allowbreak{}unit\_\allowbreak{}vector\par
+Oz\_\allowbreak{}3d\_\allowbreak{}unit\_\allowbreak{}vector\par
+parabola \textcolor{exMuted}{(parabole)}\par
+parallel\par
+parallelogram\par
+parameq\par
+parameter\par
+paramplot\par
+pente \textcolor{exMuted}{(slope)}\par
+perimeter\par
+perimeterat\par
+perimeteratraw\par
+perpendicular\par
+Pictsize\par
+pixoff\par
+pixon\par
+plot\par
+plot3d\par
+plot\_\allowbreak{}style\par
+plotcontour\par
+plotdensity\par
+plotfield\par
+plotfunc\par
+plotimplicit\par
+plotinequation\par
+plotmatrix\par
+plotode\par
+plotparam\par
+plotpolar\par
+plotseq\par
+pnt\par
+point\par
+point2d\par
+point3d\par
+polar\par
+polar\_\allowbreak{}coordinates\par
+polar\_\allowbreak{}point\par
+polarplot\par
+pole\par
+polygon \textcolor{exMuted}{(polygone)}\par
+powerpc\par
+projection\par
+PxlOff\par
+PxlOn\par
+quadrilateral\par
+radical\_\allowbreak{}axis\par
+radius \textcolor{exMuted}{(rayon)}\par
+reciprocation\par
+rectangle\par
+rectangular\_\allowbreak{}coordinates\par
+reflection\par
+rhombus\par
+right\_\allowbreak{}triangle\par
+rotation\par
+segment\par
+seqplot\par
+similarity \textcolor{exMuted}{(similitude)}\par
+slopeat\par
+slopeatraw\par
+sommets \textcolor{exMuted}{(vertices)}\par
+square\par
+switch\_\allowbreak{}axes\par
+tail\par
+tangent\par
+tangente\par
+translation\par
+triangle\par
+triangle\_\allowbreak{}paper\par
+unarchive\par
+vecteur \textcolor{exMuted}{(vector)}\par
+vertices\_\allowbreak{}abc\par
+vertices\_\allowbreak{}abca\par
+\end{multicols}
+\endgroup
+
+\section{未启用命令清单（86 项占位返回 \texttt{Not available}）}
+
+为控制固件体积，下列 86 个词法名称对应的桌面模块（3D 几何、Logo 海龟绘图、TeX/MathML 导出、四元数/等距变换、PARI 接口与电子表格）未编入固件，调用时统一返回 \code{"Not available"}（中文界面显示为「此命令未启用」）。此外，外部 CoCoA 引擎接口与离线帮助文档查询未启用，多项式理想计算请使用 Giac 内置的 \cmd{gbasis} 与 \cmd{greduce}。
+
+\begin{table}[htbp]
+  \centering
+  \caption{未启用 Giac 词法命令与替代功能}
+  \label{tab:pruned-stubs}
+  \begin{tabularx}{\linewidth}{@{}L{32mm}C{11mm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \tableheaderrow \thcell{所属模块} & \thcell{数量} & \thcell{命令名称与替代方式} \\
+    \midrule
+    \textbf{3D 几何（\texttt{plot3d}）} & 27 & {\raggedright\ttfamily\scriptsize centered\_\allowbreak{}cube, centered\_\allowbreak{}tetrahedron, common\_\allowbreak{}perpendicular, cone, convert3d, cube, cylinder, dodecaedre, dodecahedron, half\_\allowbreak{}cone, icosaedre, icosahedron, is\_\allowbreak{}cospherical, line\_\allowbreak{}segments, octaedre, octahedron, parallelepiped, plan, plane, polyhedron, prism, pyramid, quadric, sphere, tetraedre, tetrahedron, volume}\newline\textcolor{exBlue}{\footnotesize\textit{替代方式}}：三维显式曲面 $z=f(x,y)$ 可使用桌面独立的 3D 绘图（Surface）应用。 \\
+    \rowcolor{exRowAlt}
+    \textbf{Logo 海龟绘图} & 47 & {\raggedright\ttfamily\scriptsize avance, backward, baisse\_\allowbreak{}crayon, cache\_\allowbreak{}tortue, cap, clearscreen, crayon, debut\_\allowbreak{}enregistrement, dessine\_\allowbreak{}tortue, disque, disque\_\allowbreak{}centre, down, ecris, efface, fin\_\allowbreak{}enregistrement, forward, heading, hideturtle, jump, leve\_\allowbreak{}crayon, montre\_\allowbreak{}tortue, pas\_\allowbreak{}de\_\allowbreak{}cote, pd, pencolor, pendown, penup, polygone\_\allowbreak{}rempli, position, pu, rectangle\_\allowbreak{}plein, recule, repete, reset, rond, saute, showturtle, signe, skip, speed, tourne\_\allowbreak{}droite, tourne\_\allowbreak{}gauche, towards, triangle\_\allowbreak{}plein, turtle\_\allowbreak{}stack, up, vers, vitesse\_\allowbreak{}tortue} \\
+    \textbf{TeX / MathML\newline 导出} & 6 & {\raggedright\ttfamily\scriptsize TeX, graph2tex, graph3d2tex, latex, mathml, spread2mathml} \\
+    \rowcolor{exRowAlt}
+    \textbf{四元数 / 等距 / PARI / 电子表格} & 6 & {\raggedright\ttfamily\scriptsize current\_\allowbreak{}sheet, isom, mkisom, pari, pari\_\allowbreak{}unlock, quaternion}\newline\textcolor{exBlue}{\footnotesize\textit{替代方式}}：大整数数论运算由 LibTomMath 配合 \code{ifactor}/\code{powmod}/\code{isprime} 提供；表格数据可使用矩阵/列表编辑器 \code{M1..M9}/\code{L1..L9}。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}

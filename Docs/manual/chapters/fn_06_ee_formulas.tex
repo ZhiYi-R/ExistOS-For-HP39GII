@@ -1,0 +1,412 @@
+% ============================================================================
+% 第 6 章：电子工程 196 条教材公式与求解模板全集
+% ============================================================================
+\chapter{电子工程 196 条教材公式与求解模板全集}
+
+本章收录 ExistOS Calc 内置电子工程公式库的全部 196 条公式、符号模板与物理常数（按 \shiftcombo{F5} 或 Calc 主菜单第 2 项打开）。参数输入支持 SI 工程后缀（\code{T/G/M/k/m/u/n/p/f}）与电工虚数 \code{j}（详见《操作手册》第 7 章）。
+
+表中类型标记含义：\code{EQ} 表示支持正向求值与留空单参数反向求解的方程；\code{EQ+P} 表示额外支持按 \softkey{F3}\;\texttt{绘图} 绘制 2D 特征曲线；\code{CAS} 表示带参数槽的 Giac 符号推导模板；\code{C} 表示物理常数；附带 \code{E24} 表示求解电阻（\code{Ohm}）、电容（\code{F}）或电感（\code{H}）时附注最接近的 E24 标准器件标称值与相对误差。
+
+\section{电路基础与电磁场（邱关源《电路》+ 电磁场）（共 27 条）}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{xltabular}{\linewidth}{@{}C{7mm}L{36mm}C{13mm}L{54mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（符号与单位）} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  1 & \textbf{欧姆定律 V=IR}\newline\textcolor{exMuted}{\scriptsize Ohm's Law V=I*R} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize V=\allowbreak{}I*\allowbreak{}R} & {\scriptsize \texttt{V}(V), \texttt{I}(A), \texttt{R}(Ohm)} \\
+  \rowcolor{exRowAlt}
+  2 & \textbf{电功率 P=VI}\newline\textcolor{exMuted}{\scriptsize Power P=V*I} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize P=\allowbreak{}V*\allowbreak{}I} & {\scriptsize \texttt{P}(W), \texttt{V}(V), \texttt{I}(A)} \\
+  3 & \textbf{电阻功率 V\textasciicircum{}2/R}\newline\textcolor{exMuted}{\scriptsize Power P=V\textasciicircum{}2/R} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize P=\allowbreak{}V\textasciicircum{}2/\allowbreak{}R} & {\scriptsize \texttt{P}(W), \texttt{V}(V), \texttt{R}(Ohm)} \\
+  \rowcolor{exRowAlt}
+  4 & \textbf{焦耳功耗 I\textasciicircum{}2R}\newline\textcolor{exMuted}{\scriptsize Power P=I\textasciicircum{}2*R} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize P=\allowbreak{}I\textasciicircum{}2*\allowbreak{}R} & {\scriptsize \texttt{P}(W), \texttt{I}(A), \texttt{R}(Ohm)} \\
+  5 & \textbf{电阻阻抗并联}\newline\textcolor{exMuted}{\scriptsize Parallel R1 || R2} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize Rp=\allowbreak{}(\allowbreak{}R1*\allowbreak{}R2)\allowbreak{}/\allowbreak{}(\allowbreak{}R1+\allowbreak{}R2)\allowbreak{}} & {\scriptsize \texttt{Rp}(Ohm), \texttt{R1}(Ohm), \texttt{R2}(Ohm)} \\
+  \rowcolor{exRowAlt}
+  6 & \textbf{电阻分压公式}\newline\textcolor{exMuted}{\scriptsize Voltage Divider} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize Vo=\allowbreak{}Vi*\allowbreak{}R2/\allowbreak{}(\allowbreak{}R1+\allowbreak{}R2)\allowbreak{}} & {\scriptsize \texttt{Vo}(V), \texttt{Vi}(V), \texttt{R1}(Ohm), \texttt{R2}(Ohm)} \\
+  7 & \textbf{电阻分流公式}\newline\textcolor{exMuted}{\scriptsize Current Divider} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize I1=\allowbreak{}It*\allowbreak{}R2/\allowbreak{}(\allowbreak{}R1+\allowbreak{}R2)\allowbreak{}} & {\scriptsize \texttt{I1}(A), \texttt{It}(A), \texttt{R1}(Ohm), \texttt{R2}(Ohm)} \\
+  \rowcolor{exRowAlt}
+  8 & \textbf{三角转星形等效}\newline\textcolor{exMuted}{\scriptsize Delta -> Y Transform} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize R1=\allowbreak{}Rb*\allowbreak{}Rc/\allowbreak{}(\allowbreak{}Ra+\allowbreak{}Rb+\allowbreak{}Rc)\allowbreak{}} & {\scriptsize \texttt{R1}(Ohm), \texttt{Ra}(Ohm), \texttt{Rb}(Ohm), \texttt{Rc}(Ohm)} \\
+  9 & \textbf{星形转三角等效}\newline\textcolor{exMuted}{\scriptsize Y -> Delta Transform} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize Ra=\allowbreak{}(\allowbreak{}R1*\allowbreak{}R2+\allowbreak{}R2*\allowbreak{}R3+\allowbreak{}R3*\allowbreak{}R1)\allowbreak{}/\allowbreak{}R1} & {\scriptsize \texttt{Ra}(Ohm), \texttt{R1}(Ohm), \texttt{R2}(Ohm), \texttt{R3}(Ohm)} \\
+  \rowcolor{exRowAlt}
+  10 & \textbf{最大功率传输}\newline\textcolor{exMuted}{\scriptsize Max Power Transfer} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Pm=\allowbreak{}Vth\textasciicircum{}2/\allowbreak{}(\allowbreak{}4*\allowbreak{}Rs)\allowbreak{}} & {\scriptsize \texttt{Pm}(W), \texttt{Vth}(V), \texttt{Rs}(Ohm)} \\
+  11 & \textbf{电容容抗 Xc}\newline\textcolor{exMuted}{\scriptsize Capacitive Reactance} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize Xc=\allowbreak{}1/\allowbreak{}(\allowbreak{}2*\allowbreak{}pi*\allowbreak{}f*\allowbreak{}C)\allowbreak{}} & {\scriptsize \texttt{Xc}(Ohm), \texttt{f}(Hz), \texttt{C}(F)} \\
+  \rowcolor{exRowAlt}
+  12 & \textbf{电感感抗 Xl}\newline\textcolor{exMuted}{\scriptsize Inductive Reactance} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize Xl=\allowbreak{}2*\allowbreak{}pi*\allowbreak{}f*\allowbreak{}L} & {\scriptsize \texttt{Xl}(Ohm), \texttt{f}(Hz), \texttt{L}(H)} \\
+  13 & \textbf{串联RLC总阻抗模}\newline\textcolor{exMuted}{\scriptsize RLC Impedance |Z|} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Z=\allowbreak{}sqrt(\allowbreak{}R\textasciicircum{}2+\allowbreak{}(\allowbreak{}Xl-\allowbreak{}Xc)\allowbreak{}\textasciicircum{}2)\allowbreak{}} & {\scriptsize \texttt{Z}(Ohm), \texttt{R}(Ohm), \texttt{Xl}(Ohm), \texttt{Xc}(Ohm)} \\
+  \rowcolor{exRowAlt}
+  14 & \textbf{RLC阻抗相角}\newline\textcolor{exMuted}{\scriptsize Impedance Phase deg} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize phi=\allowbreak{}atan(\allowbreak{}(\allowbreak{}Xl-\allowbreak{}Xc)\allowbreak{}/\allowbreak{}R)\allowbreak{}*\allowbreak{}180/\allowbreak{}pi} & {\scriptsize \texttt{phi}(deg), \texttt{R}(Ohm), \texttt{Xl}(Ohm), \texttt{Xc}(Ohm)} \\
+  15 & \textbf{电容储能}\newline\textcolor{exMuted}{\scriptsize Capacitor Energy} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize E=\allowbreak{}0.5*\allowbreak{}C*\allowbreak{}V\textasciicircum{}2} & {\scriptsize \texttt{E}(J), \texttt{C}(F), \texttt{V}(V)} \\
+  \rowcolor{exRowAlt}
+  16 & \textbf{电感储能}\newline\textcolor{exMuted}{\scriptsize Inductor Energy} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize E=\allowbreak{}0.5*\allowbreak{}L*\allowbreak{}I\textasciicircum{}2} & {\scriptsize \texttt{E}(J), \texttt{L}(H), \texttt{I}(A)} \\
+  17 & \textbf{RC时间常数}\newline\textcolor{exMuted}{\scriptsize RC Time Constant} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize tau=\allowbreak{}R*\allowbreak{}C} & {\scriptsize \texttt{tau}(s), \texttt{R}(Ohm), \texttt{C}(F)} \\
+  \rowcolor{exRowAlt}
+  18 & \textbf{RL时间常数}\newline\textcolor{exMuted}{\scriptsize RL Time Constant} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize tau=\allowbreak{}L/\allowbreak{}R} & {\scriptsize \texttt{tau}(s), \texttt{L}(H), \texttt{R}(Ohm)} \\
+  19 & \textbf{一阶电路三要素法}\newline\textcolor{exMuted}{\scriptsize 1st-Order 3-Elem} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize y=\allowbreak{}yinf+\allowbreak{}(\allowbreak{}y0-\allowbreak{}yinf)\allowbreak{}*\allowbreak{}exp(\allowbreak{}-\allowbreak{}t/\allowbreak{}tau)\allowbreak{}} & {\scriptsize \texttt{y}, \texttt{y0}(init), \texttt{yinf}(ss), \texttt{tau}(s), \texttt{t}(s)} \\
+  \rowcolor{exRowAlt}
+  20 & \textbf{互感耦合系数k}\newline\textcolor{exMuted}{\scriptsize Mutual Coupling k} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize k=\allowbreak{}M/\allowbreak{}sqrt(\allowbreak{}L1*\allowbreak{}L2)\allowbreak{}} & {\scriptsize \texttt{k}, \texttt{M}(H), \texttt{L1}(H), \texttt{L2}(H)} \\
+  21 & \textbf{理想变压器阻抗折合}\newline\textcolor{exMuted}{\scriptsize Transformer Z Refl} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Zp=\allowbreak{}Zl*\allowbreak{}n\textasciicircum{}2} & {\scriptsize \texttt{Zp}(Ohm), \texttt{Zl}(Ohm), \texttt{n}(N1/N2)} \\
+  \rowcolor{exRowAlt}
+  22 & \textbf{交流有功功率}\newline\textcolor{exMuted}{\scriptsize AC Active Power P} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize P=\allowbreak{}U*\allowbreak{}I*\allowbreak{}cos(\allowbreak{}phi*\allowbreak{}pi/\allowbreak{}180)\allowbreak{}} & {\scriptsize \texttt{P}(W), \texttt{U}(V), \texttt{I}(A), \texttt{phi}(deg)} \\
+  23 & \textbf{对称三相有功功率}\newline\textcolor{exMuted}{\scriptsize 3-Phase Active P} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize P=\allowbreak{}sqrt(\allowbreak{}3)\allowbreak{}*\allowbreak{}Ul*\allowbreak{}Il*\allowbreak{}cos(\allowbreak{}phi*\allowbreak{}pi/\allowbreak{}180)\allowbreak{}} & {\scriptsize \texttt{P}(W), \texttt{Ul}(V), \texttt{Il}(A), \texttt{phi}(deg)} \\
+  \rowcolor{exRowAlt}
+  24 & \textbf{功率因数补偿电容}\newline\textcolor{exMuted}{\scriptsize PF Correction Cap} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize C=\allowbreak{}P*\allowbreak{}(\allowbreak{}tan(\allowbreak{}a1)\allowbreak{}-\allowbreak{}tan(\allowbreak{}a2)\allowbreak{})\allowbreak{}/\allowbreak{}(\allowbreak{}2*\allowbreak{}pi*\allowbreak{}f*\allowbreak{}U\textasciicircum{}2)\allowbreak{}} & {\scriptsize \texttt{C}(F), \texttt{P}(W), \texttt{U}(V), \texttt{a1}(deg), \texttt{a2}(deg)} \\
+  25 & \textbf{平行板电容量}\newline\textcolor{exMuted}{\scriptsize Parallel Plate Cap} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize C=\allowbreak{}eps0*\allowbreak{}er*\allowbreak{}A/\allowbreak{}d} & {\scriptsize \texttt{C}(F), \texttt{er}, \texttt{A}(m2), \texttt{d}(m)} \\
+  \rowcolor{exRowAlt}
+  26 & \textbf{长螺线管电感量}\newline\textcolor{exMuted}{\scriptsize Solenoid Inductance} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize L=\allowbreak{}mu0*\allowbreak{}ur*\allowbreak{}N\textasciicircum{}2*\allowbreak{}A/\allowbreak{}l} & {\scriptsize \texttt{L}(H), \texttt{ur}, \texttt{N}(turns), \texttt{A}(m2), \texttt{l}(m)} \\
+  27 & \textbf{导线电阻计算}\newline\textcolor{exMuted}{\scriptsize Wire Resistance} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize R=\allowbreak{}rho*\allowbreak{}L/\allowbreak{}A} & {\scriptsize \texttt{R}(Ohm), \texttt{rho}(Ohm*m), \texttt{L}(m), \texttt{A}(m2)} \\
+\end{xltabular}
+\endgroup
+
+\section{信号与系统（郑君里 / Oppenheim）（共 24 条）}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{xltabular}{\linewidth}{@{}C{7mm}L{36mm}C{13mm}L{54mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（符号与单位）} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  28 & \textbf{RC一阶阶跃响应}\newline\textcolor{exMuted}{\scriptsize RC Step Response} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ+P}} & {\ttfamily\scriptsize v=\allowbreak{}V0*\allowbreak{}(\allowbreak{}1-\allowbreak{}exp(\allowbreak{}-\allowbreak{}t/\allowbreak{}(\allowbreak{}R*\allowbreak{}C)\allowbreak{})\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{v}(V), \texttt{V0}(V), \texttt{R}(Ohm), \texttt{C}(F), \texttt{t}(s)} \\
+  \rowcolor{exRowAlt}
+  29 & \textbf{RC零输入指数衰减}\newline\textcolor{exMuted}{\scriptsize RC Natural Decay} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize v=\allowbreak{}V0*\allowbreak{}exp(\allowbreak{}-\allowbreak{}t/\allowbreak{}(\allowbreak{}R*\allowbreak{}C)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{v}(V), \texttt{V0}(V), \texttt{R}(Ohm), \texttt{C}(F), \texttt{t}(s)} \\
+  30 & \textbf{RL一阶电流阶跃}\newline\textcolor{exMuted}{\scriptsize RL Current Rise} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ+P}} & {\ttfamily\scriptsize i=\allowbreak{}(\allowbreak{}V0/\allowbreak{}R)\allowbreak{}*\allowbreak{}(\allowbreak{}1-\allowbreak{}exp(\allowbreak{}-\allowbreak{}R*\allowbreak{}t/\allowbreak{}L)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{i}(A), \texttt{V0}(V), \texttt{R}(Ohm), \texttt{L}(H), \texttt{t}(s)} \\
+  \rowcolor{exRowAlt}
+  31 & \textbf{RLC固有角频率w0}\newline\textcolor{exMuted}{\scriptsize RLC Natural Freq w0} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize w0=\allowbreak{}1/\allowbreak{}sqrt(\allowbreak{}L*\allowbreak{}C)\allowbreak{}} & {\scriptsize \texttt{w0}(rad/s), \texttt{L}(H), \texttt{C}(F)} \\
+  32 & \textbf{串联RLC阻尼比}\newline\textcolor{exMuted}{\scriptsize Series RLC Damping} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize z=\allowbreak{}(\allowbreak{}R/\allowbreak{}2)\allowbreak{}*\allowbreak{}sqrt(\allowbreak{}C/\allowbreak{}L)\allowbreak{}} & {\scriptsize \texttt{z}, \texttt{R}(Ohm), \texttt{L}(H), \texttt{C}(F)} \\
+  \rowcolor{exRowAlt}
+  33 & \textbf{并联RLC阻尼比}\newline\textcolor{exMuted}{\scriptsize Parallel RLC Damping} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize z=\allowbreak{}1/\allowbreak{}(\allowbreak{}2*\allowbreak{}R)\allowbreak{}*\allowbreak{}sqrt(\allowbreak{}L/\allowbreak{}C)\allowbreak{}} & {\scriptsize \texttt{z}, \texttt{R}(Ohm), \texttt{L}(H), \texttt{C}(F)} \\
+  34 & \textbf{串联RLC衰减系数}\newline\textcolor{exMuted}{\scriptsize RLC Neper Freq alpha} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize a=\allowbreak{}R/\allowbreak{}(\allowbreak{}2*\allowbreak{}L)\allowbreak{}} & {\scriptsize \texttt{a}(Np/s), \texttt{R}(Ohm), \texttt{L}(H)} \\
+  \rowcolor{exRowAlt}
+  35 & \textbf{串联RLC临界阻尼电阻}\newline\textcolor{exMuted}{\scriptsize Critical Damp R} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize Rc=\allowbreak{}2*\allowbreak{}sqrt(\allowbreak{}L/\allowbreak{}C)\allowbreak{}} & {\scriptsize \texttt{Rc}(Ohm), \texttt{L}(H), \texttt{C}(F)} \\
+  36 & \textbf{周期信号基波角频率}\newline\textcolor{exMuted}{\scriptsize Fundamental Ang w0} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize w0=\allowbreak{}2*\allowbreak{}pi/\allowbreak{}T} & {\scriptsize \texttt{w0}(rad/s), \texttt{T}(s)} \\
+  \rowcolor{exRowAlt}
+  37 & \textbf{矩形脉冲频谱Sa}\newline\textcolor{exMuted}{\scriptsize Rect Pulse Sa(x)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ+P}} & {\ttfamily\scriptsize Y=\allowbreak{}sin(\allowbreak{}pi*\allowbreak{}f*\allowbreak{}tau)\allowbreak{}/\allowbreak{}(\allowbreak{}pi*\allowbreak{}f*\allowbreak{}tau)\allowbreak{}} & {\scriptsize \texttt{Y}, \texttt{f}(Hz), \texttt{tau}(s)} \\
+  38 & \textbf{奈奎斯特采样定理}\newline\textcolor{exMuted}{\scriptsize Nyquist Sampling} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize fs=\allowbreak{}2*\allowbreak{}fmax} & {\scriptsize \texttt{fs}(Hz), \texttt{fmax}(Hz)} \\
+  \rowcolor{exRowAlt}
+  39 & \textbf{电压增益分贝}\newline\textcolor{exMuted}{\scriptsize Voltage Gain (dB)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Gdb=\allowbreak{}20*\allowbreak{}log10(\allowbreak{}Av)\allowbreak{}} & {\scriptsize \texttt{Gdb}(dB), \texttt{Av}(V/V)} \\
+  40 & \textbf{功率增益分贝}\newline\textcolor{exMuted}{\scriptsize Power Gain (dB)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Gdb=\allowbreak{}10*\allowbreak{}log10(\allowbreak{}Ap)\allowbreak{}} & {\scriptsize \texttt{Gdb}(dB), \texttt{Ap}(W/W)} \\
+  \rowcolor{exRowAlt}
+  41 & \textbf{香农信道容量}\newline\textcolor{exMuted}{\scriptsize Shannon Capacity} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize C=\allowbreak{}B*\allowbreak{}ln(\allowbreak{}1+\allowbreak{}SNR)\allowbreak{}/\allowbreak{}ln(\allowbreak{}2)\allowbreak{}} & {\scriptsize \texttt{C}(bps), \texttt{B}(Hz), \texttt{SNR}(lin)} \\
+  42 & \textbf{拉普拉斯正变换}\newline\textcolor{exMuted}{\scriptsize Laplace Transform} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize L\{f(\allowbreak{}t)\allowbreak{}\}=\allowbreak{}laplace(\allowbreak{}f,\allowbreak{}t,\allowbreak{}s)\allowbreak{}} & {\scriptsize \texttt{f(\allowbreak{}t)\allowbreak{}}(expr)} \\
+  \rowcolor{exRowAlt}
+  43 & \textbf{拉普拉斯逆变换}\newline\textcolor{exMuted}{\scriptsize Inverse Laplace} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize L\textasciicircum{}-\allowbreak{}1\{F(\allowbreak{}s)\allowbreak{}\}=\allowbreak{}ilaplace(\allowbreak{}F,\allowbreak{}s,\allowbreak{}t)\allowbreak{}} & {\scriptsize \texttt{F(\allowbreak{}s)\allowbreak{}}(expr)} \\
+  44 & \textbf{部分分式展开}\newline\textcolor{exMuted}{\scriptsize Partial Fractions} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize partfrac(\allowbreak{}F(\allowbreak{}s)\allowbreak{},\allowbreak{}s)\allowbreak{}} & {\scriptsize \texttt{F(\allowbreak{}s)\allowbreak{}}(expr)} \\
+  \rowcolor{exRowAlt}
+  45 & \textbf{傅里叶三角级数系数}\newline\textcolor{exMuted}{\scriptsize Fourier an \& bn} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize [\allowbreak{}an,\allowbreak{}bn]\allowbreak{}=\allowbreak{}fourier(\allowbreak{}f,\allowbreak{}t,\allowbreak{}T,\allowbreak{}n)\allowbreak{}} & {\scriptsize \texttt{f(\allowbreak{}t)\allowbreak{}}(expr), \texttt{T}(per)} \\
+  46 & \textbf{傅里叶复指数系数cn}\newline\textcolor{exMuted}{\scriptsize Fourier Complex cn} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize cn=\allowbreak{}fourier\_\allowbreak{}cn(\allowbreak{}f,\allowbreak{}t,\allowbreak{}T,\allowbreak{}n)\allowbreak{}} & {\scriptsize \texttt{f(\allowbreak{}t)\allowbreak{}}(expr), \texttt{T}(per)} \\
+  \rowcolor{exRowAlt}
+  47 & \textbf{傅里叶变换积分}\newline\textcolor{exMuted}{\scriptsize Fourier Integral} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize F(\allowbreak{}w)\allowbreak{}=\allowbreak{}int(\allowbreak{}f*\allowbreak{}e\textasciicircum{}(\allowbreak{}-\allowbreak{}i*\allowbreak{}w*\allowbreak{}t)\allowbreak{},\allowbreak{}t,\allowbreak{}-\allowbreak{}oo,\allowbreak{}oo)\allowbreak{}} & {\scriptsize \texttt{f(\allowbreak{}t)\allowbreak{}}(expr)} \\
+  48 & \textbf{因果信号卷积积分}\newline\textcolor{exMuted}{\scriptsize Causal Convolution} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize y(\allowbreak{}t)\allowbreak{}=\allowbreak{}int(\allowbreak{}f(\allowbreak{}u)\allowbreak{}*\allowbreak{}g(\allowbreak{}t-\allowbreak{}u)\allowbreak{},\allowbreak{}u,\allowbreak{}0,\allowbreak{}t)\allowbreak{}} & {\scriptsize \texttt{f(\allowbreak{}u)\allowbreak{}}(expr), \texttt{g(\allowbreak{}t-\allowbreak{}u)\allowbreak{}}(expr)} \\
+  \rowcolor{exRowAlt}
+  49 & \textbf{常微分方程求解}\newline\textcolor{exMuted}{\scriptsize ODE Solver (desolve)} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize desolve(\allowbreak{}ode,\allowbreak{}t,\allowbreak{}y)\allowbreak{}} & {\scriptsize \texttt{ode}(eq)} \\
+  50 & \textbf{信号能量积分}\newline\textcolor{exMuted}{\scriptsize Signal Energy} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize E=\allowbreak{}int(\allowbreak{}abs(\allowbreak{}f(\allowbreak{}t)\allowbreak{})\allowbreak{}\textasciicircum{}2,\allowbreak{}t,\allowbreak{}-\allowbreak{}oo,\allowbreak{}oo)\allowbreak{}} & {\scriptsize \texttt{f(\allowbreak{}t)\allowbreak{}}(expr)} \\
+  \rowcolor{exRowAlt}
+  51 & \textbf{群延迟求导定义}\newline\textcolor{exMuted}{\scriptsize Group Delay -dphi/dw} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize tg=\allowbreak{}-\allowbreak{}diff(\allowbreak{}phi(\allowbreak{}w)\allowbreak{},\allowbreak{}w)\allowbreak{}} & {\scriptsize \texttt{phi(\allowbreak{}w)\allowbreak{}}(rad)} \\
+\end{xltabular}
+\endgroup
+
+\section{模拟电子技术（童诗白 / Razavi）（共 33 条）}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{xltabular}{\linewidth}{@{}C{7mm}L{36mm}C{13mm}L{54mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（符号与单位）} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  52 & \textbf{热电压 Vt=kT/q}\newline\textcolor{exMuted}{\scriptsize Thermal Voltage Vt} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Vt=\allowbreak{}kB*\allowbreak{}T/\allowbreak{}q} & {\scriptsize \texttt{Vt}(V), \texttt{T}(K)} \\
+  \rowcolor{exRowAlt}
+  53 & \textbf{二极管肖克利方程}\newline\textcolor{exMuted}{\scriptsize Shockley Diode Eq} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Id=\allowbreak{}Is*\allowbreak{}(\allowbreak{}exp(\allowbreak{}Vd/\allowbreak{}(\allowbreak{}n*\allowbreak{}Vt)\allowbreak{})\allowbreak{}-\allowbreak{}1)\allowbreak{}} & {\scriptsize \texttt{Id}(A), \texttt{Is}(A), \texttt{Vd}(V), \texttt{n}, \texttt{Vt}(V)} \\
+  54 & \textbf{二极管微变电阻rd}\newline\textcolor{exMuted}{\scriptsize Diode Dynamic rd} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize rd=\allowbreak{}n*\allowbreak{}Vt/\allowbreak{}Id} & {\scriptsize \texttt{rd}(Ohm), \texttt{n}, \texttt{Vt}(V), \texttt{Id}(A)} \\
+  \rowcolor{exRowAlt}
+  55 & \textbf{桥式整流平均电压}\newline\textcolor{exMuted}{\scriptsize Bridge Rectifier Vo} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Vo=\allowbreak{}0.9*\allowbreak{}V2} & {\scriptsize \texttt{Vo}(V), \texttt{V2}(Vrms)} \\
+  56 & \textbf{整流电容纹波电压}\newline\textcolor{exMuted}{\scriptsize Filter Cap Ripple} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize dV=\allowbreak{}Il/\allowbreak{}(\allowbreak{}f*\allowbreak{}C)\allowbreak{}} & {\scriptsize \texttt{dV}(Vpp), \texttt{Il}(A), \texttt{f}(Hz), \texttt{C}(F)} \\
+  \rowcolor{exRowAlt}
+  57 & \textbf{稳压管限流电阻}\newline\textcolor{exMuted}{\scriptsize Zener Bias Resistor} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize R=\allowbreak{}(\allowbreak{}Vi-\allowbreak{}Vz)\allowbreak{}/\allowbreak{}(\allowbreak{}Iz+\allowbreak{}Il)\allowbreak{}} & {\scriptsize \texttt{R}(Ohm), \texttt{Vi}(V), \texttt{Vz}(V), \texttt{Iz}(A), \texttt{Il}(A)} \\
+  58 & \textbf{三极管跨导 gm}\newline\textcolor{exMuted}{\scriptsize BJT Transcond gm} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize gm=\allowbreak{}Ic/\allowbreak{}Vt} & {\scriptsize \texttt{gm}(S), \texttt{Ic}(A), \texttt{Vt}(V)} \\
+  \rowcolor{exRowAlt}
+  59 & \textbf{三极管输入电阻r\_pi}\newline\textcolor{exMuted}{\scriptsize BJT Input r\_pi} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize rpi=\allowbreak{}beta/\allowbreak{}gm} & {\scriptsize \texttt{rpi}(Ohm), \texttt{beta}, \texttt{gm}(S)} \\
+  60 & \textbf{三极管输入电阻rbe}\newline\textcolor{exMuted}{\scriptsize BJT rbe (w/ rbb')} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize rbe=\allowbreak{}rbb+\allowbreak{}(\allowbreak{}1+\allowbreak{}beta)\allowbreak{}*\allowbreak{}Vt/\allowbreak{}Ie} & {\scriptsize \texttt{rbe}(Ohm), \texttt{rbb}(Ohm), \texttt{beta}, \texttt{Vt}(V), \texttt{Ie}(A)} \\
+  \rowcolor{exRowAlt}
+  61 & \textbf{三极管输出电阻ro}\newline\textcolor{exMuted}{\scriptsize BJT Early ro} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize ro=\allowbreak{}Va/\allowbreak{}Ic} & {\scriptsize \texttt{ro}(Ohm), \texttt{Va}(V), \texttt{Ic}(A)} \\
+  62 & \textbf{共射放大电压增益}\newline\textcolor{exMuted}{\scriptsize CE Stage Gain Av} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Av=\allowbreak{}-\allowbreak{}gm*\allowbreak{}(\allowbreak{}Rc*\allowbreak{}Rl/\allowbreak{}(\allowbreak{}Rc+\allowbreak{}Rl)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{Av}(V/V), \texttt{gm}(S), \texttt{Rc}(Ohm), \texttt{Rl}(Ohm)} \\
+  \rowcolor{exRowAlt}
+  63 & \textbf{射极跟随器输入电阻}\newline\textcolor{exMuted}{\scriptsize Emitter Follower Ri} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Ri=\allowbreak{}rpi+\allowbreak{}(\allowbreak{}1+\allowbreak{}beta)\allowbreak{}*\allowbreak{}Re} & {\scriptsize \texttt{Ri}(Ohm), \texttt{rpi}(Ohm), \texttt{beta}, \texttt{Re}(Ohm)} \\
+  64 & \textbf{密勒效应等效电容}\newline\textcolor{exMuted}{\scriptsize Miller Capacitance} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Cm=\allowbreak{}Cu*\allowbreak{}(\allowbreak{}1+\allowbreak{}Av)\allowbreak{}} & {\scriptsize \texttt{Cm}(F), \texttt{Cu}(F), \texttt{Av}(|Av|)} \\
+  \rowcolor{exRowAlt}
+  65 & \textbf{晶体管特征频率fT}\newline\textcolor{exMuted}{\scriptsize BJT Transition fT} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize fT=\allowbreak{}gm/\allowbreak{}(\allowbreak{}2*\allowbreak{}pi*\allowbreak{}(\allowbreak{}Cpi+\allowbreak{}Cu)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{fT}(Hz), \texttt{gm}(S), \texttt{Cpi}(F), \texttt{Cu}(F)} \\
+  66 & \textbf{MOS管饱和区电流}\newline\textcolor{exMuted}{\scriptsize MOSFET Sat Current} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Id=\allowbreak{}0.5*\allowbreak{}kn*\allowbreak{}(\allowbreak{}Vgs-\allowbreak{}Vth)\allowbreak{}\textasciicircum{}2} & {\scriptsize \texttt{Id}(A), \texttt{kn}(A/V2), \texttt{Vgs}(V), \texttt{Vth}(V)} \\
+  \rowcolor{exRowAlt}
+  67 & \textbf{MOS管跨导(电流法)}\newline\textcolor{exMuted}{\scriptsize MOSFET gm (Id,kn)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize gm=\allowbreak{}sqrt(\allowbreak{}2*\allowbreak{}kn*\allowbreak{}Id)\allowbreak{}} & {\scriptsize \texttt{gm}(S), \texttt{kn}(A/V2), \texttt{Id}(A)} \\
+  68 & \textbf{MOS管跨导(过驱动法)}\newline\textcolor{exMuted}{\scriptsize MOSFET gm (Id,Vov)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize gm=\allowbreak{}2*\allowbreak{}Id/\allowbreak{}Vov} & {\scriptsize \texttt{gm}(S), \texttt{Id}(A), \texttt{Vov}(V)} \\
+  \rowcolor{exRowAlt}
+  69 & \textbf{反相运放电压增益}\newline\textcolor{exMuted}{\scriptsize Inverting OpAmp} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize Av=\allowbreak{}-\allowbreak{}Rf/\allowbreak{}Rin} & {\scriptsize \texttt{Av}(V/V), \texttt{Rf}(Ohm), \texttt{Rin}(Ohm)} \\
+  70 & \textbf{同相运放电压增益}\newline\textcolor{exMuted}{\scriptsize Non-Inverting OpAmp} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize Av=\allowbreak{}1+\allowbreak{}Rf/\allowbreak{}Rg} & {\scriptsize \texttt{Av}(V/V), \texttt{Rf}(Ohm), \texttt{Rg}(Ohm)} \\
+  \rowcolor{exRowAlt}
+  71 & \textbf{仪表放大器增益}\newline\textcolor{exMuted}{\scriptsize Instrumentation Amp} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize Av=\allowbreak{}(\allowbreak{}1+\allowbreak{}2*\allowbreak{}R1/\allowbreak{}Rg)\allowbreak{}*\allowbreak{}(\allowbreak{}R3/\allowbreak{}R2)\allowbreak{}} & {\scriptsize \texttt{Av}(V/V), \texttt{R1}(Ohm), \texttt{Rg}(Ohm), \texttt{R2}(Ohm), \texttt{R3}(Ohm)} \\
+  72 & \textbf{负反馈闭环增益}\newline\textcolor{exMuted}{\scriptsize Neg Feedback Gain Af} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Af=\allowbreak{}A/\allowbreak{}(\allowbreak{}1+\allowbreak{}A*\allowbreak{}F)\allowbreak{}} & {\scriptsize \texttt{Af}, \texttt{A}(open), \texttt{F}(beta)} \\
+  \rowcolor{exRowAlt}
+  73 & \textbf{运放增益带宽积}\newline\textcolor{exMuted}{\scriptsize OpAmp GBW Bandwidth} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize f3=\allowbreak{}GBW/\allowbreak{}Av} & {\scriptsize \texttt{f3}(Hz), \texttt{GBW}(Hz), \texttt{Av}(V/V)} \\
+  74 & \textbf{压摆率满功率带宽}\newline\textcolor{exMuted}{\scriptsize Slew Rate Full-Pwr} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize fp=\allowbreak{}SR/\allowbreak{}(\allowbreak{}2*\allowbreak{}pi*\allowbreak{}Vp)\allowbreak{}} & {\scriptsize \texttt{fp}(Hz), \texttt{SR}(V/s), \texttt{Vp}(V)} \\
+  \rowcolor{exRowAlt}
+  75 & \textbf{共模抑制比CMRR}\newline\textcolor{exMuted}{\scriptsize CMRR (dB)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize CMRR=\allowbreak{}20*\allowbreak{}log10(\allowbreak{}Ad/\allowbreak{}Ac)\allowbreak{}} & {\scriptsize \texttt{CMRR}(dB), \texttt{Ad}(diff), \texttt{Ac}(cm)} \\
+  76 & \textbf{一阶RC低通滤波}\newline\textcolor{exMuted}{\scriptsize RC 1st Low-Pass} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ+P}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize fc=\allowbreak{}1/\allowbreak{}(\allowbreak{}2*\allowbreak{}pi*\allowbreak{}R*\allowbreak{}C)\allowbreak{}} & {\scriptsize \texttt{fc}(Hz), \texttt{R}(Ohm), \texttt{C}(F)} \\
+  \rowcolor{exRowAlt}
+  77 & \textbf{一阶RC高通滤波}\newline\textcolor{exMuted}{\scriptsize RC 1st High-Pass} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ+P}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize fc=\allowbreak{}1/\allowbreak{}(\allowbreak{}2*\allowbreak{}pi*\allowbreak{}R*\allowbreak{}C)\allowbreak{}} & {\scriptsize \texttt{fc}(Hz), \texttt{R}(Ohm), \texttt{C}(F)} \\
+  78 & \textbf{Sallen-Key二阶低通}\newline\textcolor{exMuted}{\scriptsize Sallen-Key 2nd LPF} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ+P}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize f0=\allowbreak{}1/\allowbreak{}(\allowbreak{}2*\allowbreak{}pi*\allowbreak{}sqrt(\allowbreak{}R1*\allowbreak{}R2*\allowbreak{}C1*\allowbreak{}C2)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{f0}(Hz), \texttt{R1}(Ohm), \texttt{R2}(Ohm), \texttt{C1}(F), \texttt{C2}(F)} \\
+  \rowcolor{exRowAlt}
+  79 & \textbf{Sallen-Key品质因数}\newline\textcolor{exMuted}{\scriptsize Sallen-Key Q Factor} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Q=\allowbreak{}sqrt(\allowbreak{}R1*\allowbreak{}R2*\allowbreak{}C1*\allowbreak{}C2)\allowbreak{}/\allowbreak{}(\allowbreak{}C2*\allowbreak{}(\allowbreak{}R1+\allowbreak{}R2)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{Q}, \texttt{R1}(Ohm), \texttt{R2}(Ohm), \texttt{C1}(F), \texttt{C2}(F)} \\
+  80 & \textbf{文氏电桥振荡频率}\newline\textcolor{exMuted}{\scriptsize Wien Bridge Osc} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize f0=\allowbreak{}1/\allowbreak{}(\allowbreak{}2*\allowbreak{}pi*\allowbreak{}R*\allowbreak{}C)\allowbreak{}} & {\scriptsize \texttt{f0}(Hz), \texttt{R}(Ohm), \texttt{C}(F)} \\
+  \rowcolor{exRowAlt}
+  81 & \textbf{乙类功放最大输出功率}\newline\textcolor{exMuted}{\scriptsize Class-B OCL Max P} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Pom=\allowbreak{}Vcc\textasciicircum{}2/\allowbreak{}(\allowbreak{}2*\allowbreak{}Rl)\allowbreak{}} & {\scriptsize \texttt{Pom}(W), \texttt{Vcc}(V), \texttt{Rl}(Ohm)} \\
+  82 & \textbf{电阻热噪声电压}\newline\textcolor{exMuted}{\scriptsize Thermal Noise Vrms} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Vn=\allowbreak{}sqrt(\allowbreak{}4*\allowbreak{}kB*\allowbreak{}T*\allowbreak{}R*\allowbreak{}B)\allowbreak{}} & {\scriptsize \texttt{Vn}(V), \texttt{T}(K), \texttt{R}(Ohm), \texttt{B}(Hz)} \\
+  \rowcolor{exRowAlt}
+  83 & \textbf{散粒噪声电流}\newline\textcolor{exMuted}{\scriptsize Shot Noise Irms} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize In=\allowbreak{}sqrt(\allowbreak{}2*\allowbreak{}q*\allowbreak{}Id*\allowbreak{}B)\allowbreak{}} & {\scriptsize \texttt{In}(A), \texttt{Id}(A), \texttt{B}(Hz)} \\
+  84 & \textbf{器件结温与热阻}\newline\textcolor{exMuted}{\scriptsize Junction Temp Tj} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Tj=\allowbreak{}Ta+\allowbreak{}P*\allowbreak{}Rja} & {\scriptsize \texttt{Tj}(C), \texttt{Ta}(C), \texttt{P}(W), \texttt{Rja}(C/W)} \\
+\end{xltabular}
+\endgroup
+
+\section{高频电子线路与微波（张肃文 / Pozar）（共 35 条）}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{xltabular}{\linewidth}{@{}C{7mm}L{36mm}C{13mm}L{54mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（符号与单位）} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  85 & \textbf{LC谐振频率f0}\newline\textcolor{exMuted}{\scriptsize LC Resonance Freq} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize f0=\allowbreak{}1/\allowbreak{}(\allowbreak{}2*\allowbreak{}pi*\allowbreak{}sqrt(\allowbreak{}L*\allowbreak{}C)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{f0}(Hz), \texttt{L}(H), \texttt{C}(F)} \\
+  \rowcolor{exRowAlt}
+  86 & \textbf{谐振回路特性阻抗}\newline\textcolor{exMuted}{\scriptsize Tank Char Imped rho} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize rho=\allowbreak{}sqrt(\allowbreak{}L/\allowbreak{}C)\allowbreak{}} & {\scriptsize \texttt{rho}(Ohm), \texttt{L}(H), \texttt{C}(F)} \\
+  87 & \textbf{并联谐振等效阻抗}\newline\textcolor{exMuted}{\scriptsize Parallel Tank Rp} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Rp=\allowbreak{}Q\textasciicircum{}2*\allowbreak{}r} & {\scriptsize \texttt{Rp}(Ohm), \texttt{Q}, \texttt{r}(Ohm)} \\
+  \rowcolor{exRowAlt}
+  88 & \textbf{谐振Q值与3dB带宽}\newline\textcolor{exMuted}{\scriptsize Tank Q \& Bandwidth} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ+P}} & {\ttfamily\scriptsize BW=\allowbreak{}f0/\allowbreak{}Q} & {\scriptsize \texttt{BW}(Hz), \texttt{f0}(Hz), \texttt{Q}} \\
+  89 & \textbf{抽头接入系数折合}\newline\textcolor{exMuted}{\scriptsize Tap Imped Transform} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Rp=\allowbreak{}R/\allowbreak{}p\textasciicircum{}2} & {\scriptsize \texttt{Rp}(Ohm), \texttt{R}(Ohm), \texttt{p}(ratio)} \\
+  \rowcolor{exRowAlt}
+  90 & \textbf{考毕兹串联等效电容}\newline\textcolor{exMuted}{\scriptsize Colpitts Equiv Cap} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize Cs=\allowbreak{}(\allowbreak{}C1*\allowbreak{}C2)\allowbreak{}/\allowbreak{}(\allowbreak{}C1+\allowbreak{}C2)\allowbreak{}} & {\scriptsize \texttt{Cs}(F), \texttt{C1}(F), \texttt{C2}(F)} \\
+  91 & \textbf{L型阻抗匹配Q值}\newline\textcolor{exMuted}{\scriptsize L-Match Network Q} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Q=\allowbreak{}sqrt(\allowbreak{}Rh/\allowbreak{}Rl-\allowbreak{}1)\allowbreak{}} & {\scriptsize \texttt{Q}, \texttt{Rh}(Ohm), \texttt{Rl}(Ohm)} \\
+  \rowcolor{exRowAlt}
+  92 & \textbf{L型匹配串联电抗}\newline\textcolor{exMuted}{\scriptsize L-Match Series Xs} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Xs=\allowbreak{}Q*\allowbreak{}Rl} & {\scriptsize \texttt{Xs}(Ohm), \texttt{Q}, \texttt{Rl}(Ohm)} \\
+  93 & \textbf{L型匹配并联电抗}\newline\textcolor{exMuted}{\scriptsize L-Match Shunt Xp} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Xp=\allowbreak{}Rh/\allowbreak{}Q} & {\scriptsize \texttt{Xp}(Ohm), \texttt{Rh}(Ohm), \texttt{Q}} \\
+  \rowcolor{exRowAlt}
+  94 & \textbf{四分之一波长变换}\newline\textcolor{exMuted}{\scriptsize Quarter-Wave Z0} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Z0=\allowbreak{}sqrt(\allowbreak{}Zs*\allowbreak{}Zl)\allowbreak{}} & {\scriptsize \texttt{Z0}(Ohm), \texttt{Zs}(Ohm), \texttt{Zl}(Ohm)} \\
+  95 & \textbf{介质波导波长}\newline\textcolor{exMuted}{\scriptsize Guided Wavelength} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize lam=\allowbreak{}c0/\allowbreak{}(\allowbreak{}f*\allowbreak{}sqrt(\allowbreak{}er)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{lam}(m), \texttt{f}(Hz), \texttt{er}} \\
+  \rowcolor{exRowAlt}
+  96 & \textbf{电磁波相速 vp}\newline\textcolor{exMuted}{\scriptsize Phase Velocity vp} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize vp=\allowbreak{}c0/\allowbreak{}sqrt(\allowbreak{}er)\allowbreak{}} & {\scriptsize \texttt{vp}(m/s), \texttt{er}} \\
+  97 & \textbf{传输线电长度(度)}\newline\textcolor{exMuted}{\scriptsize Electrical Length} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize th=\allowbreak{}360*\allowbreak{}l/\allowbreak{}lam} & {\scriptsize \texttt{th}(deg), \texttt{l}(m), \texttt{lam}(m)} \\
+  \rowcolor{exRowAlt}
+  98 & \textbf{无耗线特性阻抗}\newline\textcolor{exMuted}{\scriptsize Lossless T-Line Z0} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Z0=\allowbreak{}sqrt(\allowbreak{}L0/\allowbreak{}C0)\allowbreak{}} & {\scriptsize \texttt{Z0}(Ohm), \texttt{L0}(H/m), \texttt{C0}(F/m)} \\
+  99 & \textbf{反射系数Gamma}\newline\textcolor{exMuted}{\scriptsize Reflection Coeff} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize G=\allowbreak{}(\allowbreak{}Zl-\allowbreak{}Z0)\allowbreak{}/\allowbreak{}(\allowbreak{}Zl+\allowbreak{}Z0)\allowbreak{}} & {\scriptsize \texttt{G}, \texttt{Zl}(Ohm), \texttt{Z0}(Ohm)} \\
+  \rowcolor{exRowAlt}
+  100 & \textbf{驻波比VSWR}\newline\textcolor{exMuted}{\scriptsize VSWR from |Gamma|} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize SWR=\allowbreak{}(\allowbreak{}1+\allowbreak{}g)\allowbreak{}/\allowbreak{}(\allowbreak{}1-\allowbreak{}g)\allowbreak{}} & {\scriptsize \texttt{SWR}, \texttt{g}(|G|)} \\
+  101 & \textbf{回波损耗 RL}\newline\textcolor{exMuted}{\scriptsize Return Loss (dB)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize RL=\allowbreak{}-\allowbreak{}20*\allowbreak{}log10(\allowbreak{}g)\allowbreak{}} & {\scriptsize \texttt{RL}(dB), \texttt{g}(|G|)} \\
+  \rowcolor{exRowAlt}
+  102 & \textbf{失配损耗 ML}\newline\textcolor{exMuted}{\scriptsize Mismatch Loss (dB)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize ML=\allowbreak{}-\allowbreak{}10*\allowbreak{}log10(\allowbreak{}1-\allowbreak{}g\textasciicircum{}2)\allowbreak{}} & {\scriptsize \texttt{ML}(dB), \texttt{g}(|G|)} \\
+  103 & \textbf{无耗线输入阻抗Zin}\newline\textcolor{exMuted}{\scriptsize T-Line Input Zin} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Zin=\allowbreak{}Z0*\allowbreak{}(\allowbreak{}Zl+\allowbreak{}i*\allowbreak{}Z0*\allowbreak{}tan(\allowbreak{}2*\allowbreak{}pi*\allowbreak{}l)\allowbreak{})\allowbreak{}/\allowbreak{}(\allowbreak{}Z0+\allowbreak{}i*\allowbreak{}Zl*\allowbreak{}tan(\allowbreak{}2*\allowbreak{}pi*\allowbreak{}l)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{Zin}(Ohm), \texttt{Zl}(Ohm), \texttt{Z0}(Ohm), \texttt{l}(lam)} \\
+  \rowcolor{exRowAlt}
+  104 & \textbf{同轴线特性阻抗}\newline\textcolor{exMuted}{\scriptsize Coax Line Z0} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Z0=\allowbreak{}(\allowbreak{}60/\allowbreak{}sqrt(\allowbreak{}er)\allowbreak{})\allowbreak{}*\allowbreak{}ln(\allowbreak{}D/\allowbreak{}d)\allowbreak{}} & {\scriptsize \texttt{Z0}(Ohm), \texttt{er}, \texttt{D}(mm), \texttt{d}(mm)} \\
+  105 & \textbf{微带线有效介电常数}\newline\textcolor{exMuted}{\scriptsize Microstrip Eff er} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize ee=\allowbreak{}(\allowbreak{}er+\allowbreak{}1)\allowbreak{}/\allowbreak{}2+\allowbreak{}(\allowbreak{}er-\allowbreak{}1)\allowbreak{}/\allowbreak{}(\allowbreak{}2*\allowbreak{}sqrt(\allowbreak{}1+\allowbreak{}12*\allowbreak{}h/\allowbreak{}w)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{ee}, \texttt{er}, \texttt{w}(mm), \texttt{h}(mm)} \\
+  \rowcolor{exRowAlt}
+  106 & \textbf{AM调幅发射效率}\newline\textcolor{exMuted}{\scriptsize AM Modulation Eff} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize eta=\allowbreak{}m\textasciicircum{}2/\allowbreak{}(\allowbreak{}2+\allowbreak{}m\textasciicircum{}2)\allowbreak{}} & {\scriptsize \texttt{eta}, \texttt{m}(idx)} \\
+  107 & \textbf{FM卡森带宽公式}\newline\textcolor{exMuted}{\scriptsize FM Carson Bandwidth} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize BW=\allowbreak{}2*\allowbreak{}(\allowbreak{}df+\allowbreak{}fm)\allowbreak{}} & {\scriptsize \texttt{BW}(Hz), \texttt{df}(Hz), \texttt{fm}(Hz)} \\
+  \rowcolor{exRowAlt}
+  108 & \textbf{FM调频指数mf}\newline\textcolor{exMuted}{\scriptsize FM Modulation Index} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize mf=\allowbreak{}df/\allowbreak{}fm} & {\scriptsize \texttt{mf}, \texttt{df}(Hz), \texttt{fm}(Hz)} \\
+  109 & \textbf{超外差镜像频率}\newline\textcolor{exMuted}{\scriptsize Superhet Image Freq} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize fim=\allowbreak{}frf+\allowbreak{}2*\allowbreak{}fif} & {\scriptsize \texttt{fim}(Hz), \texttt{frf}(Hz), \texttt{fif}(Hz)} \\
+  \rowcolor{exRowAlt}
+  110 & \textbf{三阶交调截点IIP3}\newline\textcolor{exMuted}{\scriptsize Third-Order IIP3} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize IIP3=\allowbreak{}Pin+\allowbreak{}dP/\allowbreak{}2} & {\scriptsize \texttt{IIP3}(dBm), \texttt{Pin}(dBm), \texttt{dP}(dBc)} \\
+  111 & \textbf{自由空间路损FSPL}\newline\textcolor{exMuted}{\scriptsize Free-Space Path Loss} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize L=\allowbreak{}20*\allowbreak{}log10(\allowbreak{}d)\allowbreak{}+\allowbreak{}20*\allowbreak{}log10(\allowbreak{}f)\allowbreak{}-\allowbreak{}147.55} & {\scriptsize \texttt{L}(dB), \texttt{d}(m), \texttt{f}(Hz)} \\
+  \rowcolor{exRowAlt}
+  112 & \textbf{弗里斯链路接收功率}\newline\textcolor{exMuted}{\scriptsize Friis Link Budget} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Pr=\allowbreak{}Pt+\allowbreak{}Gt+\allowbreak{}Gr-\allowbreak{}Lfs} & {\scriptsize \texttt{Pr}(dBm), \texttt{Pt}(dBm), \texttt{Gt}(dBi), \texttt{Gr}(dBi), \texttt{Lfs}(dB)} \\
+  113 & \textbf{天线有效接收口径}\newline\textcolor{exMuted}{\scriptsize Antenna Eff Area Ae} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Ae=\allowbreak{}G*\allowbreak{}lam\textasciicircum{}2/\allowbreak{}(\allowbreak{}4*\allowbreak{}pi)\allowbreak{}} & {\scriptsize \texttt{Ae}(m2), \texttt{G}(lin), \texttt{lam}(m)} \\
+  \rowcolor{exRowAlt}
+  114 & \textbf{级联噪声系数Friis}\newline\textcolor{exMuted}{\scriptsize Friis Noise Factor} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize F=\allowbreak{}F1+\allowbreak{}(\allowbreak{}F2-\allowbreak{}1)\allowbreak{}/\allowbreak{}G1} & {\scriptsize \texttt{F}(lin), \texttt{F1}(lin), \texttt{F2}(lin), \texttt{G1}(lin)} \\
+  115 & \textbf{等效噪声温度Te}\newline\textcolor{exMuted}{\scriptsize Noise Temp Te (K)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Te=\allowbreak{}290*\allowbreak{}(\allowbreak{}10\textasciicircum{}(\allowbreak{}NF/\allowbreak{}10)\allowbreak{}-\allowbreak{}1)\allowbreak{}} & {\scriptsize \texttt{Te}(K), \texttt{NF}(dB)} \\
+  \rowcolor{exRowAlt}
+  116 & \textbf{接收机灵敏度MDS}\newline\textcolor{exMuted}{\scriptsize Rx Sensitivity (dBm)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize S=\allowbreak{}-\allowbreak{}174+\allowbreak{}10*\allowbreak{}log10(\allowbreak{}B)\allowbreak{}+\allowbreak{}NF+\allowbreak{}SNR} & {\scriptsize \texttt{S}(dBm), \texttt{B}(Hz), \texttt{NF}(dB), \texttt{SNR}(dB)} \\
+  117 & \textbf{dBm与功率瓦互转}\newline\textcolor{exMuted}{\scriptsize dBm <-> Power (W)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Pdbm=\allowbreak{}10*\allowbreak{}log10(\allowbreak{}P*\allowbreak{}1000)\allowbreak{}} & {\scriptsize \texttt{Pdbm}(dBm), \texttt{P}(W)} \\
+  \rowcolor{exRowAlt}
+  118 & \textbf{dBm转50欧有效电压}\newline\textcolor{exMuted}{\scriptsize dBm to 50ohm Vrms} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize V=\allowbreak{}sqrt(\allowbreak{}50*\allowbreak{}10\textasciicircum{}(\allowbreak{}(\allowbreak{}P-\allowbreak{}30)\allowbreak{}/\allowbreak{}10)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{V}(Vrms), \texttt{P}(dBm)} \\
+  119 & \textbf{铜导体趋肤深度}\newline\textcolor{exMuted}{\scriptsize Copper Skin Depth} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize d=\allowbreak{}1/\allowbreak{}sqrt(\allowbreak{}pi*\allowbreak{}f*\allowbreak{}mu0*\allowbreak{}sigma)\allowbreak{}} & {\scriptsize \texttt{d}(m), \texttt{f}(Hz)} \\
+\end{xltabular}
+\endgroup
+
+\section{自动控制原理（胡寿松）（共 27 条）}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{xltabular}{\linewidth}{@{}C{7mm}L{36mm}C{13mm}L{54mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（符号与单位）} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  120 & \textbf{一阶系统调节时间2\%}\newline\textcolor{exMuted}{\scriptsize 1st-Order ts (2\%)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize ts=\allowbreak{}4*\allowbreak{}T} & {\scriptsize \texttt{ts}(s), \texttt{T}(s)} \\
+  \rowcolor{exRowAlt}
+  121 & \textbf{一阶系统调节时间5\%}\newline\textcolor{exMuted}{\scriptsize 1st-Order ts (5\%)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize ts=\allowbreak{}3*\allowbreak{}T} & {\scriptsize \texttt{ts}(s), \texttt{T}(s)} \\
+  122 & \textbf{二阶阻尼振荡频率wd}\newline\textcolor{exMuted}{\scriptsize 2nd-Order Damped wd} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ+P}} & {\ttfamily\scriptsize wd=\allowbreak{}wn*\allowbreak{}sqrt(\allowbreak{}1-\allowbreak{}z\textasciicircum{}2)\allowbreak{}} & {\scriptsize \texttt{wd}(rad/s), \texttt{wn}(rad/s), \texttt{z}(zeta)} \\
+  \rowcolor{exRowAlt}
+  123 & \textbf{二阶超调量Mp\%}\newline\textcolor{exMuted}{\scriptsize Overshoot Mp (\%)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Mp=\allowbreak{}100*\allowbreak{}exp(\allowbreak{}-\allowbreak{}pi*\allowbreak{}z/\allowbreak{}sqrt(\allowbreak{}1-\allowbreak{}z\textasciicircum{}2)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{Mp}(\%), \texttt{z}(zeta)} \\
+  124 & \textbf{二阶上升时间tr}\newline\textcolor{exMuted}{\scriptsize Rise Time tr} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize tr=\allowbreak{}(\allowbreak{}pi-\allowbreak{}acos(\allowbreak{}z)\allowbreak{})\allowbreak{}/\allowbreak{}(\allowbreak{}wn*\allowbreak{}sqrt(\allowbreak{}1-\allowbreak{}z\textasciicircum{}2)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{tr}(s), \texttt{wn}(rad/s), \texttt{z}(zeta)} \\
+  \rowcolor{exRowAlt}
+  125 & \textbf{二阶峰值时间tp}\newline\textcolor{exMuted}{\scriptsize Peak Time tp} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize tp=\allowbreak{}pi/\allowbreak{}(\allowbreak{}wn*\allowbreak{}sqrt(\allowbreak{}1-\allowbreak{}z\textasciicircum{}2)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{tp}(s), \texttt{wn}(rad/s), \texttt{z}(zeta)} \\
+  126 & \textbf{二阶调节时间ts(2\%)}\newline\textcolor{exMuted}{\scriptsize Settling Time 2\%} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize ts=\allowbreak{}4/\allowbreak{}(\allowbreak{}z*\allowbreak{}wn)\allowbreak{}} & {\scriptsize \texttt{ts}(s), \texttt{z}(zeta), \texttt{wn}(rad/s)} \\
+  \rowcolor{exRowAlt}
+  127 & \textbf{二阶调节时间ts(5\%)}\newline\textcolor{exMuted}{\scriptsize Settling Time 5\%} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize ts=\allowbreak{}3/\allowbreak{}(\allowbreak{}z*\allowbreak{}wn)\allowbreak{}} & {\scriptsize \texttt{ts}(s), \texttt{z}(zeta), \texttt{wn}(rad/s)} \\
+  128 & \textbf{阶跃稳态误差(Kp)}\newline\textcolor{exMuted}{\scriptsize Step SS Error (Kp)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize ess=\allowbreak{}1/\allowbreak{}(\allowbreak{}1+\allowbreak{}Kp)\allowbreak{}} & {\scriptsize \texttt{ess}, \texttt{Kp}} \\
+  \rowcolor{exRowAlt}
+  129 & \textbf{斜坡稳态误差(Kv)}\newline\textcolor{exMuted}{\scriptsize Ramp SS Error (Kv)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize ess=\allowbreak{}1/\allowbreak{}Kv} & {\scriptsize \texttt{ess}, \texttt{Kv}(1/s)} \\
+  130 & \textbf{抛物线稳态误差(Ka)}\newline\textcolor{exMuted}{\scriptsize Accel SS Error (Ka)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize ess=\allowbreak{}1/\allowbreak{}Ka} & {\scriptsize \texttt{ess}, \texttt{Ka}(1/s2)} \\
+  \rowcolor{exRowAlt}
+  131 & \textbf{根轨迹渐近线交点}\newline\textcolor{exMuted}{\scriptsize Root Locus Centroid} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize sa=\allowbreak{}(\allowbreak{}sp-\allowbreak{}sz)\allowbreak{}/\allowbreak{}d} & {\scriptsize \texttt{sa}, \texttt{sp}(sum p), \texttt{sz}(sum z), \texttt{d}(n-m)} \\
+  132 & \textbf{根轨迹渐近线倾角}\newline\textcolor{exMuted}{\scriptsize Root Locus Angle} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize phi=\allowbreak{}(\allowbreak{}2*\allowbreak{}k+\allowbreak{}1)\allowbreak{}*\allowbreak{}180/\allowbreak{}d} & {\scriptsize \texttt{phi}(deg), \texttt{k}(0,1..), \texttt{d}(n-m)} \\
+  \rowcolor{exRowAlt}
+  133 & \textbf{三阶劳斯稳定临界值}\newline\textcolor{exMuted}{\scriptsize 3rd Routh Crit K} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize a3=\allowbreak{}a1*\allowbreak{}a2/\allowbreak{}a0} & {\scriptsize \texttt{a3}(max), \texttt{a0}(s3), \texttt{a1}(s2), \texttt{a2}(s1)} \\
+  134 & \textbf{二阶谐振频率wr}\newline\textcolor{exMuted}{\scriptsize Resonant Freq wr} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize wr=\allowbreak{}wn*\allowbreak{}sqrt(\allowbreak{}1-\allowbreak{}2*\allowbreak{}z\textasciicircum{}2)\allowbreak{}} & {\scriptsize \texttt{wr}(rad/s), \texttt{wn}(rad/s), \texttt{z}(zeta)} \\
+  \rowcolor{exRowAlt}
+  135 & \textbf{二阶谐振峰值Mr}\newline\textcolor{exMuted}{\scriptsize Resonant Peak Mr} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Mr=\allowbreak{}1/\allowbreak{}(\allowbreak{}2*\allowbreak{}z*\allowbreak{}sqrt(\allowbreak{}1-\allowbreak{}z\textasciicircum{}2)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{Mr}, \texttt{z}(zeta)} \\
+  136 & \textbf{二阶闭环截止带宽wb}\newline\textcolor{exMuted}{\scriptsize Closed-Loop BW wb} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize wb=\allowbreak{}wn*\allowbreak{}sqrt(\allowbreak{}1-\allowbreak{}2*\allowbreak{}z\textasciicircum{}2+\allowbreak{}sqrt(\allowbreak{}4*\allowbreak{}z\textasciicircum{}4-\allowbreak{}4*\allowbreak{}z\textasciicircum{}2+\allowbreak{}2)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{wb}(rad/s), \texttt{wn}(rad/s), \texttt{z}(zeta)} \\
+  \rowcolor{exRowAlt}
+  137 & \textbf{二阶精确相角裕度}\newline\textcolor{exMuted}{\scriptsize 2nd Phase Margin PM} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize PM=\allowbreak{}atan(\allowbreak{}2*\allowbreak{}z/\allowbreak{}sqrt(\allowbreak{}sqrt(\allowbreak{}1+\allowbreak{}4*\allowbreak{}z\textasciicircum{}4)\allowbreak{}-\allowbreak{}2*\allowbreak{}z\textasciicircum{}2)\allowbreak{})\allowbreak{}*\allowbreak{}180/\allowbreak{}pi} & {\scriptsize \texttt{PM}(deg), \texttt{z}(zeta)} \\
+  138 & \textbf{超前校正最大相角}\newline\textcolor{exMuted}{\scriptsize Lead Comp Max Phase} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize pm=\allowbreak{}asin(\allowbreak{}(\allowbreak{}a-\allowbreak{}1)\allowbreak{}/\allowbreak{}(\allowbreak{}a+\allowbreak{}1)\allowbreak{})\allowbreak{}*\allowbreak{}180/\allowbreak{}pi} & {\scriptsize \texttt{pm}(deg), \texttt{a}(alpha)} \\
+  \rowcolor{exRowAlt}
+  139 & \textbf{超前校正中心频率wm}\newline\textcolor{exMuted}{\scriptsize Lead Comp Freq wm} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize wm=\allowbreak{}1/\allowbreak{}(\allowbreak{}T*\allowbreak{}sqrt(\allowbreak{}a)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{wm}(rad/s), \texttt{T}(s), \texttt{a}(alpha)} \\
+  140 & \textbf{超前校正中心增益dB}\newline\textcolor{exMuted}{\scriptsize Lead Gain at wm} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize L=\allowbreak{}10*\allowbreak{}log10(\allowbreak{}a)\allowbreak{}} & {\scriptsize \texttt{L}(dB), \texttt{a}(alpha)} \\
+  \rowcolor{exRowAlt}
+  141 & \textbf{闭环传递函数化简}\newline\textcolor{exMuted}{\scriptsize Closed-Loop G/(1+GH)} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize T(\allowbreak{}s)\allowbreak{}=\allowbreak{}G/\allowbreak{}(\allowbreak{}1+\allowbreak{}G*\allowbreak{}H)\allowbreak{}} & {\scriptsize \texttt{G(\allowbreak{}s)\allowbreak{}}(tf), \texttt{H(\allowbreak{}s)\allowbreak{}}(fb)} \\
+  142 & \textbf{系统零极点求解}\newline\textcolor{exMuted}{\scriptsize Poles / Zeros} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize czeros(\allowbreak{}poly(\allowbreak{}s)\allowbreak{},\allowbreak{}s)\allowbreak{}} & {\scriptsize \texttt{P(\allowbreak{}s)\allowbreak{}}(poly)} \\
+  \rowcolor{exRowAlt}
+  143 & \textbf{PID控制器传递函数}\newline\textcolor{exMuted}{\scriptsize PID Transfer Func} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize C(\allowbreak{}s)\allowbreak{}=\allowbreak{}Kp*\allowbreak{}(\allowbreak{}1+\allowbreak{}1/\allowbreak{}(\allowbreak{}Ti*\allowbreak{}s)\allowbreak{}+\allowbreak{}Td*\allowbreak{}s)\allowbreak{}} & {\scriptsize \texttt{Kp}, \texttt{Ti}(s), \texttt{Td}(s)} \\
+  144 & \textbf{终值定理稳态值}\newline\textcolor{exMuted}{\scriptsize Final Value Theorem} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize y(\allowbreak{}oo)\allowbreak{}=\allowbreak{}limit(\allowbreak{}s*\allowbreak{}Y(\allowbreak{}s)\allowbreak{},\allowbreak{}s,\allowbreak{}0)\allowbreak{}} & {\scriptsize \texttt{Y(\allowbreak{}s)\allowbreak{}}(expr)} \\
+  \rowcolor{exRowAlt}
+  145 & \textbf{初值定理初始值}\newline\textcolor{exMuted}{\scriptsize Initial Value Thm} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize y(\allowbreak{}0+\allowbreak{})\allowbreak{}=\allowbreak{}limit(\allowbreak{}s*\allowbreak{}Y(\allowbreak{}s)\allowbreak{},\allowbreak{}s,\allowbreak{}oo)\allowbreak{}} & {\scriptsize \texttt{Y(\allowbreak{}s)\allowbreak{}}(expr)} \\
+  146 & \textbf{状态空间转传函}\newline\textcolor{exMuted}{\scriptsize State-Space G(s)} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize G(\allowbreak{}s)\allowbreak{}=\allowbreak{}C*\allowbreak{}(\allowbreak{}s*\allowbreak{}I-\allowbreak{}A)\allowbreak{}\textasciicircum{}-\allowbreak{}1*\allowbreak{}B} & {\scriptsize \texttt{A}(mat), \texttt{B}(vec), \texttt{C}(row)} \\
+\end{xltabular}
+\endgroup
+
+\section{数字信号处理（程佩青 / Oppenheim）（共 26 条）}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{xltabular}{\linewidth}{@{}C{7mm}L{36mm}C{13mm}L{54mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（符号与单位）} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  147 & \textbf{采样周期 Ts=1/fs}\newline\textcolor{exMuted}{\scriptsize Sampling Period Ts} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Ts=\allowbreak{}1/\allowbreak{}fs} & {\scriptsize \texttt{Ts}(s), \texttt{fs}(Hz)} \\
+  \rowcolor{exRowAlt}
+  148 & \textbf{FFT频率分辨率df}\newline\textcolor{exMuted}{\scriptsize FFT Freq Resolution} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize df=\allowbreak{}fs/\allowbreak{}N} & {\scriptsize \texttt{df}(Hz), \texttt{fs}(Hz), \texttt{N}(pts)} \\
+  149 & \textbf{FFT观测时间窗长}\newline\textcolor{exMuted}{\scriptsize FFT Record Length} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Tw=\allowbreak{}N/\allowbreak{}fs} & {\scriptsize \texttt{Tw}(s), \texttt{N}(pts), \texttt{fs}(Hz)} \\
+  \rowcolor{exRowAlt}
+  150 & \textbf{数字角频率w}\newline\textcolor{exMuted}{\scriptsize Digital Ang Freq w} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize w=\allowbreak{}2*\allowbreak{}pi*\allowbreak{}f/\allowbreak{}fs} & {\scriptsize \texttt{w}(rad), \texttt{f}(Hz), \texttt{fs}(Hz)} \\
+  151 & \textbf{DFT第k谱线对应频率}\newline\textcolor{exMuted}{\scriptsize DFT Bin k -> Freq} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize f=\allowbreak{}k*\allowbreak{}fs/\allowbreak{}N} & {\scriptsize \texttt{f}(Hz), \texttt{k}(bin), \texttt{fs}(Hz), \texttt{N}(pts)} \\
+  \rowcolor{exRowAlt}
+  152 & \textbf{基2-FFT复数乘法次数}\newline\textcolor{exMuted}{\scriptsize Radix-2 FFT Mults} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize M=\allowbreak{}(\allowbreak{}N/\allowbreak{}2)\allowbreak{}*\allowbreak{}ln(\allowbreak{}N)\allowbreak{}/\allowbreak{}ln(\allowbreak{}2)\allowbreak{}} & {\scriptsize \texttt{M}(ops), \texttt{N}(pts)} \\
+  153 & \textbf{线性卷积无混叠长度}\newline\textcolor{exMuted}{\scriptsize Linear Conv Length} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize L=\allowbreak{}N1+\allowbreak{}N2-\allowbreak{}1} & {\scriptsize \texttt{L}(pts), \texttt{N1}(len), \texttt{N2}(len)} \\
+  \rowcolor{exRowAlt}
+  154 & \textbf{ADC量化信噪比SQNR}\newline\textcolor{exMuted}{\scriptsize ADC SQNR \& ENOB} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize SNR=\allowbreak{}6.02*\allowbreak{}N+\allowbreak{}1.76} & {\scriptsize \texttt{SNR}(dB), \texttt{N}(bits)} \\
+  155 & \textbf{过采样信噪比增益}\newline\textcolor{exMuted}{\scriptsize Oversampling Gain} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize dSNR=\allowbreak{}10*\allowbreak{}log10(\allowbreak{}OSR)\allowbreak{}} & {\scriptsize \texttt{dSNR}(dB), \texttt{OSR}(ratio)} \\
+  \rowcolor{exRowAlt}
+  156 & \textbf{ADC量化步长LSB}\newline\textcolor{exMuted}{\scriptsize ADC LSB Step Size} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Q=\allowbreak{}Vref/\allowbreak{}2\textasciicircum{}N} & {\scriptsize \texttt{Q}(V), \texttt{Vref}(V), \texttt{N}(bits)} \\
+  157 & \textbf{均匀量化噪声均方根}\newline\textcolor{exMuted}{\scriptsize Quant Noise RMS} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize erms=\allowbreak{}Q/\allowbreak{}sqrt(\allowbreak{}12)\allowbreak{}} & {\scriptsize \texttt{erms}(V), \texttt{Q}(V)} \\
+  \rowcolor{exRowAlt}
+  158 & \textbf{时钟抖动极限信噪比}\newline\textcolor{exMuted}{\scriptsize Clock Jitter SNR} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize SNR=\allowbreak{}-\allowbreak{}20*\allowbreak{}log10(\allowbreak{}2*\allowbreak{}pi*\allowbreak{}fin*\allowbreak{}tj)\allowbreak{}} & {\scriptsize \texttt{SNR}(dB), \texttt{fin}(Hz), \texttt{tj}(s)} \\
+  159 & \textbf{双线性频率预畸变}\newline\textcolor{exMuted}{\scriptsize Bilinear Prewarp} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize W=\allowbreak{}(\allowbreak{}2/\allowbreak{}T)\allowbreak{}*\allowbreak{}tan(\allowbreak{}w/\allowbreak{}2)\allowbreak{}} & {\scriptsize \texttt{W}(rad/s), \texttt{T}(s), \texttt{w}(rad)} \\
+  \rowcolor{exRowAlt}
+  160 & \textbf{巴特沃斯低通阶数}\newline\textcolor{exMuted}{\scriptsize Butterworth Order N} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize N=\allowbreak{}log10(\allowbreak{}(\allowbreak{}10\textasciicircum{}(\allowbreak{}0.1*\allowbreak{}As)\allowbreak{}-\allowbreak{}1)\allowbreak{}/\allowbreak{}(\allowbreak{}10\textasciicircum{}(\allowbreak{}0.1*\allowbreak{}Ap)\allowbreak{}-\allowbreak{}1)\allowbreak{})\allowbreak{}/\allowbreak{}(\allowbreak{}2*\allowbreak{}log10(\allowbreak{}ws/\allowbreak{}wp)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{N}(ord), \texttt{Ap}(dB), \texttt{As}(dB), \texttt{wp}(Hz), \texttt{ws}(Hz)} \\
+  161 & \textbf{巴特沃斯幅频响应}\newline\textcolor{exMuted}{\scriptsize Butterworth |H| dB} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ+P}} & {\ttfamily\scriptsize GdB=\allowbreak{}-\allowbreak{}10*\allowbreak{}log10(\allowbreak{}1+\allowbreak{}(\allowbreak{}f/\allowbreak{}fc)\allowbreak{}\textasciicircum{}(\allowbreak{}2*\allowbreak{}N)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{GdB}(dB), \texttt{f}(Hz), \texttt{fc}(Hz), \texttt{N}(ord)} \\
+  \rowcolor{exRowAlt}
+  162 & \textbf{FIR线性相位群延迟}\newline\textcolor{exMuted}{\scriptsize FIR Group Delay} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize gd=\allowbreak{}(\allowbreak{}N-\allowbreak{}1)\allowbreak{}/\allowbreak{}(\allowbreak{}2*\allowbreak{}fs)\allowbreak{}} & {\scriptsize \texttt{gd}(s), \texttt{N}(taps), \texttt{fs}(Hz)} \\
+  163 & \textbf{汉明窗FIR阶数估算}\newline\textcolor{exMuted}{\scriptsize Hamming Window N} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize N=\allowbreak{}6.6*\allowbreak{}pi/\allowbreak{}dw} & {\scriptsize \texttt{N}(taps), \texttt{dw}(rad)} \\
+  \rowcolor{exRowAlt}
+  164 & \textbf{布莱克曼窗FIR阶数}\newline\textcolor{exMuted}{\scriptsize Blackman Window N} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize N=\allowbreak{}11*\allowbreak{}pi/\allowbreak{}dw} & {\scriptsize \texttt{N}(taps), \texttt{dw}(rad)} \\
+  165 & \textbf{Kaiser窗阶数估算}\newline\textcolor{exMuted}{\scriptsize Kaiser Filter Order} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize N=\allowbreak{}(\allowbreak{}As-\allowbreak{}7.95)\allowbreak{}/\allowbreak{}(\allowbreak{}2.285*\allowbreak{}dw)\allowbreak{}} & {\scriptsize \texttt{N}(ord), \texttt{As}(dB), \texttt{dw}(rad)} \\
+  \rowcolor{exRowAlt}
+  166 & \textbf{Kaiser窗形状参数}\newline\textcolor{exMuted}{\scriptsize Kaiser Beta (As>50)} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize b=\allowbreak{}0.1102*\allowbreak{}(\allowbreak{}As-\allowbreak{}8.7)\allowbreak{}} & {\scriptsize \texttt{b}(beta), \texttt{As}(dB)} \\
+  167 & \textbf{Z正变换}\newline\textcolor{exMuted}{\scriptsize Z-Transform} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize Z\{x[\allowbreak{}n]\allowbreak{}\}=\allowbreak{}ztrans(\allowbreak{}x,\allowbreak{}n,\allowbreak{}z)\allowbreak{}} & {\scriptsize \texttt{x[\allowbreak{}n]\allowbreak{}}(seq)} \\
+  \rowcolor{exRowAlt}
+  168 & \textbf{逆Z变换}\newline\textcolor{exMuted}{\scriptsize Inverse Z-Transform} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize Z\textasciicircum{}-\allowbreak{}1\{X(\allowbreak{}z)\allowbreak{}\}=\allowbreak{}invztrans(\allowbreak{}X,\allowbreak{}z,\allowbreak{}n)\allowbreak{}} & {\scriptsize \texttt{X(\allowbreak{}z)\allowbreak{}}(expr)} \\
+  169 & \textbf{差分方程求解}\newline\textcolor{exMuted}{\scriptsize Diff Eq (rsolve)} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize rsolve(\allowbreak{}rec,\allowbreak{}u(\allowbreak{}n)\allowbreak{},\allowbreak{}init)\allowbreak{}} & {\scriptsize \texttt{rec}(eq), \texttt{init}(ic)} \\
+  \rowcolor{exRowAlt}
+  170 & \textbf{快速傅里叶FFT}\newline\textcolor{exMuted}{\scriptsize Radix-2 FFT} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize X[\allowbreak{}k]\allowbreak{}=\allowbreak{}fft(\allowbreak{}[\allowbreak{}x0,\allowbreak{}x1,\allowbreak{}...]\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{x}(list)} \\
+  171 & \textbf{快速逆傅里叶IFFT}\newline\textcolor{exMuted}{\scriptsize Radix-2 IFFT} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize x[\allowbreak{}n]\allowbreak{}=\allowbreak{}ifft(\allowbreak{}[\allowbreak{}X0,\allowbreak{}X1,\allowbreak{}...]\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{X}(list)} \\
+  \rowcolor{exRowAlt}
+  172 & \textbf{双线性变换代数替换}\newline\textcolor{exMuted}{\scriptsize Bilinear s -> z Sub} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize H(\allowbreak{}z)\allowbreak{}=\allowbreak{}H(\allowbreak{}(\allowbreak{}2/\allowbreak{}T)\allowbreak{}*\allowbreak{}(\allowbreak{}z-\allowbreak{}1)\allowbreak{}/\allowbreak{}(\allowbreak{}z+\allowbreak{}1)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{H(\allowbreak{}s)\allowbreak{}}(tf), \texttt{T}(s)} \\
+\end{xltabular}
+\endgroup
+
+\section{开关电源、数字电路、相量与物理常数（共 24 条）}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{xltabular}{\linewidth}{@{}C{7mm}L{36mm}C{13mm}L{54mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（符号与单位）} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{\#} & \thcell{名称（中 / 英）} & \thcell{类型} & \thcell{公式 / 模板表达式} & \thcell{参数（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  173 & \textbf{Buck降压占空比}\newline\textcolor{exMuted}{\scriptsize Buck Duty Cycle} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize D=\allowbreak{}Vo/\allowbreak{}Vi} & {\scriptsize \texttt{D}, \texttt{Vo}(V), \texttt{Vi}(V)} \\
+  \rowcolor{exRowAlt}
+  174 & \textbf{Buck纹波电感L}\newline\textcolor{exMuted}{\scriptsize Buck Ripple Inductor} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize L=\allowbreak{}Vo*\allowbreak{}(\allowbreak{}1-\allowbreak{}Vo/\allowbreak{}Vi)\allowbreak{}/\allowbreak{}(\allowbreak{}fsw*\allowbreak{}dI)\allowbreak{}} & {\scriptsize \texttt{L}(H), \texttt{Vo}(V), \texttt{Vi}(V), \texttt{fsw}(Hz), \texttt{dI}(A)} \\
+  175 & \textbf{Buck输出电容纹波}\newline\textcolor{exMuted}{\scriptsize Buck Output Ripple} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize dV=\allowbreak{}dI/\allowbreak{}(\allowbreak{}8*\allowbreak{}fsw*\allowbreak{}C)\allowbreak{}} & {\scriptsize \texttt{dV}(Vpp), \texttt{dI}(A), \texttt{fsw}(Hz), \texttt{C}(F)} \\
+  \rowcolor{exRowAlt}
+  176 & \textbf{Boost升压占空比}\newline\textcolor{exMuted}{\scriptsize Boost Duty Cycle} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize D=\allowbreak{}1-\allowbreak{}Vi/\allowbreak{}Vo} & {\scriptsize \texttt{D}, \texttt{Vi}(V), \texttt{Vo}(V)} \\
+  177 & \textbf{Boost纹波电感L}\newline\textcolor{exMuted}{\scriptsize Boost Ripple Inductor} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize L=\allowbreak{}Vi*\allowbreak{}(\allowbreak{}1-\allowbreak{}Vi/\allowbreak{}Vo)\allowbreak{}/\allowbreak{}(\allowbreak{}fsw*\allowbreak{}dI)\allowbreak{}} & {\scriptsize \texttt{L}(H), \texttt{Vi}(V), \texttt{Vo}(V), \texttt{fsw}(Hz), \texttt{dI}(A)} \\
+  \rowcolor{exRowAlt}
+  178 & \textbf{升降压输出电压}\newline\textcolor{exMuted}{\scriptsize Buck-Boost Output} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Vo=\allowbreak{}Vi*\allowbreak{}D/\allowbreak{}(\allowbreak{}1-\allowbreak{}D)\allowbreak{}} & {\scriptsize \texttt{Vo}(V), \texttt{Vi}(V), \texttt{D}} \\
+  179 & \textbf{LDO线性稳压功耗}\newline\textcolor{exMuted}{\scriptsize LDO Power Loss} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize P=\allowbreak{}(\allowbreak{}Vi-\allowbreak{}Vo)\allowbreak{}*\allowbreak{}Io} & {\scriptsize \texttt{P}(W), \texttt{Vi}(V), \texttt{Vo}(V), \texttt{Io}(A)} \\
+  \rowcolor{exRowAlt}
+  180 & \textbf{MOS管开关损耗}\newline\textcolor{exMuted}{\scriptsize MOSFET Switch Loss} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize Psw=\allowbreak{}0.5*\allowbreak{}Vds*\allowbreak{}Id*\allowbreak{}tsw*\allowbreak{}fsw} & {\scriptsize \texttt{Psw}(W), \texttt{Vds}(V), \texttt{Id}(A), \texttt{tsw}(tr+tf), \texttt{fsw}(Hz)} \\
+  181 & \textbf{555多谐振荡频率}\newline\textcolor{exMuted}{\scriptsize 555 Astable Freq} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize f=\allowbreak{}1.4427/\allowbreak{}(\allowbreak{}(\allowbreak{}R1+\allowbreak{}2*\allowbreak{}R2)\allowbreak{}*\allowbreak{}C)\allowbreak{}} & {\scriptsize \texttt{f}(Hz), \texttt{R1}(Ohm), \texttt{R2}(Ohm), \texttt{C}(F)} \\
+  \rowcolor{exRowAlt}
+  182 & \textbf{555多谐占空比}\newline\textcolor{exMuted}{\scriptsize 555 Astable Duty} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize D=\allowbreak{}(\allowbreak{}R1+\allowbreak{}R2)\allowbreak{}/\allowbreak{}(\allowbreak{}R1+\allowbreak{}2*\allowbreak{}R2)\allowbreak{}} & {\scriptsize \texttt{D}, \texttt{R1}(Ohm), \texttt{R2}(Ohm)} \\
+  183 & \textbf{555单稳态脉宽}\newline\textcolor{exMuted}{\scriptsize 555 Monostable tw} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize tw=\allowbreak{}1.0986*\allowbreak{}R*\allowbreak{}C} & {\scriptsize \texttt{tw}(s), \texttt{R}(Ohm), \texttt{C}(F)} \\
+  \rowcolor{exRowAlt}
+  184 & \textbf{CMOS数字动态功耗}\newline\textcolor{exMuted}{\scriptsize CMOS Dynamic Power} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize P=\allowbreak{}Cl*\allowbreak{}Vdd\textasciicircum{}2*\allowbreak{}f} & {\scriptsize \texttt{P}(W), \texttt{Cl}(F), \texttt{Vdd}(V), \texttt{f}(Hz)} \\
+  185 & \textbf{上升时间与信号带宽}\newline\textcolor{exMuted}{\scriptsize Rise Time <-> BW} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}} & {\ttfamily\scriptsize BW=\allowbreak{}0.35/\allowbreak{}tr} & {\scriptsize \texttt{BW}(Hz), \texttt{tr}(s)} \\
+  \rowcolor{exRowAlt}
+  186 & \textbf{LED限流电阻计算}\newline\textcolor{exMuted}{\scriptsize LED Series Resistor} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize R=\allowbreak{}(\allowbreak{}Vcc-\allowbreak{}Vf)\allowbreak{}/\allowbreak{}If} & {\scriptsize \texttt{R}(Ohm), \texttt{Vcc}(V), \texttt{Vf}(V), \texttt{If}(A)} \\
+  187 & \textbf{RC上电复位延迟时间}\newline\textcolor{exMuted}{\scriptsize RC Reset Delay} & \makecell[tc]{\sffamily\scriptsize\textbf{EQ}\\[-2pt]\sffamily\tiny\textcolor{exBlue}{E24}} & {\ttfamily\scriptsize t=\allowbreak{}R*\allowbreak{}C*\allowbreak{}ln(\allowbreak{}Vcc/\allowbreak{}(\allowbreak{}Vcc-\allowbreak{}Vth)\allowbreak{})\allowbreak{}} & {\scriptsize \texttt{t}(s), \texttt{R}(Ohm), \texttt{C}(F), \texttt{Vcc}(V), \texttt{Vth}(V)} \\
+  \rowcolor{exRowAlt}
+  188 & \textbf{相量极坐标转直角}\newline\textcolor{exMuted}{\scriptsize Polar -> Rect (a+bi)} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize r*\allowbreak{}exp(\allowbreak{}i*\allowbreak{}deg*\allowbreak{}pi/\allowbreak{}180)\allowbreak{}} & {\scriptsize \texttt{r}(mag), \texttt{deg}(deg)} \\
+  189 & \textbf{复数直角转极坐标}\newline\textcolor{exMuted}{\scriptsize Rect -> Polar [|z|,deg]} & \makecell[tc]{\sffamily\scriptsize\textbf{CAS}} & {\ttfamily\scriptsize [\allowbreak{}abs(\allowbreak{}z)\allowbreak{},\allowbreak{}arg(\allowbreak{}z)\allowbreak{}*\allowbreak{}180/\allowbreak{}pi]\allowbreak{}} & {\scriptsize \texttt{z}(cplx)} \\
+  \rowcolor{exRowAlt}
+  190 & \textbf{玻尔兹曼常数kB}\newline\textcolor{exMuted}{\scriptsize Boltzmann kB (J/K)} & \makecell[tc]{\sffamily\scriptsize\textbf{C}} & {\ttfamily\scriptsize kB=\allowbreak{}1.380649e-\allowbreak{}23} & {\scriptsize ---} \\
+  191 & \textbf{基本电荷q}\newline\textcolor{exMuted}{\scriptsize Electron Charge q} & \makecell[tc]{\sffamily\scriptsize\textbf{C}} & {\ttfamily\scriptsize q=\allowbreak{}1.602176634e-\allowbreak{}19} & {\scriptsize ---} \\
+  \rowcolor{exRowAlt}
+  192 & \textbf{真空光速c0}\newline\textcolor{exMuted}{\scriptsize Speed of Light c0} & \makecell[tc]{\sffamily\scriptsize\textbf{C}} & {\ttfamily\scriptsize c0=\allowbreak{}2.99792458e8} & {\scriptsize ---} \\
+  193 & \textbf{真空介电常数eps0}\newline\textcolor{exMuted}{\scriptsize Vacuum Permittivity} & \makecell[tc]{\sffamily\scriptsize\textbf{C}} & {\ttfamily\scriptsize eps0=\allowbreak{}8.854187817e-\allowbreak{}12} & {\scriptsize ---} \\
+  \rowcolor{exRowAlt}
+  194 & \textbf{真空磁导率mu0}\newline\textcolor{exMuted}{\scriptsize Vacuum Permeability} & \makecell[tc]{\sffamily\scriptsize\textbf{C}} & {\ttfamily\scriptsize mu0=\allowbreak{}1.256637061e-\allowbreak{}6} & {\scriptsize ---} \\
+  195 & \textbf{普朗克常数h}\newline\textcolor{exMuted}{\scriptsize Planck Constant h} & \makecell[tc]{\sffamily\scriptsize\textbf{C}} & {\ttfamily\scriptsize h=\allowbreak{}6.62607015e-\allowbreak{}34} & {\scriptsize ---} \\
+  \rowcolor{exRowAlt}
+  196 & \textbf{自由空间波阻抗}\newline\textcolor{exMuted}{\scriptsize Free-Space Imped eta0} & \makecell[tc]{\sffamily\scriptsize\textbf{C}} & {\ttfamily\scriptsize eta0=\allowbreak{}376.730313668} & {\scriptsize ---} \\
+\end{xltabular}
+\endgroup

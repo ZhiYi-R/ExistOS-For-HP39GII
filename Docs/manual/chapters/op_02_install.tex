@@ -1,0 +1,165 @@
+% ============================================================================
+% 第 2 章：固件编译、刷机安装与故障恢复
+% ============================================================================
+\chapter{固件编译、刷机安装与故障恢复}
+
+\begin{dangerbox}[刷机风险提示]
+刷写自定义固件会改写计算器 NAND Flash 的引导区与系统区，存在启动失败与原有数据丢失的风险。操作前请备份重要数据。
+\end{dangerbox}
+
+\section{源码获取与编译环境}
+
+本分支统一使用 \textbf{SCons 4.0+} 构建固件镜像、主机刷机工具（\code{edb}、\code{sbtools}）与主机回归测试，裁剪版 Giac CAS 与 LibTomMath 通过 Git Submodule 从源码编译。
+
+构建所需工具链与库依赖：
+\begin{itemize}
+  \item \textbf{SCons 4.0+}、\textbf{Python 3.10+} 与 \textbf{uv}（构建期从 GNU Unifont 生成 12$\times$12 抗锯齿与 16$\times$16 1bpp CJK 字形表）；
+  \item \textbf{Arm GNU Toolchain}（\code{arm-none-eabi-gcc}，CI 与实机验证基准版本为 \textbf{15.2.rel1}）；
+  \item 主机 C/C++ 编译器（\code{g++}）、\code{pkg-config}、\code{libusb-1.0} 与 \code{Crypto++} 开发头文件（Linux/macOS 用于编译主机侧 \code{edb} 与 \code{sbtools}；Windows 直接使用 \pathstr{tools/} 目录下的预编译可执行文件）。
+\end{itemize}
+
+\begin{lstlisting}[language=bash]
+# 1. 克隆仓库及子模块
+git clone --recursive https://github.com/ZhiYi-R/ExistOS-For-HP39GII.git
+cd ExistOS-For-HP39GII
+
+# 已克隆但未初始化子模块时执行：
+git submodule update --init --recursive
+
+# 2. Debian / Ubuntu 安装构建依赖
+sudo apt-get update && sudo apt-get install -y \
+  scons g++ gcc-arm-none-eabi pkg-config libusb-1.0-0-dev libcrypto++-dev \
+  python3 python3-pip wget xz-utils
+python3 -m pip install --user uv
+
+# 3. 并行编译固件与主机工具
+scons -j$(nproc)
+\end{lstlisting}
+
+\subsection{SCons 构建选项与输出文件}
+
+编译中间文件与输出镜像统一生成在 \code{build\_dir}（默认 \pathstr{build/}）中（表~\ref{tab:scons-opts}）。
+
+\begin{table}[htbp]
+  \centering
+  \caption{SCons 常用构建选项与核心输出文件}
+  \label{tab:scons-opts}
+  \begin{tabularx}{\linewidth}{@{}L{50mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{选项 / 产物路径} & \thcell{说明} \\
+    \midrule
+    \code{usb\_charging=0|1} & 编译期开关实验性 USB 镍氢电池充电（默认 \code{0}，关闭）。 \\
+    \rowcolor{exRowAlt}
+    \code{build\_stamp="..."} & 自定义“关于（Info）”页面及终端 \cmd{ver} 显示的构建标识。 \\
+    \code{build\_dir=build} & 指定构建输出目录（如 \code{build\_dir=build-charging}）。 \\
+    \rowcolor{exRowAlt}
+    \code{V=1} & 打印完整的编译器与链接器命令。 \\
+    \code{scons -j\$(nproc) check} & 运行全部构建时检查与主机回归测试（寄存器模型自检、内存布局边界与 W$\oplus$X 检查、MMU 汇编检查、主机测试套件与 \code{edb-host}）。 \\
+    \midrule
+    \pathstr{build/Bootloader/OSLoader.sb} & Bootloader 与底层硬件服务镜像（刷入 Block 22）。 \\
+    \rowcolor{exRowAlt}
+    \pathstr{build/System/ExistOS.sys} & ExistOS 主系统原始二进制镜像（刷入 Block 31 / 页 1984）。 \\
+    \pathstr{build/Bootloader/rom.elf} / \pathstr{sys.elf} & 带调试符号的 ELF 文件（配合 \pathstr{build/compile\_commands.json} 使用）。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{固件刷写与安装}
+
+\subsection{Linux udev 权限规则}
+
+在 Linux 上免 \code{sudo} 访问计算器 USB 设备需安装仓库根目录的 udev 规则：
+\begin{lstlisting}[language=bash]
+sudo cp 99-hp39gii.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+\end{lstlisting}
+
+\subsection{已安装 ExistOS 的常规更新}
+
+在计算器运行 OSLoader 或 ExistOS（或开机按住 \key{F3} 停在 EDB 待命界面）时连接 USB，执行：
+\begin{lstlisting}[language=bash]
+scons edb_flash_loader    # 刷入 build/Bootloader/OSLoader.sb
+scons edb_flash_sys       # 刷入 build/System/ExistOS.sys（页 1984）
+\end{lstlisting}
+
+\subsection{全新安装或启动故障恢复（ROM HID 注入）}
+
+当计算器未安装 ExistOS 或原有固件无法启动时，通过 STMP3770 片内只读 ROM 引导恢复：
+\begin{enumerate}
+  \item 卸下全部 4 节 AAA 电池并断开 USB 线，使计算器完全断电；
+  \item 按住 \key{ON/C} 键不放，同时插入 USB 线连接电脑；
+  \item 确认主机识别到 \code{VID:PID = 066F:3770} 的 HID 设备（Linux 可用 \code{lsusb} 查看）；
+  \item 执行 \code{scons flash}，通过 \code{sbloader} 将 \pathstr{OSLoader.sb} 下载至片上 SRAM 运行；
+  \item 待屏幕进入 OSLoader 界面后，依次执行 \code{scons edb\_flash\_loader} 与 \code{scons edb\_flash\_sys} 写入 Flash，完成后装回电池重启。
+\end{enumerate}
+
+\section{首次启动格式化与 USB MSC 模式}
+
+\subsection{首次启动存储初始化}
+
+首次启动或清空数据区后，若 FatFs 挂载失败，屏幕会弹出 \textbf{ExistOS 存储（ExistOS Storage）} 提示：
+\begin{itemize}
+  \item 提示「文件系统未初始化 / 按 [F2] 键格式化」时，按 \key{F2} 执行格式化（2048\,B 扇区）并自动挂载；按 \key{ENTER} 重试挂载，按 \key{F6} 跳过挂载（跳过后配置与历史不会保存至闪存）。
+  \item 出现其他错误码（如「挂载失败 (\%d)」）时，为避免误抹除现有数据，\key{F2} 不可用，仅提供 \key{ENTER} 重试与 \key{F6} 跳过。
+\end{itemize}
+
+\subsection{USB MSC 大容量存储模式}
+
+用户 FatFs 数据区（FTL 扇区 4096 起）可直接挂载为标准 U 盘：
+\begin{enumerate}
+  \item 开机显示 Logo 后的 100\,ms 窗口内按住 \key{F2}，或在已连接电脑时运行 \code{edb -m}；
+  \item 屏幕显示 \code{USB MSC Mode} 与 \code{Press [Views] to exit}，连接 USB 后即可在电脑端读写文件；
+  \item 传输完成后，先在主机操作系统中安全弹出该磁盘，再按计算器 \key{VIEWS} 键同步 FTL 并继续启动系统。
+\end{enumerate}
+
+\section{维护菜单、底层组合键与刷回原厂系统}
+
+表~\ref{tab:boot-keys} 列出的组合键由 Bootloader 直接接管，主系统无响应时依然生效。
+
+\begin{table}[htbp]
+  \centering
+  \caption{Bootloader 底层控制与恢复组合键}
+  \label{tab:boot-keys}
+  \begin{tabularx}{\linewidth}{@{}L{34mm}L{34mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{组合键} & \thcell{生效时机} & \thcell{功能说明} \\
+    \midrule
+    \keycombo{ON}{F5} & 全局随时 & 挂起主系统并进入 \textbf{Device Maintenance Menu}：\\
+    & & \textbullet\ \key{F1} \texttt{Clear System Data}：按 \key{ENTER} 二次确认，擦除 Block 160..1023（清空用户数据与 Swap，保留引导与系统）后重启。\\
+    & & \textbullet\ \key{F2} \texttt{Erase All Flash}：按 \key{ENTER} 二次确认，擦除全部 Block 0..1023（不可撤销，刷回原厂系统前必需）后重启。\\
+    & & \textbullet\ \key{F3} \texttt{Exit \& Reboot}：直接重启。 \\
+    \rowcolor{exRowAlt}
+    \keycombo{ON}{F6} & 全局随时 & 同步 FTL 后立即硬件重启。 \\
+    \keycombo{ON}{F3} & 全局随时 & 同步 FTL 与 RTC 后立即硬件关机。 \\
+    \rowcolor{exRowAlt}
+    \keycombo{ON}{+} / \keycombo{ON}{-} & 全局随时 & 按住每 100\,ms 步进 $\pm 1$ 调节 LCD 硬件对比度（0..127，不写入配置文件）。 \\
+    \keycombo{ON}{F2} & 全局（CDC 38400 bps） & 延时 1\,s 通过 USB CDC-ACM 发送 256$\times$127 原始 8-bit 灰度截屏（32,512 字节）。 \\
+    \rowcolor{exRowAlt}
+    开机按住 \key{F3} & Bootloader 阶段 & 中断系统引导，停留在 EDB 刷机界面。 \\
+    开机按住 \key{HOME}/\key{VIEWS} & System 启动阶段 & 单次跳过「开机自启 Calc」，直接进入桌面。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{卸载并刷回原厂系统}
+
+刷回惠普原厂固件前需擦除整片 NAND Flash，否则官方刷机工具易在格式化阶段停滞：
+\begin{enumerate}
+  \item 按 \keycombo{ON}{F5} 进入维护菜单；
+  \item 按 \key{F2} 选择 \code{Erase All Flash}，再按 \key{ENTER} 确认擦除全部闪存块；
+  \item 屏幕显示 \code{Flash Cleared} 并重启后，卸下电池按住 \key{ON/C} 连接 USB，运行官方恢复工具。
+\end{enumerate}
+
+\section{USB 镍氢电池充电说明}
+
+\begin{dangerbox}[仅限可充电镍氢电池]
+USB 充电功能仅适用于可充电镍氢（NiMH）AAA 电池。严禁在装有碱性电池、碳性电池或一次性锂电池时启用充电，否则可能导致漏液、过热、起火或损坏设备。
+\end{dangerbox}
+
+默认编译选项 \code{usb\_charging=0} 会在编译期完全关闭充电逻辑：设置页显示「已锁定（Locked OFF）」，加载与保存配置文件均忽略开启标志，Bootloader 保持硬件充电器断电。
+
+如需在确认使用镍氢电池的前提下编译实验版，需显式开启：
+\begin{lstlisting}[language=bash]
+scons -j$(nproc) usb_charging=1 build_dir=build-charging
+\end{lstlisting}
+实验版采用 100\,mA 恒流充电与 20\,mA 截止阈值：接入有效 5V 且电池电压在 $600\text{--}1450$\,mV 之间时允许开始充电，达到 $1500$\,mV 或 5V 断开时自动停止充电；在设置页开启充电时，省电模式自动切换至\textbf{低功耗 (L)} 以控制发热。请勿将充电版固件分发给不了解该风险的用户。

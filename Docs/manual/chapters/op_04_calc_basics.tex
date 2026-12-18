@@ -1,0 +1,127 @@
+% ============================================================================
+% 第 4 章：Calc 计算器与 2D 自然数学编辑
+% ============================================================================
+\chapter{Calc 计算器与 2D 自然数学编辑}
+
+\textbf{Calc} 是 ExistOS 的内置科学计算、符号运算与绘图应用。符号计算与隐函数绘图运行在独立后台工作线程中，界面维持 100\,Hz 按键响应，耗时运算过程中随时可按 \key{ON/C} 中止。
+
+\section{主视图、视图切换与主菜单}
+
+Calc 包含五个主视图：
+\begin{enumerate}[itemsep=0.1em, topsep=0.2em]
+  \item \textbf{计算视图（Calc）}：上方滚动显示最多 20 条历史计算记录，下方为自适应高度（18--56\,px）的 2D 自然数学或 1D 线性输入区；顶栏显示 \code{RAD}/\code{DEG}、\code{EXACT}/\code{DEC}、\code{SH}/\code{a-z}/\code{A-Z}、运行中动画及读取异常提示（\code{VARS!}/\code{HIST!}）。
+  \item \textbf{符号定义视图（SYMB）}：管理 4 条 2D 曲线槽位 \code{f1..f4}。
+  \item \textbf{2D 绘图视图（Plot）}：绘制 \code{f1..f4}，支持追踪、平移、缩放与图像分析。
+  \item \textbf{数值表视图（NUM）}：按固定步长浏览函数值，并可切换 17 位有效数字单行详情。
+  \item \textbf{$s$ 域系统绘图视图（SysPlot）}：绘制传递函数 $G(s)$ 的波特图、根轨迹与奈奎斯特图。
+\end{enumerate}
+
+常用全局切换与退出操作：
+\begin{itemize}[itemsep=0.1em, topsep=0.2em]
+  \item 按 \key{VIEWS} 打开六项视图面板：\key{1} 计算、\key{2} 函数、\key{3} 绘图、\key{4} 数表、\key{5} 矩阵、\key{6} 列表，可直接按数字键或方向键加 \key{ENTER} 跳转。按 \shiftcombo{VIEWS} 或 \shiftcombo{0} 打开两页内置按键帮助。
+  \item 按 \softkey{F5}\;\texttt{菜单} 打开 10 项主菜单：\key{1} CAS 函数目录（125 项）、\key{2} 电子工程公式（\shiftcombo{F5}）、\key{3} 用户变量（\key{VARS}）、\key{4} 矩阵编辑器（\shiftcombo{4}）、\key{5} 列表编辑器（\shiftcombo{7}）、\key{6} 2D 函数绘图（\key{SYMB}）、\key{7} 2D 自然排版查看、\key{8} 模式设置（\shiftcombo{HOME}）、\key{9} 清空历史记录（二次确认）、\key{0} 重启 CAS 引擎（二次确认，清除含 \code{M1..M9} 与 \code{L1..L9} 在内的全部变量并重置 CAS 堆）。
+  \item \key{ON/C} 按以下顺序生效：中止进行中的后台计算 $\rightarrow$ 关闭当前弹窗 $\rightarrow$ 退出 SYMB 行内编辑 $\rightarrow$ 从历史浏览回到编辑区 $\rightarrow$ 清空编辑区 $\rightarrow$ 从其他视图返回 Calc 主视图。按 \key{HOME} 返回桌面，按 \shiftcombo{ON/C} 安全关机（矩阵或列表有未保存修改时会提示先保存或放弃）。
+\end{itemize}
+
+\section{模式与显示设置（模式设置）}
+
+在 Calc 下按 \shiftcombo{HOME}、\shiftcombo{SYMB} 或经主菜单第 8 项打开\textbf{模式设置}弹窗（同屏显示 6 行，可滚动浏览），全部 7 项设置均持久化至 \pathstr{/existos\_config.json}（表~\ref{tab:calc-modes}）。
+
+\begin{table}[htbp]
+  \centering
+  \caption{Calc 模式设置项与默认值}
+  \label{tab:calc-modes}
+  \begin{tabularx}{\linewidth}{@{}L{28mm}L{38mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{设置项} & \thcell{可选值（加粗为默认）} & \thcell{说明} \\
+    \midrule
+    角度制 & \textbf{弧度 (RAD)} / 角度 (DEG) & 控制三角、反三角函数及 2D 绘图的角度单位（不含百分度 Grad）；切换后立即重绘当前 2D 曲线与数值表。 \\
+    \rowcolor{exRowAlt}
+    输出格式 & \textbf{精确 (EXACT)} / 小数 (DEC) & 精确模式保留分数、根式与 $\pi$；近似模式输出浮点小数（若非零精确值在浮点下溢或上溢，提示「小数超范围，请改用 EXACT」）。 \\
+    2D 数学显示 & \textbf{开} / 关 & 控制历史记录区域是否以 2D 自然数学形式排版。 \\
+    \rowcolor{exRowAlt}
+    2D 自然输入 & \textbf{开} / 关 & 切换 2D 结构化自然输入与 1D 线性输入；切换时自动转换当前输入区内容。 \\
+    屏幕对比度 & 20 .. \textbf{62} .. 110 & 屏幕对比度（\key{$\leftarrow$}/\key{$\rightarrow$} $\pm 5$，\key{ENTER}/\softkey{F5} +10 循环），与系统设置同步。 \\
+    \rowcolor{exRowAlt}
+    小数记法 & \textbf{自动 (Auto)} / 科学 (SCI) & 小数采用自动格式或科学计数法。 \\
+    有效位数 & \textbf{CAS (默认12)} / 6 / 9 / 12 / 13 & 控制标量结果的显示有效位数；该设置仅影响显示，不截断 CAS 变量与 \code{ans} 的内部数值。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{2D 自然数学编辑器与 \shiftcombo{F1} 模板面板}
+
+2D 自然数学编辑器默认开启，支持分数、上标幂次、方根、微积分算子、求和与连乘、极限、任意底对数、自动伸缩括号、绝对值以及最大 4$\times$4 的行内矩阵（最多支持 12 层嵌套与 4 个行内矩阵）。
+
+\subsection{\shiftcombo{F1} \texorpdfstring{4$\times$3}{4x3} 可视化模板面板}
+
+在编辑态按 \shiftcombo{F1} 打开模板面板，方向键选择后按 \key{ENTER} 或 \softkey{F5} 插入（表~\ref{tab:nat-templates}）。
+
+\begin{table}[htbp]
+  \centering
+  \renewcommand{\arraystretch}{1.15}
+  \caption{2D 自然数学编辑器 \shiftcombo{F1} 全部 12 种模板}
+  \label{tab:nat-templates}
+  \begin{tabularx}{\linewidth}{@{}C{8mm}L{24mm}L{34mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{\#} & \thcell{模板名称} & \thcell{对应 Giac 语法} & \thcell{快捷方式与槽位说明} \\
+    \midrule
+    1 & 分数 $\frac{a}{b}$ & \code{(a)/(b)} & 直接按 \key{$\div$} 或 \key{a b/c} 会将左侧操作数作为分子，光标进入分母。 \\
+    \rowcolor{exRowAlt}
+    2 & 幂次 $a^b$ & \code{a\^{}b} & 直接按 \key{$x^y$} 插入空指数，按 \key{$x^2$} 填入 2；在上标内按 \key{$\downarrow$} 回到基线右侧。 \\
+    3 & 平方根 $\sqrt{\square}$ & \code{sqrt(x)} & 快捷键 \shiftcombo{$x^2$}，光标直接进入被开方数。 \\
+    \rowcolor{exRowAlt}
+    4 & $n$ 次方根 $\sqrt[n]{\square}$ & \code{surd(x,n)} & 快捷键 \shiftcombo{$x^y$}；左侧有操作数时将其作为根指数 $n$，否则光标先停在根指数。 \\
+    5 & 定积分 $\int_a^b f\,dx$ & \code{int(f,x,a,b)} & 默认预填变量 \code{x}，光标停在下限；上下限同时留空时按不定积分 \code{int(f,x)} 提交。 \\
+    \rowcolor{exRowAlt}
+    6 & 不定积分 $\int f\,dx$ & \code{int(f,x)} & 默认预填变量 \code{x}，光标进入被积函数。 \\
+    7 & 导数 $\frac{d}{dx}(\square)$ & \code{diff(f,x)} & 默认预填变量 \code{x}，光标进入求导表达式。 \\
+    \rowcolor{exRowAlt}
+    8 & 求和 $\sum_{k=a}^{b} f$ & \code{sum(f,k,a,b)} & 快捷键 \shiftcombo{$+$}；默认预填变量 \code{k}，光标停在下限。 \\
+    9 & 连乘 $\prod_{k=a}^{b} f$ & \code{product(f,k,a,b)} & 默认预填变量 \code{k}，光标停在下限。 \\
+    \rowcolor{exRowAlt}
+    10 & 极限 $\lim_{x\to a} f$ & \code{limit(f,x,a)} & 默认预填变量 \code{x}，光标停在趋近点（可按 \shiftcombo{VARS} 插入 \code{oo}）。 \\
+    11 & 任意底对数 $\log_b(\square)$ & \code{logb(x,b)} & 光标先停在底数槽，按 \key{$\rightarrow$} 或 \key{$\uparrow$} 进入真数槽。 \\
+    \rowcolor{exRowAlt}
+    12 & 2$\times$2 行内矩阵 & \code{[[a,b],[c,d]]} & 光标位于 \code{(0,0)}；光标在矩阵内时按 \shiftcombo{F2}（\texttt{+Row}）增行、\shiftcombo{F3}（\texttt{+Col}）增列，最大 4$\times$4。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{光标移动、空框校验与结构化退格编辑}
+
+\begin{itemize}[itemsep=0.12em, topsep=0.2em]
+  \item \textbf{水平方向键（\key{$\leftarrow$}/\key{$\rightarrow$}）}：按数学阅读顺序依次穿过各个子槽位（例如分数为分子 $\rightarrow$ 分母，定积分为下限 $\rightarrow$ 上限 $\rightarrow$ 被积式 $\rightarrow$ 微分变量，矩阵按行优先遍历），到达首尾后退出至父行。按 \shiftcombo{$\leftarrow$} / \shiftcombo{$\rightarrow$} 跳至行首或行尾。
+  \item \textbf{垂直方向键（\key{$\uparrow$}/\key{$\downarrow$}）}：在分数、上下限、方根、对数底/真数、极限与矩阵上下行之间，按最接近的水平位置跳转；在指数上标内按 \key{$\downarrow$} 退出至上标右侧基线。无上方槽位时，按 \key{$\uparrow$} 进入历史记录浏览。
+  \item \textbf{空框检查与跳转}：按 \key{ENTER} 提交时，若存在未填的必填虚线空框，光标跳至首个空框并提示「请填写空槽位」。在 2D 模式（非矩阵内）按 \shiftcombo{F2} 可跳至下一个空框；在 1D 线性模式下 \shiftcombo{F2} 跳至匹配的括号。
+  \item \textbf{结构化退格（\key{BS}）}：光标紧靠结构化节点右侧时，按 \key{BS} 进入该节点的末槽位以便逐字修改（全部槽位为空时直接删除该节点）；在分母开头按 \key{BS} 将分子与分母合并回父行；在指数、平方根、括号或绝对值开头按 \key{BS} 移除外层容器并保留内部内容。按 \shiftcombo{BS} 清空整个编辑区。
+  \item \textbf{衔接 \code{ans} 与剪贴板}：编辑区为空且已有上一结果时，按 \key{$+$}、\key{$-$}、\key{$\times$}、\key{$\div$}、\key{$x^2$}、\key{$x^y$} 会自动前置 \code{ans}（一元负号键 \key{($-$)} 不前置）。按 \shiftcombo{ENTER} 手动插入 \code{ans}；按 \shiftcombo{(} 复制编辑区（为空时复制最新结果），按 \shiftcombo{)} 粘贴。
+\end{itemize}
+
+\section{历史记录、\texttt{F<>D} 切换与 2D 全屏查看}
+
+在 Calc 主视图按 \softkey{F3}\;\texttt{F<>D}（或空编辑区按 \key{a b/c}）可切换最新一条结果的精确表示与小数表示。该切换仅改变显示内容，不重新求值，也不修改 \code{ans}。除标量外，对最新结果中的实时矩阵（最大 8$\times$8）与一维列表（最多 24 项）同样提供自适应有效位数（13/8/5/4/3/2 位）的小数预览。
+
+在编辑区顶部按 \key{$\uparrow$} 进入历史浏览：方向键上下选择条目（\shiftcombo{$\uparrow$/$\downarrow$} 跳至首尾），左右滚动长表达式（\shiftcombo{$\leftarrow$/$\rightarrow$} 快速步进）。底栏对应 \softkey{F1}\;\texttt{取式}（复制原式，亦可用 \key{ENTER}）、\softkey{F2}\;\texttt{取果}（插入结果，亦可用 \shiftcombo{ENTER}）、\softkey{F3}\;\texttt{F<>D}、\softkey{F4}\;\texttt{2D}（全屏 2D 排版）、\softkey{F5}\;\texttt{删除}（亦可用 \key{BS}）、\softkey{F6}\;\texttt{编辑}（返回编辑）。浏览期间直接按任意输入键会退出浏览并将该字符键入编辑区。
+
+按 \shiftcombo{F4}（或在历史中按 \softkey{F4}）进入全屏 2D 排版查看器：方向键四向平移（\shiftcombo{方向键} 跳至边缘），\softkey{F2} 在「全部」、「结果」、「输入」间切换，\softkey{F3} 切换 \texttt{F<>D}，\softkey{F4}/\softkey{F5} 翻阅上下条历史，\key{ENTER}/\softkey{F1} 复制当前项。
+
+\section{函数目录、变量、符号盘与矩阵/列表编辑器}
+
+\subsection{快捷面板、CAS 目录与特殊符号盘}
+\begin{itemize}[itemsep=0.12em, topsep=0.2em]
+  \item \softkey{F1}\;\texttt{CAS}（或 \shiftcombo{MATH}）与 \softkey{F2}\;\texttt{函数}：分别弹出 10 项常用符号计算模板与 10 项常用函数/常量（完整列表见《函数手册》第 2 章）。
+  \item \key{MATH}（非 ALPHA 态）：打开\textbf{CAS 函数目录}，收录 125 项常用 Giac 命令，分为「全部 / 微积分 / 代数 / 求解 / 矩阵 / 三角 / 数论 / 统计」8 类并附中文说明。直接按字母对应键即可按前缀与子串过滤，\key{$\leftarrow$}/\key{$\rightarrow$} 或 \softkey{F1}/\softkey{F2} 切换分类，\softkey{F3} 清空过滤词，\softkey{F4} 翻页，\key{ENTER} 插入命令并将光标定位到参数位置。
+  \item \key{VARS}（非 ALPHA 态）：列出最多 24 个用户变量及其值预览；按 \key{ENTER}/\softkey{F1} 插入变量名，按 \key{BS}/\softkey{F4} 删除变量（对应 \cmd{purge}）。变量赋值支持 \code{a:=5}（\shiftcombo{1} 输入 \code{:=}）、\code{5=>a} 与函数定义 \code{f(x):=x\^{}2+1}。
+  \item \shiftcombo{VARS}：打开 6$\times$4 共 24 个特殊符号与希腊字母面板：\code{\_}, \code{:=}, \code{->}, \code{!=}, \code{<=}, \code{>=}, \code{<}, \code{>}, \code{==}, \code{|}, \code{'}, \code{oo}, \code{|\_}, \code{+-}, $\theta$, $\alpha$, $\beta$, $\gamma$, $\delta$, $\Delta$, $\lambda$, $\mu$, $\sigma$, $\omega$。
+\end{itemize}
+
+\subsection{矩阵编辑器（\code{M1..M9}）与列表编辑器（\code{L1..L9}）}
+\begin{itemize}[itemsep=0.12em, topsep=0.2em]
+  \item \textbf{矩阵编辑器（\shiftcombo{4} 或 \key{VIEWS} \key{5}）}：管理 9 个持久化矩阵 \code{M1..M9}，尺寸范围为 1$\times$1 至 5$\times$5。目录页按 \key{1}–\key{9} 直接编辑，\softkey{F3} 轮换运算（\code{原值 / rref / det / inv / tran / eig}），\softkey{F4}\;\texttt{插入} 插入表达式，\softkey{F5}\;\texttt{求值} 立即求值。编辑页内 \softkey{F1}\;\texttt{增行}（\shiftcombo{F1} 减行）、\softkey{F2}\;\texttt{增列}（\shiftcombo{F2} 减列）、\key{ENTER} 确认并移向下一格、\softkey{F5}\;\texttt{保存} 写入闪存（\shiftcombo{F5} 保存并立即按所选运算求值）。单元格支持数字、四则运算、乘方、\code{sqrt}、\code{pi}、\code{e} 与 \code{i}。
+  \item \textbf{列表编辑器（\shiftcombo{7} 或 \key{VIEWS} \key{6}）}：管理 9 个持久化列表 \code{L1..L9}，长度范围为 1 至 24。目录页 \softkey{F3} 支持 \code{原值 / mean / std / med / sum / sort / var}，按 \key{NUM} 进入第 7 章统计与回归视图。编辑页内 \softkey{F1}\;\texttt{追加}（\shiftcombo{F1} 在当前位置插入）、\softkey{F2}\;\texttt{删除}、\key{$\leftarrow$}/\key{$\rightarrow$} 翻页（$\pm 5$ 项）；若中间留空，保存时会提示是否跳过空位（\softkey{F5}\;\texttt{跳过} / \softkey{F6}\;\texttt{编辑}）。
+\end{itemize}
+
+\begin{notebox}[数据保存与异常保护]
+用户变量、\code{M1..M9}/\code{L1..L9} 及最近 20 条历史分别保存在根目录的双副本快照文件（\pathstr{/calc\_vars.txt}、\pathstr{/calc\_history.txt} 及其 \code{.bak} 副本，附 CRC-32 校验）中。矩阵与列表在保存或清空时立即写入闪存，普通变量与历史在退出 Calc 时写入。若启动读取发生闪存 I/O 错误，顶栏会显示 \code{VARS!} 或 \code{HIST!}，此时系统拒绝覆盖原文件以防数据丢失。
+\end{notebox}

@@ -1,0 +1,274 @@
+% ============================================================================
+% 第 2 章：Calc 目录精解（上）：微积分、代数、求解与矩阵
+% ============================================================================
+\chapter{Calc 目录精解（上）：微积分、代数、求解与矩阵}
+
+本章与第 3 章涵盖 \key{MATH} 键打开的 \textbf{CAS 函数目录}（共 125 项命令）以及 \softkey{F1}\;\texttt{CAS}、\softkey{F2}\;\texttt{函数}（英文 \texttt{Func}）快捷面板中的全部条目。
+
+\section{快捷面板（\softkey{F1}\;\texttt{CAS} 与 \softkey{F2}\;\texttt{函数}）}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Calc 软键 \softkey{F1}\;\texttt{CAS} 与 \softkey{F2}\;\texttt{函数} 快捷模板}
+  \label{tab:quick-menus}
+  \begin{tabularx}{\linewidth}{@{}C{8mm}L{34mm}L{30mm}L{34mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{\#} & \thcell{[F1] CAS 模板} & \thcell{功能} & \thcell{[F2] 函数模板} & \thcell{功能} \\
+    \midrule
+    1 & \cmd{diff(,x)} & 求导数 & \cmd{sqrt()} & 平方根 \\
+    \rowcolor{exRowAlt}
+    2 & \cmd{int(,x)} & 不定/定积分 & \cmd{abs()} & 绝对值 / 复数模 \\
+    3 & \cmd{solve(=0,x)} & 实数解方程 & \cmd{pi} & 圆周率 $\pi$ \\
+    \rowcolor{exRowAlt}
+    4 & \cmd{factor()} & 因式分解 & \cmd{e} & 自然常数 $e$ \\
+    5 & \cmd{expand()} & 代数展开 & \cmd{i} & 虚数单位 $i$ \\
+    \rowcolor{exRowAlt}
+    6 & \cmd{simplify()} & 符号化简 & \cmd{infinity} & 正无穷大 $+\infty$ \\
+    7 & \cmd{limit(,x,0)} & 求极限 & \cmd{sum(,x,1,10)} & 符号/有限求和 \\
+    \rowcolor{exRowAlt}
+    8 & \cmd{series(,x,0,5)} & 级数展开 & \cmd{det()} & 矩阵行列式 \\
+    9 & \cmd{subst(,x=)} & 变量代入 & \cmd{rref()} & 简化行阶梯形 \\
+    \rowcolor{exRowAlt}
+    0 & \cmd{partfrac()} & 部分分式分解 & \cmd{approx()} & 浮点数值近似 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{微积分与积分变换（微积分 / \texttt{Calc}，18 项）}
+
+\begin{funcdef}{diff}{diff(expr, x[, n]) \;|\; diff(expr, [x, y, ...])}{Calc}
+计算 \var{expr} 对 \var{x} 的一阶或 \var{n} 阶导数（高阶导亦可写作 \code{diff(f, x\$3)}）。第二参数为变量列表时返回梯度；\var{expr} 为向量函数时返回雅可比矩阵。\\
+\textbf{示例}：\code{diff(x\^{}3*sin(x), x)} $\Rightarrow$ \code{3*x\^{}2*sin(x)+x\^{}3*cos(x)}；\code{diff(exp(2*x), x, 3)} $\Rightarrow$ \code{8*exp(2*x)}。
+\end{funcdef}
+
+\begin{funcdef}{integrate / int}{int(f, x[, a, b]) \;|\; integrate(f, x[, a, b])}{Calc}
+计算不定积分 $\int f\,dx$（2 参数）或定积分 $\int_a^b f\,dx$（4 参数，支持含 \code{-oo}/\code{oo} 的广义积分及发散判定）。\code{int} 与 \code{integrate} 在 Xcas 模式下等价；Calc 会对符号积分结果自动执行二次化简。\\
+\textbf{示例}：\code{int(1/(1+x\^{}2), x)} $\Rightarrow$ \code{atan(x)}；\code{int(exp(-x\^{}2), x, 0, oo)} $\Rightarrow$ \code{sqrt(pi)/2}。
+\end{funcdef}
+
+\begin{funcdef}{limit}{limit(f, x, pt[, dir])}{Calc}
+计算极限 $\lim_{x \to \text{pt}} f(x)$。可选第四参数 \var{dir} 取 \code{1} 求右极限（$x \to \text{pt}^+$），取 \code{-1} 求左极限（$x \to \text{pt}^-$），省略则求双侧极限（左右极限不等时返回 \code{undef}）。亦支持 \code{x=pt} 写法。\\
+\textbf{示例}：\code{limit(sin(x)/x, x, 0)} $\Rightarrow$ \code{1}；\code{limit(1/x, x, 0, 1)} $\Rightarrow$ \code{+infinity}。
+\end{funcdef}
+
+\begin{funcdef}{series}{series(f, x, pt, order)}{Calc}
+将函数 \var{f} 在 \var{x} $= \text{pt}$ 处展开至 \var{order} 阶广义幂级数（支持洛朗级数与分数幂展开），结果末尾附带截断阶记号 \code{order\_size(x-pt)}。可用 \code{convert(..., polynom)} 去掉截断项。\\
+\textbf{示例}：\code{series(sin(x), x, 0, 5)} $\Rightarrow$ \code{x-x\^{}3/6+x\^{}5/120+x\^{}6*order\_size(x)}。
+\end{funcdef}
+
+\begin{funcdef}{taylor}{taylor(f, x=x0, order[, polynom]) \;|\; taylor(f, x, order[, x0])}{Calc}
+按 TI-89/Xcas 兼容格式调用 \code{series} 进行泰勒展开：4 参数写法为 \code{taylor(f, x, order, x0)}（第 3 参数为阶数、第 4 参数为展开点；省略 \var{x0} 时默认为 0）。在末尾附加 \code{polynom} 可直接返回不带 \code{order\_size} 的多项式。注：目录模板预填为 \code{taylor(,x,0,5)}，使用时需将参数调整为 \code{x=0,5} 或 \code{x,5,0}。\\
+\textbf{示例}：\code{taylor(exp(x), x=0, 4, polynom)} $\Rightarrow$ \code{1+x+x\^{}2/2+x\^{}3/6+x\^{}4/24}。
+\end{funcdef}
+
+\begin{funcdef}{sum}{sum(expr, x, a, b) \;|\; sum(L)}{Calc}
+计算有限或无穷符号级数求和 $\sum_{x=a}^{b} \text{expr}$（支持闭式求和与含 \code{oo} 的收敛级数）。仅传入单个列表 \var{L} 时返回列表元素之和。\\
+\textbf{示例}：\code{sum(1/k\^{}2, k, 1, oo)} $\Rightarrow$ \code{pi\^{}2/6}；\code{sum(k\^{}2, k, 1, n)} $\Rightarrow$ \code{(2*n\^{}3+3*n\^{}2+n)/6}。
+\end{funcdef}
+
+\begin{funcdef}{product}{product(expr, x, a, b) \;|\; product(L)}{Calc}
+计算有限或符号连乘 $\prod_{x=a}^{b} \text{expr}$；单参数传入列表时返回列表元素之积。\\
+\textbf{示例}：\code{product(k, k, 1, 6)} $\Rightarrow$ \code{720}；\code{product(1-1/k\^{}2, k, 2, 5)} $\Rightarrow$ \code{3/5}。
+\end{funcdef}
+
+\begin{funcdef}{desolve}{desolve(ode[, x], y)}{Calc}
+符号求解常微分方程（支持一阶线性、可分离、伯努利、恰当方程、常系数高阶线性方程及初值问题）。方程中导数记为 \code{y'}、\code{y''}，初值条件用列表或 \code{and} 并列传入。\\
+\textbf{示例}：\code{desolve(y''+y=0, y)} $\Rightarrow$ \code{c\_0*cos(x)+c\_1*sin(x)}；\code{desolve([y'+2*y=exp(-x), y(0)=1], x, y)} $\Rightarrow$ \code{exp(-x)}。
+\end{funcdef}
+
+\begin{funcdef}{laplace}{laplace(f, t, s)}{Calc}
+计算单边拉普拉斯变换 $\mathcal{L}\{f(t)\}(s) = \int_0^{\infty} f(t)e^{-st}\,dt$。\\
+\textbf{示例}：\code{laplace(t*exp(-a*t), t, s)} $\Rightarrow$ \code{1/(s+a)\^{}2}；\code{laplace(sin(w*t), t, s)} $\Rightarrow$ \code{w/(s\^{}2+w\^{}2)}。
+\end{funcdef}
+
+\begin{funcdef}{ilaplace}{ilaplace(F, s, t)}{Calc}
+计算拉普拉斯逆变换 $\mathcal{L}^{-1}\{F(s)\}(t)$，常用于电路暂态与控制系统阶跃响应求解。\\
+\textbf{示例}：\code{ilaplace(1/(s*(s+2)), s, t)} $\Rightarrow$ \code{1/2-exp(-2*t)/2}。
+\end{funcdef}
+
+\begin{funcdef}{fourier\_an / fourier\_bn}{fourier\_an(f, x, T, n) \;|\; fourier\_bn(f, x, T, n)}{Calc}
+计算周期为 \var{T} 的函数 \var{f} 的第 \var{n} 次实傅里叶余弦系数 $a_n$ 与正弦系数 $b_n$（复指数形式系数见 \cmd{fourier\_cn(f,x,T,n)}）。\\
+\textbf{示例}：\code{fourier\_bn(x, x, 2*pi, n)} $\Rightarrow$ \code{-2*cos(pi*n)/n}（当 $n \in \mathbb{Z}^+$）。
+\end{funcdef}
+
+\begin{funcdef}{grad}{grad(f, [x, y, ...])}{Calc}
+计算标量场 \var{f} 关于坐标列表的梯度向量 $\nabla f = \left[\frac{\partial f}{\partial x}, \frac{\partial f}{\partial y}, \dots\right]$。\\
+\textbf{示例}：\code{grad(x\^{}2*y + z\^{}3, [x,y,z])} $\Rightarrow$ \code{[2*x*y, x\^{}2, 3*z\^{}2]}。
+\end{funcdef}
+
+\begin{funcdef}{curl}{curl([Fx, Fy, Fz], [x, y, z])}{Calc}
+计算三维向量场的旋度 $\nabla \times \mathbf{F}$。\\
+\textbf{示例}：\code{curl([y*z, x*z, x*y], [x,y,z])} $\Rightarrow$ \code{[0, 0, 0]}。
+\end{funcdef}
+
+\begin{funcdef}{divergence}{divergence([Fx, Fy, Fz], [x, y, z])}{Calc}
+计算向量场的散度 $\nabla \cdot \mathbf{F} = \frac{\partial F_x}{\partial x} + \frac{\partial F_y}{\partial y} + \frac{\partial F_z}{\partial z}$。\\
+\textbf{示例}：\code{divergence([x\^{}2, y\^{}2, z\^{}2], [x,y,z])} $\Rightarrow$ \code{2*x+2*y+2*z}。
+\end{funcdef}
+
+\begin{funcdef}{hessian}{hessian(f, [x, y, ...])}{Calc}
+计算标量函数 \var{f} 的二阶偏导数海森（Hessian）对称矩阵 $H_{ij} = \frac{\partial^2 f}{\partial x_i \partial x_j}$。\\
+\textbf{示例}：\code{hessian(x\^{}2 + 3*x*y + y\^{}3, [x,y])} $\Rightarrow$ \code{[[2, 3], [3, 6*y]]}。
+\end{funcdef}
+
+\begin{funcdef}{jacobian}{derive([f1, f2, ...], [x, y, ...])}{Calc / 替代说明}
+当前固件静态词法表未注册 \code{jacobian} 名称。计算向量函数的雅可比矩阵请使用 \cmd{derive([f1,f2], [x,y])} 或 \cmd{diff([f1,f2], [x,y])}。\\
+\textbf{示例}：\code{derive([x*y, x\^{}2-y], [x,y])} $\Rightarrow$ \code{[[y, x], [2*x, -1]]}。
+\end{funcdef}
+
+\section{代数化简与多项式运算（代数 / \texttt{Alg}，18 项）}
+
+\begin{funcdef}{simplify}{simplify(expr)}{Alg}
+对代数、三角、对数与根式表达式应用综合化简规则；因涉及超越与根式重写，运算开销高于纯有理化简函数 \code{normal}/\code{ratnormal}。\\
+\textbf{示例}：\code{simplify(sin(x)\^{}2 + cos(x)\^{}2 + (x\^{}2-1)/(x-1))} $\Rightarrow$ \code{x+2}。
+\end{funcdef}
+
+\begin{funcdef}{factor / cfactor}{factor(expr[, ext]) \;|\; cfactor(expr)}{Alg}
+\code{factor} 在有理数域 $\mathbb{Q}$（或可选代数扩张 \var{ext}，如 \code{sqrt(2)}）上分解多项式或有理式；\code{cfactor} 在复数域 $\mathbb{C}$ 上分解。整数质因数分解请用 \code{ifactor}。\\
+\textbf{示例}：\code{factor(x\^{}4-1)} $\Rightarrow$ \code{(x-1)*(x+1)*(x\^{}2+1)}；\code{cfactor(x\^{}2+1)} $\Rightarrow$ \code{(x-i)*(x+i)}。
+\end{funcdef}
+
+\begin{funcdef}{expand}{expand(expr)}{Alg}
+展开乘积、幂次与括号，保持分式不通分（词法内置命令）。\\
+\textbf{示例}：\code{expand((x+y)\^{}3)} $\Rightarrow$ \code{x\^{}3+3*x\^{}2*y+3*x*y\^{}2+y\^{}3}。
+\end{funcdef}
+
+\begin{funcdef}{normal / ratnormal}{normal(expr) \;|\; ratnormal(expr)}{Alg}
+将有理式化为最简既约分式 $P/Q$。\code{normal} 同时处理代数数与根式依赖，\code{ratnormal} 仅作纯有理化简，速度更快。\\
+\textbf{示例}：\code{normal((x\^{}2-1)/(x\^{}2-2*x+1))} $\Rightarrow$ \code{(x+1)/(x-1)}。
+\end{funcdef}
+
+\begin{funcdef}{partfrac}{partfrac(rat\_expr[, x])}{Alg}
+将有理分式在实数域上分解为部分分式之和（复数域分解见 \cmd{cpartfrac}）。\\
+\textbf{示例}：\code{partfrac(1/(x\^{}2-1), x)} $\Rightarrow$ \code{1/(2*(x-1))-1/(2*(x+1))}。
+\end{funcdef}
+
+\begin{funcdef}{collect}{collect(expr[, x])}{Alg}
+按指定变量合并同类项并提取公因式。\\
+\textbf{示例}：\code{collect(a*x+b*x+a+b)} $\Rightarrow$ \code{(a+b)*(x+1)}。
+\end{funcdef}
+
+\begin{funcdef}{subst}{subst(expr, var=val) \;|\; subst(expr, [v1,v2], [a1,a2])}{Alg}
+将表达式中的变量或子表达式替换为指定值或新表达式，不修改原变量绑定。\\
+\textbf{示例}：\code{subst(x\^{}2+2*x, x=a+1)} $\Rightarrow$ \code{(a+1)\^{}2+2*(a+1)}。
+\end{funcdef}
+
+\begin{funcdef}{numer / denom / f2nd}{numer(f) \;|\; denom(f) \;|\; f2nd(f)}{Alg}
+提取化简后分式的分子、分母，或由 \code{f2nd} 同时返回二元列表 \code{[分子, 分母]}。\\
+\textbf{示例}：\code{f2nd((x+1)/(x-2))} $\Rightarrow$ \code{[x+1, x-2]}。
+\end{funcdef}
+
+\begin{funcdef}{coeff / degree}{coeff(poly, x[, n]) \;|\; degree(poly[, x])}{Alg}
+\code{coeff} 提取多项式关于 \var{x} 的 \var{n} 次项系数（省略 \var{n} 返回降幂系数列表）；\code{degree} 返回多项式次数。\\
+\textbf{示例}：\code{coeff(3*x\^{}4-5*x+2, x, 1)} $\Rightarrow$ \code{-5}；\code{degree(3*x\^{}4-5*x+2, x)} $\Rightarrow$ \code{4}。
+\end{funcdef}
+
+\begin{funcdef}{quo / rem}{quo(p, q[, x]) \;|\; rem(p, q[, x])}{Alg}
+多项式带余除法，分别返回商式与余式（同时返回 \code{[商, 余]} 见 \cmd{quorem(p,q,x)}）。\\
+\textbf{示例}：\code{quo(x\^{}3-1, x-2, x)} $\Rightarrow$ \code{x\^{}2+2*x+4}；\code{rem(x\^{}3-1, x-2, x)} $\Rightarrow$ \code{7}。
+\end{funcdef}
+
+\begin{funcdef}{propfrac}{propfrac(p/q)}{Alg}
+将假分式或假分数拆分为整数/多项式商加真分式 $Q + R/q$。\\
+\textbf{示例}：\code{propfrac((x\^{}2+1)/(x-1))} $\Rightarrow$ \code{x+1+2/(x-1)}；\code{propfrac(17/5)} $\Rightarrow$ \code{3+2/5}。
+\end{funcdef}
+
+\begin{funcdef}{canonical\_form}{canonical\_form(quad[, x])}{Alg}
+将二次多项式配方为标准顶点式 $a(x-h)^2 + k$。\\
+\textbf{示例}：\code{canonical\_form(2*x\^{}2-8*x+11, x)} $\Rightarrow$ \code{2*(x-2)\^{}2+3}。
+\end{funcdef}
+
+\section{方程与数值求解（求解 / \texttt{Solve}，10 项）}
+
+\begin{funcdef}{solve / csolve}{solve(eqs, vars) \;|\; csolve(eqs, vars)}{Solve}
+符号求解单个方程或方程组。\code{solve} 默认在实数域求解，\code{csolve} 在复数域 $\mathbb{C}$ 内求解；省略等号时默认求解 \code{expr=0}。\\
+\textbf{示例}：\code{solve(x\^{}2-5*x+6=0, x)} $\Rightarrow$ \code{[2, 3]}；\code{csolve(x\^{}2+4=0, x)} $\Rightarrow$ \code{[-2*i, 2*i]}；\code{solve([x+y=5, x-y=1], [x,y])} $\Rightarrow$ \code{[[3, 2]]}。
+\end{funcdef}
+
+\begin{funcdef}{fsolve}{fsolve(eq, x, guess\_or\_interval[, solver])}{Solve}
+数值求解非线性方程或方程组。第三参数可为初值（如 \code{1.0}）或区间（如 \code{0..2}）；可选第四参数指定迭代算法（如 \code{brent\_solver}、\code{newton\_solver}、\code{bisection\_solver}，见第 1 章）。\\
+\textbf{示例}：\code{fsolve(cos(x)=x, x, 0..1)} $\Rightarrow$ \code{0.739085133215}。
+\end{funcdef}
+
+\begin{funcdef}{linsolve}{linsolve(eqs, vars) \;|\; linsolve(A, b)}{Solve}
+线性方程组专用求解器（内存开销低于通用 \code{solve}），支持方程列表或矩阵形式 $Ax=b$。\\
+\textbf{示例}：\code{linsolve([2*x+y=5, x-3*y=-1], [x,y])} $\Rightarrow$ \code{[2, 1]}。
+\end{funcdef}
+
+\begin{funcdef}{zeros / czeros}{zeros(expr, x) \;|\; czeros(expr, x)}{Solve}
+求 \var{expr} 关于 \var{x} 的实数零点（\code{zeros}）或复数零点（\code{czeros}），等价于 \code{solve(expr=0, x)} 与 \code{csolve(expr=0, x)}。\\
+\textbf{示例}：\code{zeros(x\^{}3-x, x)} $\Rightarrow$ \code{[-1, 0, 1]}。
+\end{funcdef}
+
+\begin{funcdef}{proot}{proot(coeffs) \;|\; proot(poly)}{Solve}
+计算一元多项式的全部复数数值根，接受降幂系数列表 \code{[a\_n, ..., a\_0]} 或关于 \code{x} 的多项式（仅求实根见 \cmd{realproot}）。\\
+\textbf{示例}：\code{proot([1, 0, -2, -4])} $\Rightarrow$ \code{[2.0, -1.0-1.0*i, -1.0+1.0*i]}。
+\end{funcdef}
+
+\begin{funcdef}{isolve}{iegcd / abcuv / ichinrem}{Solve / 替代说明}
+当前固件静态词法表未注册 \code{isolve} 名称。求解线性丢番图方程 $ax+by=c$ 请使用 \cmd{iegcd(a,b)} 或 \cmd{abcuv(a,b,c)}；求解同余方程组请使用 \cmd{ichinrem([r1,m1],[r2,m2])}。\\
+\textbf{示例}：\code{iegcd(15, 21)} $\Rightarrow$ \code{[3, -2, 3]}（即 $3\cdot 15 - 2\cdot 21 = 3$）。
+\end{funcdef}
+
+\begin{funcdef}{rsolve}{rsolve(eq, u(n)[, init])}{Solve}
+符号求解常系数线性递推方程（支持一阶、二阶齐次与非齐次递推及初始条件）。\\
+\textbf{示例}：\code{rsolve(u(n+1)=2*u(n)+1, u(n), u(0)=1)} $\Rightarrow$ \code{2*2\^{}n-1}。
+\end{funcdef}
+
+\begin{funcdef}{newton}{newton(expr, x, x0[, eps, maxiter])}{Solve}
+使用牛顿-拉夫逊法从初值 \var{x0} 迭代求解 \code{expr=0} 的数值根。\\
+\textbf{示例}：\code{newton(x\^{}2-2, x, 1.5)} $\Rightarrow$ \code{1.41421356237}。
+\end{funcdef}
+
+\section{矩阵与线性代数（矩阵 / \texttt{Mat}，18 项）}
+
+矩阵表示为行列表组成的嵌套列表（如 \code{[[1,2],[3,4]]}），也可直接引用矩阵编辑器保存的 \code{M1..M9}。
+
+\begin{funcdef}{det / trace / rank}{det(M) \;|\; trace(M) \;|\; rank(M)}{Mat}
+计算方阵 \var{M} 的行列式、主对角线之和（迹）以及任意矩阵的秩（支持符号元素）。\\
+\textbf{示例}：\code{det([[1,2],[3,4]])} $\Rightarrow$ \code{-2}；\code{trace([[1,2],[3,4]])} $\Rightarrow$ \code{5}；\code{rank([[1,2],[2,4]])} $\Rightarrow$ \code{1}。
+\end{funcdef}
+
+\begin{funcdef}{rref}{rref(M)}{Mat}
+通过高斯-若尔当消元将矩阵 \var{M} 化为行简化阶梯形（Reduced Row Echelon Form）。\\
+\textbf{示例}：\code{rref([[1,1,5],[1,-1,1]])} $\Rightarrow$ \code{[[1, 0, 3], [0, 1, 2]]}。
+\end{funcdef}
+
+\begin{funcdef}{inv / tran}{inv(M) \;|\; tran(M)}{Mat}
+\code{inv(M)} 计算可逆方阵的逆矩阵 $M^{-1}$（等价于 \code{M\^{}(-1)}）；\code{tran(M)} 计算转置矩阵 $M^T$（共轭转置见 \cmd{trn(M)}）。\\
+\textbf{示例}：\code{inv([[1,2],[3,4]])} $\Rightarrow$ \code{[[-2, 1], [3/2, -1/2]]}。
+\end{funcdef}
+
+\begin{funcdef}{eigenvals / eigenvects}{eigenvals(M) \;|\; eigenvects(M)}{Mat}
+\code{eigenvals} 返回方阵 \var{M} 的特征值序列（别名 \cmd{egvl}）；\code{eigenvects} 返回 \code{[P, D]} 满足 $M = P D P^{-1}$，其中 \code{P} 的列为特征向量、\code{D} 为对角阵（别名 \cmd{egv}）。\\
+\textbf{示例}：\code{eigenvals([[2,1],[1,2]])} $\Rightarrow$ \code{3, 1}。
+\end{funcdef}
+
+\begin{funcdef}{charpoly}{charpoly(M[, x])}{Mat}
+计算方阵 \var{M} 的特征多项式 $\det(xI - M)$；省略 \var{x} 返回降幂系数列表，传入 \var{x} 返回符号多项式。\\
+\textbf{示例}：\code{charpoly([[2,1],[1,2]], x)} $\Rightarrow$ \code{x\^{}2-4*x+3}。
+\end{funcdef}
+
+\begin{funcdef}{dot / cross}{dot(u, v) \;|\; cross(u, v)}{Mat}
+\code{dot} 计算两等长向量的点积；\code{cross} 计算两三维向量的叉积。\\
+\textbf{示例}：\code{dot([1,2,3], [4,5,6])} $\Rightarrow$ \code{32}；\code{cross([1,0,0], [0,1,0])} $\Rightarrow$ \code{[0, 0, 1]}。
+\end{funcdef}
+
+\begin{funcdef}{idn}{idn(n)}{Mat}
+生成 $n \times n$ 单位矩阵 $I_n$。\\
+\textbf{示例}：\code{idn(3)} $\Rightarrow$ \code{[[1,0,0],[0,1,0],[0,0,1]]}。
+\end{funcdef}
+
+\begin{funcdef}{lu / qr / svd}{lu(M) \;|\; qr(M) \;|\; svd(M)}{Mat}
+\code{lu(M)} 返回带行置换的分解 \code{[P, L, U]}（置换向量、单位下三角、上三角）；\code{qr(M)} 返回正交-上三角分解 \code{[Q, R]}；\code{svd(M)} 返回数值奇异值分解 \code{[U, S, V]} 满足 $M = U \operatorname{diag}(S) V^T$。
+\end{funcdef}
+
+\begin{funcdef}{ker / image}{ker(M) \;|\; image(M)}{Mat}
+返回线性映射矩阵 \var{M} 的零空间（齐次方程 $Mx=0$ 的基础解系）与列空间的一组基向量列表。\\
+\textbf{示例}：\code{ker([[1,2,3],[2,4,6]])} $\Rightarrow$ \code{[[-2,1,0],[-3,0,1]]}。
+\end{funcdef}
+
+\begin{funcdef}{l2norm}{l2norm(v)}{Mat}
+计算向量或展平矩阵的欧几里得 2-范数 $\|v\|_2 = \sqrt{\sum |v_k|^2}$（1-范数与无穷范数见 \cmd{l1norm}、\cmd{linfnorm}）。\\
+\textbf{示例}：\code{l2norm([3, 4])} $\Rightarrow$ \code{5}。
+\end{funcdef}

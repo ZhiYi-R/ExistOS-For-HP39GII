@@ -1,0 +1,185 @@
+% ============================================================================
+% 第 4 章：Giac CAS 进阶函数专题
+% ============================================================================
+\chapter{Giac CAS 进阶函数专题}
+
+除 \code{CalcCatalog} 收录的 125 项命令外，内置 Giac 内核还包含以下常用高等数学、工程计算与编程函数，按专题归类如下。
+
+\section{微积分扩展、特殊函数与向量分析}
+
+\begin{xltabular}{\linewidth}{@{}L{34mm}L{45mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{函数名} & \thcell{调用语法} & \thcell{功能说明与示例} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{函数名} & \thcell{调用语法} & \thcell{功能说明（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cmd{Gamma} / \cmd{Beta} & {\ttfamily\footnotesize\color{exNavy}Gamma(\allowbreak{}z)} / {\ttfamily\footnotesize\color{exNavy}Beta(\allowbreak{}x,\allowbreak{}y)} & 伽马函数 $\Gamma(z)$ 与贝塔函数 $B(x,y)$；\code{Gamma(5) => 24}，{\ttfamily\footnotesize\color{exNavy}Gamma(\allowbreak{}1/\allowbreak{}2) =\allowbreak{}> sqrt(\allowbreak{}pi)}。 \\
+  \rowcolor{exRowAlt}
+  \cmd{lgamma} / \cmd{ugamma} & {\ttfamily\footnotesize\color{exNavy}lgamma(\allowbreak{}a,\allowbreak{}x)} / {\ttfamily\footnotesize\color{exNavy}ugamma(\allowbreak{}a,\allowbreak{}x)} & 下/上不完全伽马函数 $\gamma(a,x)$ 与 $\Gamma(a,x)$。 \\
+  \cmd{Zeta} / \cmd{Psi} & {\ttfamily\footnotesize\color{exNavy}Zeta(\allowbreak{}s)} / {\ttfamily\footnotesize\color{exNavy}Psi(\allowbreak{}x[,\allowbreak{}n])} & 黎曼 $\zeta(s)$ 函数与双伽马/多伽马函数 $\psi^{(n)}(x)$；\code{Zeta(2) => pi\^{}2/6}。 \\
+  \rowcolor{exRowAlt}
+  \cmd{erf} / \cmd{erfc} & {\ttfamily\footnotesize\color{exNavy}erf(\allowbreak{}x)} / {\ttfamily\footnotesize\color{exNavy}erfc(\allowbreak{}x)} & 误差函数 $\operatorname{erf}(x)$ 与互补误差函数 $\operatorname{erfc}(x)$。 \\
+  \cmd{Si} / \cmd{Ci} / \cmd{Ei} & {\ttfamily\footnotesize\color{exNavy}Si(\allowbreak{}x)}, {\ttfamily\footnotesize\color{exNavy}Ci(\allowbreak{}x)}, {\ttfamily\footnotesize\color{exNavy}Ei(\allowbreak{}x)} & 正弦积分、余弦积分与指数积分。 \\
+  \rowcolor{exRowAlt}
+  \cmd{besselJ/Y/I/K} & {\ttfamily\footnotesize\color{exNavy}besselJ(\allowbreak{}n,\allowbreak{}x)} 等 & 第一/二类贝塞尔函数 $J_n, Y_n$ 与修正贝塞尔函数 $I_n, K_n$（大写 \code{BesselJ..K} 等价）。 \\
+  \cmd{Airy\_\allowbreak{}Ai} / \cmd{Airy\_\allowbreak{}Bi} & {\ttfamily\footnotesize\color{exNavy}Airy\_Ai(\allowbreak{}x)}, {\ttfamily\footnotesize\color{exNavy}Airy\_Bi(\allowbreak{}x)} & 艾里函数 $\operatorname{Ai}(x)$ 与 $\operatorname{Bi}(x)$。 \\
+  \rowcolor{exRowAlt}
+  \cmd{Dirac} / \cmd{Heaviside} & {\ttfamily\footnotesize\color{exNavy}Dirac(\allowbreak{}x)}, {\ttfamily\footnotesize\color{exNavy}Heaviside(\allowbreak{}x)} & 狄拉克冲激函数 $\delta(x)$ 与单位阶跃函数 $u(x)$，支持与 \code{laplace}/\code{ilaplace} 配合使用。 \\
+  \cmd{sign} / \cmd{atan2} / \cmd{logb} & {\ttfamily\footnotesize\color{exNavy}sign(\allowbreak{}x)}, {\ttfamily\footnotesize\color{exNavy}atan2(\allowbreak{}y,\allowbreak{}x)}, {\ttfamily\footnotesize\color{exNavy}logb(\allowbreak{}x,\allowbreak{}b)} & 符号函数、四象限反正切与任意底对数 $\log_b x$。 \\
+  \rowcolor{exRowAlt}
+  \cmd{cot/sec/csc} & {\ttfamily\footnotesize\color{exNavy}cot(\allowbreak{}x)}, {\ttfamily\footnotesize\color{exNavy}acot(\allowbreak{}x)}, {\ttfamily\footnotesize\color{exNavy}coth(\allowbreak{}x)} 等 & 余切、正割、余割及其反函数与双曲函数（\code{sech}, \code{csch}, \code{asec}, \code{acsc}）。 \\
+  \cmd{odesolve} & {\ttfamily\footnotesize\color{exNavy}odesolve(\allowbreak{}f(\allowbreak{}t,\allowbreak{}y),\allowbreak{} t=\allowbreak{}t0..t1,\allowbreak{} y0)} & 数值求解常微分方程初值问题（自适应步长），返回 $y(t_1)$。 \\
+  \rowcolor{exRowAlt}
+  \cmd{romberg} / \cmd{nInt} & {\ttfamily\footnotesize\color{exNavy}romberg(\allowbreak{}f,\allowbreak{} x,\allowbreak{} a,\allowbreak{} b)} / {\ttfamily\footnotesize\color{exNavy}nInt(\allowbreak{}f,\allowbreak{}x,\allowbreak{}a,\allowbreak{}b)} & 龙贝格法与自适应数值定积分，用于无初等原函数的定积分。 \\
+  \cmd{fMin} / \cmd{fMax} & {\ttfamily\footnotesize\color{exNavy}fMin(\allowbreak{}f,\allowbreak{} x=\allowbreak{}a..b)} / {\ttfamily\footnotesize\color{exNavy}fMax(\allowbreak{}f,\allowbreak{} x=\allowbreak{}a..b)} & 在区间或初值附近数值搜索局部极小/极大值点。 \\
+  \rowcolor{exRowAlt}
+  \cmd{residue} & {\ttfamily\footnotesize\color{exNavy}residue(\allowbreak{}f,\allowbreak{} x,\allowbreak{} a)} & 计算复变函数 \var{f} 在 $x = a$ 处的留数 $\operatorname{Res}(f, a)$。 \\
+  \cmd{laplacian} / \cmd{div} & {\ttfamily\footnotesize\color{exNavy}laplacian(\allowbreak{}f,\allowbreak{} [x,\allowbreak{}y,\allowbreak{}z])} & 拉普拉斯算子 $\nabla^2 f$；\code{div} 为散度简称。 \\
+  \rowcolor{exRowAlt}
+  \cmd{potential} / \cmd{vpotential} & {\ttfamily\footnotesize\color{exNavy}potential(\allowbreak{}F,\allowbreak{} [x,\allowbreak{}y,\allowbreak{}z])} & 求无旋向量场的标量势函数；\code{vpotential} 求无源向量场的向量势。 \\
+  \cmd{ibpdv} / \cmd{ibpu} & {\ttfamily\footnotesize\color{exNavy}ibpdv(\allowbreak{}[f,\allowbreak{} g],\allowbreak{} x)} & 分部积分辅助函数（分别指定 $dv$ 或 $u$ 部分）。 \\
+\end{xltabular}
+
+\section{高等线性代数、矩阵构造与二次型}
+
+\begin{xltabular}{\linewidth}{@{}L{34mm}L{45mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{函数名} & \thcell{调用语法} & \thcell{功能说明} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{函数名} & \thcell{调用语法} & \thcell{功能说明（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cmd{cholesky} & {\ttfamily\footnotesize\color{exNavy}cholesky(\allowbreak{}M)} & 对称正定矩阵的 Cholesky 分解，返回下三角矩阵 $L$ 满足 $M = LL^T$。 \\
+  \rowcolor{exRowAlt}
+  \cmd{hessenberg} / \cmd{schur} & {\ttfamily\footnotesize\color{exNavy}hessenberg(\allowbreak{}M)} / {\ttfamily\footnotesize\color{exNavy}schur(\allowbreak{}M)} & 上 Hessenberg 约化 $[P, H]$ 与实/复舒尔分解 $[Q, T]$。 \\
+  \cmd{jordan} & {\ttfamily\footnotesize\color{exNavy}jordan(\allowbreak{}M)} & 计算方阵的若尔当标准型，返回 $[P, J]$ 使 $M = P J P^{-1}$。 \\
+  \rowcolor{exRowAlt}
+  \cmd{ismith} / \cmd{ihermite} & {\ttfamily\footnotesize\color{exNavy}ismith(\allowbreak{}M)} / {\ttfamily\footnotesize\color{exNavy}ihermite(\allowbreak{}M)} & 整数矩阵的史密斯标准型与埃尔米特标准型。 \\
+  \cmd{gramschmidt} & {\ttfamily\footnotesize\color{exNavy}gramschmidt(\allowbreak{}V[,\allowbreak{} normalize])} & 格拉姆-施密特正交化（第二参数取 \code{1} 输出单位正交基）。 \\
+  \rowcolor{exRowAlt}
+  \cmd{pcar} / \cmd{pmin} & {\ttfamily\footnotesize\color{exNavy}pcar(\allowbreak{}M,\allowbreak{} x)} / {\ttfamily\footnotesize\color{exNavy}pmin(\allowbreak{}M,\allowbreak{} x)} & 特征多项式（Faddeev 算法）与最小多项式。 \\
+  \cmd{companion} / \cmd{sylvester} & {\ttfamily\footnotesize\color{exNavy}companion(\allowbreak{}p,\allowbreak{} x)} / {\ttfamily\footnotesize\color{exNavy}sylvester(\allowbreak{}p,\allowbreak{}q,\allowbreak{}x)} & 由多项式构造伴随矩阵；构造两多项式的西尔维斯特矩阵。 \\
+  \rowcolor{exRowAlt}
+  \cmd{gauss} / \cmd{q2a} / \cmd{a2q} & {\ttfamily\footnotesize\color{exNavy}gauss(\allowbreak{}q,\allowbreak{} vars)}, {\ttfamily\footnotesize\color{exNavy}q2a(\allowbreak{}q,\allowbreak{} vars)} & 二次型拉格朗日配方法化平方和；二次型与对称矩阵互转。 \\
+  \cmd{cond} / \cmd{frobenius\_\allowbreak{}norm} & {\ttfamily\footnotesize\color{exNavy}cond(\allowbreak{}M[,\allowbreak{} p])}, {\ttfamily\footnotesize\color{exNavy}frobenius\_norm(\allowbreak{}M)} & 矩阵条件数与弗罗贝尼乌斯范数（另含 \code{l1norm}、\code{linfnorm}）。 \\
+  \rowcolor{exRowAlt}
+  \cmd{basis} / \cmd{ibasis} & {\ttfamily\footnotesize\color{exNavy}basis(\allowbreak{}V)} / {\ttfamily\footnotesize\color{exNavy}ibasis(\allowbreak{}U,\allowbreak{} W)} & 向量组张成子空间的基；两子空间交集的基。 \\
+  \cmd{diag} / \cmd{blockmatrix} & {\ttfamily\footnotesize\color{exNavy}diag(\allowbreak{}[a,\allowbreak{}b,\allowbreak{}c])}, {\ttfamily\footnotesize\color{exNavy}blockmatrix(\allowbreak{}r,\allowbreak{}c,\allowbreak{}L)} & 构造对角/分块对角阵或拼接分块矩阵；另含 \code{hilbert(n)}、\code{vandermonde(L)}、\code{hadamard(A,B)}。 \\
+  \rowcolor{exRowAlt}
+  \cmd{matpow} / \cmd{exp} & {\ttfamily\footnotesize\color{exNavy}matpow(\allowbreak{}M,\allowbreak{} n)} / {\ttfamily\footnotesize\color{exNavy}exp(\allowbreak{}M)} & 符号计算矩阵幂 $M^n$ 与矩阵指数 $e^M$（用于线性状态空间转移矩阵）。 \\
+  \cmd{simult} / \cmd{ref} & {\ttfamily\footnotesize\color{exNavy}simult(\allowbreak{}A,\allowbreak{} B)} / {\ttfamily\footnotesize\color{exNavy}ref(\allowbreak{}M)} & 同步求解多右端线性方程组 $AX=B$；化为行阶梯形。 \\
+  \rowcolor{exRowAlt}
+  \cmd{adjoint\_\allowbreak{}matrix} / \cmd{trn} & {\ttfamily\footnotesize\color{exNavy}adjoint\_matrix(\allowbreak{}M)} / {\ttfamily\footnotesize\color{exNavy}trn(\allowbreak{}M)} & 伴随矩阵（余子式转置）与共轭转置矩阵 $M^H$。 \\
+\end{xltabular}
+
+\section{多项式、正交多项式、Gröbner 基与数论}
+
+\begin{xltabular}{\linewidth}{@{}L{34mm}L{45mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{函数名} & \thcell{调用语法} & \thcell{功能说明} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{函数名} & \thcell{调用语法} & \thcell{功能说明（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cmd{gbasis} / \cmd{greduce} & {\ttfamily\footnotesize\color{exNavy}gbasis(\allowbreak{}polys,\allowbreak{} vars[,\allowbreak{} order])} & 计算多项式理想的 Gröbner 基及归约（单项式序可选 \code{plex}/\code{tdeg}/\code{revlex}）。 \\
+  \rowcolor{exRowAlt}
+  \cmd{resultant} & {\ttfamily\footnotesize\color{exNavy}resultant(\allowbreak{}p,\allowbreak{} q,\allowbreak{} x)} & 计算两多项式关于 \var{x} 的结式。 \\
+  \cmd{sturm} / \cmd{sturmab} & {\ttfamily\footnotesize\color{exNavy}sturmab(\allowbreak{}p,\allowbreak{} x,\allowbreak{} a,\allowbreak{} b)} & 施图姆序列与区间 $(a, b]$ 内实根个数判定。 \\
+  \rowcolor{exRowAlt}
+  \cmd{realproot} & {\ttfamily\footnotesize\color{exNavy}realproot(\allowbreak{}p[,\allowbreak{} eps])} & 仅计算一元多项式的实数根（可指定精度）。 \\
+  \cmd{cpartfrac} & {\ttfamily\footnotesize\color{exNavy}cpartfrac(\allowbreak{}f,\allowbreak{} x)} & 在复数域 $\mathbb{C}$ 上执行部分分式展开。 \\
+  \rowcolor{exRowAlt}
+  \cmd{horner} / \cmd{ptayl} & {\ttfamily\footnotesize\color{exNavy}horner(\allowbreak{}p,\allowbreak{} a[,\allowbreak{} x])} / {\ttfamily\footnotesize\color{exNavy}ptayl(\allowbreak{}p,\allowbreak{} a,\allowbreak{} x)} & 秦九韶（Horner）求值；多项式在 $x=a$ 处的平移展开。 \\
+  \cmd{symb2poly} / \cmd{poly2symb} & {\ttfamily\footnotesize\color{exNavy}symb2poly(\allowbreak{}p,\allowbreak{} x)} / {\ttfamily\footnotesize\color{exNavy}poly2symb(\allowbreak{}L,\allowbreak{} x)} & 符号多项式与系数列表互转（另含 \code{peval}、\code{pcoeff}）。 \\
+  \rowcolor{exRowAlt}
+  \cmd{tchebyshev1/2} & {\ttfamily\footnotesize\color{exNavy}tchebyshev1(\allowbreak{}n,\allowbreak{} x)} 等 & 第一/二类切比雪夫多项式；同系列含 \cmd{legendre(n,x)}、\cmd{hermite(n,x)}、\cmd{laguerre(n,x)}、\cmd{cyclotomic(n)}。 \\
+  \cmd{iegcd} / \cmd{egcd} / \cmd{abcuv} & {\ttfamily\footnotesize\color{exNavy}iegcd(\allowbreak{}a,\allowbreak{}b)}, {\ttfamily\footnotesize\color{exNavy}abcuv(\allowbreak{}a,\allowbreak{}b,\allowbreak{}c)} & 整数/多项式扩展欧几里得算法，求贝祖系数 $au+bv=\gcd(a,b)$ 或 $au+bv=c$。 \\
+  \rowcolor{exRowAlt}
+  \cmd{ichinrem} / \cmd{chinrem} & {\ttfamily\footnotesize\color{exNavy}ichinrem(\allowbreak{}[r1,\allowbreak{}m1],\allowbreak{}[r2,\allowbreak{}m2])} & 整数/多项式中国剩余定理求解同余方程组。 \\
+  \cmd{euler} / \cmd{idivis} / \cmd{divisors} & {\ttfamily\footnotesize\color{exNavy}euler(\allowbreak{}n)}, {\ttfamily\footnotesize\color{exNavy}idivis(\allowbreak{}n)} & 欧拉函数 $\varphi(n)$ 与正整数全部约数列表。 \\
+  \rowcolor{exRowAlt}
+  \cmd{prevprime} / \cmd{ifactors} / \cmd{pa2b2} & {\ttfamily\footnotesize\color{exNavy}ifactors(\allowbreak{}n)}, {\ttfamily\footnotesize\color{exNavy}pa2b2(\allowbreak{}p)} & 小于 $n$ 的最大素数、质因数幂次列表、将 $4k+1$ 型素数拆分为 $a^2+b^2$。 \\
+  \cmd{smod} & {\ttfamily\footnotesize\color{exNavy}smod(\allowbreak{}a,\allowbreak{} m)} & 对称取模，结果落于 $(-m/2, m/2]$。 \\
+\end{xltabular}
+
+\section{概率分布、非线性回归、信号变换与置换群}
+
+\begin{xltabular}{\linewidth}{@{}L{36mm}L{45mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{函数名} & \thcell{调用语法} & \thcell{功能说明} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{函数名} & \thcell{调用语法} & \thcell{功能说明（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cmd{student} / \cmd{\_\allowbreak{}cdf} / \cmd{\_\allowbreak{}icdf} & {\ttfamily\footnotesize\color{exNavy}student\_icdf(\allowbreak{}df,\allowbreak{} p)} 等 & $t$ 分布 PDF、CDF 与分位数（用于置信区间与 $t$ 检验）。 \\
+  \rowcolor{exRowAlt}
+  \cmd{chisquare} / \cmd{\_\allowbreak{}cdf} / \cmd{\_\allowbreak{}icdf} & {\ttfamily\footnotesize\color{exNavy}chisquare\_cdf(\allowbreak{}df,\allowbreak{} x)} 等 & $\chi^2$ 分布 PDF、CDF 与分位数。 \\
+  \cmd{fisher} / \cmd{\_\allowbreak{}cdf} / \cmd{\_\allowbreak{}icdf} & {\ttfamily\footnotesize\color{exNavy}fisher\_cdf(\allowbreak{}d1,\allowbreak{} d2,\allowbreak{} x)} 等 & $F$ 分布 PDF、CDF 与分位数。 \\
+  \rowcolor{exRowAlt}
+  \cmd{poisson} / \cmd{geometric} & {\ttfamily\footnotesize\color{exNavy}poisson(\allowbreak{}lam,\allowbreak{} k)}, {\ttfamily\footnotesize\color{exNavy}geometric(\allowbreak{}p,\allowbreak{}k)} & 泊松分布与几何分布（均配有 \code{\_cdf} 与 \code{\_icdf} 后缀函数）。 \\
+  \cmd{exponential} / \cmd{uniform} / \cmd{cauchy} / \cmd{weibull} & {\ttfamily\footnotesize\color{exNavy}exponential(\allowbreak{}l,\allowbreak{}x)}, {\ttfamily\footnotesize\color{exNavy}weibull(\allowbreak{}k,\allowbreak{}l,\allowbreak{}x)} 等 & 指数、均匀、柯西、威布尔及 \cmd{gammad}、\cmd{betad} 连续分布族（均配 \code{\_cdf}/\code{\_icdf}）。 \\
+  \rowcolor{exRowAlt}
+  \cmd{normal\_\allowbreak{}icdf} / \cmd{binomial\_\allowbreak{}cdf/icdf} & {\ttfamily\footnotesize\color{exNavy}normal\_icdf(\allowbreak{}m,\allowbreak{} s,\allowbreak{} p)} & 正态与二项分布的累计概率及逆分位数。 \\
+  \cmd{quartiles} / \cmd{quantile} & {\ttfamily\footnotesize\color{exNavy}quartiles(\allowbreak{}L)}, {\ttfamily\footnotesize\color{exNavy}quantile(\allowbreak{}L,\allowbreak{} p)} & 五数概括 {\ttfamily\footnotesize\color{exNavy}[min,\allowbreak{} Q1,\allowbreak{} med,\allowbreak{} Q3,\allowbreak{} max]} 与任意分位数。 \\
+  \rowcolor{exRowAlt}
+  \cmd{covariance} / \cmd{correlation} & {\ttfamily\footnotesize\color{exNavy}covariance(\allowbreak{}X,\allowbreak{}Y)}, {\ttfamily\footnotesize\color{exNavy}correlation(\allowbreak{}X,\allowbreak{}Y)} & 协方差与 Pearson 相关系数 $r$。 \\
+  \cmd{linear\_\allowbreak{}regression} 等 6 种回归 & {\ttfamily\footnotesize\color{exNavy}polynomial\_regression(\allowbreak{}X,\allowbreak{}Y,\allowbreak{}deg)} & 支持 \code{linear\_}、\code{polynomial\_}、\code{exponential\_}、\code{logarithmic\_}、\code{power\_} 与 {\ttfamily\footnotesize\color{exNavy}logistic\_regression}。 \\
+  \rowcolor{exRowAlt}
+  \cmd{ranm} / \cmd{randvector} / \cmd{randpoly} & {\ttfamily\footnotesize\color{exNavy}ranm(\allowbreak{}r,\allowbreak{}c[,\allowbreak{}dist])}, {\ttfamily\footnotesize\color{exNavy}randNorm(\allowbreak{}m,\allowbreak{}s)} & 随机矩阵、随机向量、随机多项式与正态随机数（\code{randexp} 为指数随机）。 \\
+  \cmd{fft} / \cmd{ifft} & {\ttfamily\footnotesize\color{exNavy}fft(\allowbreak{}L)} / {\ttfamily\footnotesize\color{exNavy}ifft(\allowbreak{}L)} & 基-2 快速傅里叶变换与逆变换（列表长度需为 $2^m$）。 \\
+  \rowcolor{exRowAlt}
+  \cmd{ztrans} / \cmd{invztrans} & {\ttfamily\footnotesize\color{exNavy}ztrans(\allowbreak{}f,\allowbreak{} n,\allowbreak{} z)} / {\ttfamily\footnotesize\color{exNavy}invztrans(\allowbreak{}F,\allowbreak{}z,\allowbreak{}n)} & 单边符号 $Z$ 变换与逆 $Z$ 变换。 \\
+  \cmd{fourier\_\allowbreak{}cn} & {\ttfamily\footnotesize\color{exNavy}fourier\_cn(\allowbreak{}f,\allowbreak{} x,\allowbreak{} T,\allowbreak{} n)} & 复指数形式傅里叶级数系数 $c_n$。 \\
+  \rowcolor{exRowAlt}
+  \cmd{cycles2permu} / \cmd{permu2cycles} & {\ttfamily\footnotesize\color{exNavy}permu2cycles(\allowbreak{}[1,\allowbreak{}2,\allowbreak{}0])} & 置换与轮换分解互转；另含 \code{nextperm}、\code{prevperm}、\code{signature}、\code{permuorder}、\code{perminv}、\code{groupermu}。 \\
+\end{xltabular}
+
+\section{列表、函数式编程、假设约束与表达式变换}
+
+\begin{xltabular}{\linewidth}{@{}L{36mm}L{45mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{函数名} & \thcell{调用语法} & \thcell{功能说明} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \tableheaderrow \thcell{函数名} & \thcell{调用语法} & \thcell{功能说明（续）} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cmd{map} / \cmd{apply} / \cmd{select} & {\ttfamily\footnotesize\color{exNavy}map(\allowbreak{}L,\allowbreak{} f)}, {\ttfamily\footnotesize\color{exNavy}select(\allowbreak{}pred,\allowbreak{} L)} & 对列表逐项映射或按谓词过滤；\code{zip(f, L1, L2)} 将两列表配对合并。 \\
+  \rowcolor{exRowAlt}
+  \cmd{concat} / \cmd{append} / \cmd{prepend} & {\ttfamily\footnotesize\color{exNavy}concat(\allowbreak{}L1,\allowbreak{} L2)}, {\ttfamily\footnotesize\color{exNavy}append(\allowbreak{}L,\allowbreak{} x)} & 拼接列表、尾部追加或头部插入；\code{revlist(L)} 反转列表，\code{flatten(L)} 展平嵌套。 \\
+  \cmd{head} / \cmd{tail} / \cmd{mid} & {\ttfamily\footnotesize\color{exNavy}mid(\allowbreak{}L,\allowbreak{} pos[,\allowbreak{} len])} & 取首元素、除首外的剩余列表，或提取子列表/子字符串。 \\
+  \rowcolor{exRowAlt}
+  \cmd{makelist} / \cmd{makemat} / \cmd{matrix} & {\ttfamily\footnotesize\color{exNavy}matrix(\allowbreak{}r,\allowbreak{} c,\allowbreak{} (\allowbreak{}j,\allowbreak{}k)->expr)} & 按通项公式生成列表或 $r\times c$ 矩阵；\code{list2mat}/\code{mat2list} 互转。 \\
+  \cmd{cumsum} / \cmd{deltalist} / \cmd{count} & {\ttfamily\footnotesize\color{exNavy}cumsum(\allowbreak{}L)}, {\ttfamily\footnotesize\color{exNavy}count\_eq(\allowbreak{}v,\allowbreak{} L)} & 累计前缀和、相邻差分列表、条件计数（\code{count\_inf}/\code{count\_sup}）。 \\
+  \rowcolor{exRowAlt}
+  \cmd{when} / \cmd{ifte} / \cmd{piecewise} & {\ttfamily\footnotesize\color{exNavy}piecewise(\allowbreak{}x<0,\allowbreak{} -x,\allowbreak{} x)} & 分段函数与条件求值；\code{piecewise} 支持符号求导与积分。 \\
+  \cmd{assume} / \cmd{additionally} / \cmd{about} & {\ttfamily\footnotesize\color{exNavy}assume(\allowbreak{}a>0)}, {\ttfamily\footnotesize\color{exNavy}about(\allowbreak{}a)} & 为符号变量附加定义域或类型约束（如 $a>0$、{\ttfamily\footnotesize\color{exNavy}assume(\allowbreak{}n,\allowbreak{}integer)}），供积分与化简过程使用。 \\
+  \rowcolor{exRowAlt}
+  \cmd{unapply} / \cmd{quote} / \cmd{eval} & {\ttfamily\footnotesize\color{exNavy}unapply(\allowbreak{}expr,\allowbreak{} x)} & 将含 \code{x} 的表达式封装为函数；\code{quote} 延迟求值，\code{eval} 强制求值。 \\
+  \cmd{convert} / \cmd{hyp2exp} / \cmd{tlin} & {\ttfamily\footnotesize\color{exNavy}convert(\allowbreak{}expr,\allowbreak{} parfrac)} & 表达式表示形式转换（目标可选 {\ttfamily\footnotesize\color{exNavy}polynom/\allowbreak{}parfrac/\allowbreak{}trig/\allowbreak{}expln/\allowbreak{}base/\allowbreak{}confrac} 等）；\code{tlin} 线性化三角乘积。 \\
+  \rowcolor{exRowAlt}
+  \cmd{polar\_\allowbreak{}coordinates} / \cmd{rectangular\_\allowbreak{}coordinates} & {\ttfamily\footnotesize\color{exNavy}polar\_coordinates(\allowbreak{}1+i)} & 复数或二维点在直角坐标与极坐标间互转。 \\
+  \cmd{string} / \cmd{expr} / \cmd{cat} & {\ttfamily\footnotesize\color{exNavy}string(\allowbreak{}123)}, {\ttfamily\footnotesize\color{exNavy}expr(\allowbreak{}"2+3")} & 表达式与字符串互转及拼接；\code{asc}/\code{char} 做 ASCII 码互转，\code{type}/\code{subtype} 返回对象类型。 \\
+  \rowcolor{exRowAlt}
+  \cmd{time} / \cmd{restart} & {\ttfamily\footnotesize\color{exNavy}time(\allowbreak{}expr)} & 测量表达式计算耗时（秒）；\code{restart} 重置当前 CAS 符号表。 \\
+\end{xltabular}

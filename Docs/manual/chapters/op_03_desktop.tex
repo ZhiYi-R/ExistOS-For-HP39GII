@@ -1,0 +1,209 @@
+% ============================================================================
+% 第 3 章：4bpp 双语桌面系统与系统页面
+% ============================================================================
+\chapter{4bpp 双语桌面系统与系统页面}
+
+\section{桌面布局、状态栏与全局按键}
+
+ExistOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中实时切换中/英文界面。屏幕由上至下分为三层（图~\ref{fig:desktop-layout}）：
+\begin{enumerate}
+  \item \textbf{顶部状态栏（高 14\,px，深色反显）}：左侧显示当前页面标题或当前目录路径；右侧依次显示省电模式标识（\code{S} 或 \code{L}，关闭时不显示）、虚拟内存标识（\code{SWP}，仅开启 Swap 时显示）、电池电压（如 \code{1.4V}，纯 USB 供电显示 \code{USB}）与 24 小时制时钟 \code{HH:MM}。
+  \item \textbf{主内容区（高 98\,px）}：显示应用入口、文件列表、终端输出、系统监控数据或设置列表。
+  \item \textbf{底部软键栏（高 15\,px）}：对应物理键 \key{F1}–\key{F6}。常态下为六个顶级页面：\softkey{F1}\;\texttt{应用(Apps)}、\softkey{F2}\;\texttt{文件(Files)}、\softkey{F3}\;\texttt{终端(Term)}、\softkey{F4}\;\texttt{系统(Sys)}、\softkey{F5}\;\texttt{设置(Set)}、\softkey{F6}\;\texttt{关于(Info)}；进入文本预览或时间编辑时切换为对应操作标签。
+\end{enumerate}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[font=\sffamily]
+    \fill[exLcdFrame, rounded corners=4pt] (-0.22,-0.22) rectangle (10.46,5.60);
+    \node[anchor=west, text=white, font=\sffamily\bfseries\scriptsize] at (0.0, 5.34)
+      {ExistOS 桌面主界面示意（256$\times$127 4bpp 灰度，中文模式）};
+    \fill[exLcdBg] (0,0) rectangle (10.24,5.08);
+    \draw[exLcdFrame, line width=0.6pt] (0,0) rectangle (10.24,5.08);
+
+    \fill[exLcdFrame] (0,4.52) rectangle (10.24,5.08);
+    \node[anchor=west, text=exLcdBg, font=\sffamily\bfseries\scriptsize] at (0.14, 4.80)
+      {应用 \quad{\normalfont\tiny VIEWS 关于}};
+    \node[anchor=east, text=exLcdBg, font=\ttfamily\bfseries\scriptsize] at (10.10, 4.80)
+      {S \quad 1.4V \quad 18:30};
+
+    \fill[exLcdFrame!16!exLcdBg, rounded corners=2pt] (0.20,2.66) rectangle (5.00,4.34);
+    \draw[exLcdFrame, line width=1.2pt, rounded corners=2pt] (0.20,2.66) rectangle (5.00,4.34);
+    \node[anchor=west, text=exLcdFrame, font=\sffamily\bfseries\small] at (0.42, 3.82) {计算器（Calc）};
+    \node[anchor=west, text=exLcdFrame!80, font=\sffamily\scriptsize] at (0.42, 3.12) {符号与绘图};
+    \draw[exLcdFrame, line width=0.6pt] (3.85,3.00) rectangle (4.78,4.02);
+    \node[text=exLcdFrame, font=\ttfamily\scriptsize] at (4.315, 3.51) {$\int f\,dx$};
+
+    \fill[white!45!exLcdBg, rounded corners=2pt] (0.20,0.78) rectangle (5.00,2.46);
+    \draw[exLcdFrame!80, line width=0.6pt, rounded corners=2pt] (0.20,0.78) rectangle (5.00,2.46);
+    \node[anchor=west, text=exLcdFrame, font=\sffamily\bfseries\small] at (0.42, 1.94) {3D绘图（3D Plot）};
+    \node[anchor=west, text=exLcdFrame!80, font=\sffamily\scriptsize] at (0.42, 1.24) {三维曲面};
+    \draw[exLcdFrame!80, line width=0.5pt] (3.88,1.12) -- (4.32,1.98) -- (4.78,1.22) -- cycle;
+
+    \foreach \rx/\ry/\zh/\en in {
+      5.24/2.66/文件/Files,
+      7.74/2.66/终端/Term,
+      5.24/0.78/系统/Sys,
+      7.74/0.78/设置/Set
+    }{
+      \fill[white!45!exLcdBg, rounded corners=2pt] (\rx,\ry) rectangle (\rx+2.30,\ry+1.68);
+      \draw[exLcdFrame!80, line width=0.6pt, rounded corners=2pt] (\rx,\ry) rectangle (\rx+2.30,\ry+1.68);
+      \node[text=exLcdFrame, font=\sffamily\bfseries\footnotesize] at (\rx+1.15, \ry+1.06) {\zh};
+      \node[text=exLcdFrame!75, font=\ttfamily\scriptsize] at (\rx+1.15, \ry+0.48) {\en};
+    }
+
+    \draw[exLcdFrame, line width=0.6pt] (0,0.60) -- (10.24,0.60);
+    \fill[exLcdFrame] (0,0) rectangle (1.706,0.60);
+    \node[text=exLcdBg, font=\sffamily\bfseries\scriptsize] at (0.853, 0.30) {应用};
+    \foreach \i/\lbl in {1/文件, 2/终端, 3/系统, 4/设置, 5/关于}{
+      \draw[exLcdFrame!70, line width=0.45pt] (\i*1.706,0) -- (\i*1.706,0.60);
+      \node[text=exLcdFrame, font=\sffamily\scriptsize] at (\i*1.706+0.853, 0.30) {\lbl};
+    }
+
+    \draw[{Latex[length=1.4mm]}-, exMuted, thin] (10.55, 4.80) -- (11.15, 4.80)
+      node[anchor=west, font=\sffamily\scriptsize, text=exSlate] {14\,px 状态栏};
+    \draw[{Latex[length=1.4mm]}-, exMuted, thin] (10.55, 2.56) -- (11.15, 2.56)
+      node[anchor=west, font=\sffamily\scriptsize, text=exSlate] {98\,px 内容区（3$\times$2）};
+    \draw[{Latex[length=1.4mm]}-, exMuted, thin] (10.55, 0.30) -- (11.15, 0.30)
+      node[anchor=west, font=\sffamily\scriptsize, text=exSlate] {15\,px F1--F6 软键栏};
+  \end{tikzpicture}
+  \caption{ExistOS 桌面「应用（Apps）」启动器界面分区示意}
+  \label{fig:desktop-layout}
+\end{figure}
+
+桌面全局快捷键：按 \key{F1}–\key{F6} 直接切换六个标签页；按 \key{HOME} 返回「应用」页并将焦点复位到 Calc；按 \key{APPS} 启动或切回 Calc；按 \key{VIEWS} 返回上一级，或在「应用」页与上次访问的其他系统页（默认「关于」）之间往返；按 \shiftcombo{ON/C} 执行安全关机（保存配置并同步 FTL 后断电；若闪存同步失败，弹出 \texttt{[ENTER]重试 [VIEWS]取消} 提示）。
+
+\section{应用（Apps）启动器}
+
+\softkey{F1}\;\texttt{应用} 页以 3 列 $\times$ 2 行卡片排列系统入口：左侧两张大卡片分别启动\textbf{计算器（Calc）}与\textbf{3D绘图（3D Plot）}，右侧 2$\times$2 卡片分别进入文件、终端、系统与设置。使用方向键移动焦点并按 \key{ENTER} 打开；在桌面任意页面按 \key{APPS} 可直接进入计算器，在应用页按数字键 \key{3} 可直接启动 3D 绘图。
+
+若 Calc 正在执行耗时计算而用户按 \key{HOME} 返回桌面，计算会在后台继续运行，应用页底部显示 \code{计算中 | APPS:返回} 与 \code{ON:取消 | 完成后切换应用}。此时按 \key{APPS} 可切回 Calc 查看结果，按 \key{ON/C} 可中止该次计算后再打开其他应用。
+
+\section{文件（Files）管理器与文本预览器}
+
+\softkey{F2}\;\texttt{文件} 页提供 FatFs 目录浏览、删除与文本预览。目录列表每屏显示 5 行（带滚动条），按目录优先（前缀 \texttt{[D]}）、文件随后（右侧标明 B/K/M 大小）及文件名忽略大小写升序排列。
+
+\begin{table}[htbp]
+  \centering
+  \caption{文件管理器与文本预览器按键对照}
+  \label{tab:files-keys}
+  \begin{tabularx}{\linewidth}{@{}L{30mm}L{42mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{场景} & \thcell{按键} & \thcell{操作说明} \\
+    \midrule
+    目录列表 & \key{$\uparrow$} / \key{$\downarrow$} & 上下移动选中项（长按连发：延迟 260\,ms，周期 55\,ms） \\
+    \rowcolor{exRowAlt}
+    目录列表 & \key{$-$} / \key{$+$} & 上/下翻页（步长 5 项，支持连发） \\
+    目录列表 & \key{ENTER} / \key{$\rightarrow$} & 进入目录，或以文本方式预览文件 \\
+    \rowcolor{exRowAlt}
+    目录列表 & \key{$\leftarrow$} / \key{VIEWS} & 返回上级目录（在根目录 \pathstr{/} 按 \key{VIEWS} 返回应用页） \\
+    目录列表 & \key{BS}（\texttt{←}） & 弹出删除确认（\texttt{[ENTER]删除 [VIEWS]取消}）；目录执行递归删除 \\
+    \midrule
+    文本预览器 & \key{$\uparrow$} / \key{$\downarrow$} & 逐行滚动（5$\times$8 字体，每行 40 字符，同屏 11 行） \\
+    \rowcolor{exRowAlt}
+    文本预览器 & \softkey{F1}\;\texttt{顶部} / \softkey{F2}\;\texttt{上页} / \softkey{F3}\;\texttt{下页} & 跳至文件首行或按页翻滚（\key{$-$} / \key{$+$} 亦可翻页） \\
+    文本预览器 & \softkey{F6}\;\texttt{返回} / \key{$\leftarrow$} / \key{BS} / \key{VIEWS} & 退出预览返回列表 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{notebox}[文件管理器使用限制]
+\begin{itemize}
+  \item \textbf{文本预览上限}：最多读取文件前 4096 字节（4\,KiB），超出时在末行提示 \code{[仅预览前 4K: <总大小>]}；不可打印字符与非 ASCII 字节显示为圆点 \code{.}。
+  \item \textbf{目录规模}：单目录最多载入 256 项，单路径上限 2048 字节，文件名总缓存 4096 字节（长文件名最长 255 字符）。离开文件页时释放目录缓存。
+  \item \textbf{不支持的文件操作}：文件管理器界面不提供新建目录、重命名或文本编辑功能；需要批量整理或编辑文件时，请开机按住 \key{F2} 进入 USB MSC 模式在电脑端操作。
+\end{itemize}
+\end{notebox}
+
+\section{终端（Term）命令行}
+
+\softkey{F3}\;\texttt{终端} 页为 42 列 $\times$ 12 行（5$\times$8 字体）交互控制台，单行命令最长 79 字符，保留最近 4 条历史命令（\key{$\uparrow$} / \key{$\downarrow$} 回溯）。按 \key{ENTER} 执行命令，\key{BS} 或 \key{$\leftarrow$} 退格，\key{ON/C} 或 \shiftcombo{BS} 清空输入行；普通态下 \key{MATH} 输入空格、\key{$\div$} 输入 \code{/}、\key{($-$)} 输入 \code{\_}，开启 \akey{ALPHA} 后按图~\ref{fig:keypad} 输入字母且 \key{$+$} 为空格。
+
+\begin{table}[htbp]
+  \centering
+  \caption{内置终端全部 13 条命令}
+  \label{tab:term-cmds}
+  \begin{tabularx}{\linewidth}{@{}L{30mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{命令与语法} & \thcell{说明} \\
+    \midrule
+    \cmd{help} & 列出全部 13 条可用命令及简短说明。 \\
+    \rowcolor{exRowAlt}
+    \cmd{clear} & 清除屏幕输出缓冲区。 \\
+    \cmd{ver} & 显示固件构建标识（\code{BUILD\_STAMP}）与 UTC 编译时间。 \\
+    \rowcolor{exRowAlt}
+    \cmd{free} & 显示堆内存已用/总容量、ZRAM 物理占用与压缩比、片上堆与 Swap 堆大小及 \code{swap:on/off} 状态。 \\
+    \cmd{sys} & 显示 CPU 频率（MHz）、核心温度（$^\circ$C）、电池电压（mV 或 \code{USB}）、省电模式与 RTC 时间。 \\
+    \rowcolor{exRowAlt}
+    \cmd{ps} & 将 FreeRTOS 任务列表与栈占用输出至 UART 及 USB CDC（9600 bps），屏幕仅显示任务总数。 \\
+    \cmd{df} & 显示 FatFs 分区已用、总计与剩余容量（KiB）。 \\
+    \rowcolor{exRowAlt}
+    \cmd{ls [dir]} & 列出目录内容（默认 \pathstr{/}，缺少前导 \code{/} 时自动补全），最多显示 64 项，目录标 \code{[D]}。 \\
+    \cmd{cat <file>} & 显示文件前 512 字节文本内容（非可打印字节以 \code{.} 显示，超出时附注总字节数）。 \\
+    \rowcolor{exRowAlt}
+    \cmd{rm <path>} & 递归删除文件或目录；禁止删除 \pathstr{/}、\pathstr{/.}、\pathstr{/..}。 \\
+    \cmd{sync} & 保存未写入的配置修改并同步 FTL 至 NAND Flash（返回 \code{Sync OK} 或 \code{Sync FAILED}）。 \\
+    \rowcolor{exRowAlt}
+    \cmd{reboot} & 保存配置、同步 FTL，延时 150\,ms 后软重启。 \\
+    \cmd{off} & 执行安全关机（与 \shiftcombo{ON/C} 相同）。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{系统（Sys）状态监控}
+
+\softkey{F4}\;\texttt{系统} 页每秒随 RTC 跳秒更新内存与硬件指标，进入页面或按 \key{ENTER} 刷新存储空间统计：
+\begin{itemize}
+  \item \textbf{内存（RAM）}与\textbf{压缩内存（ZRAM）}：分别以进度条显示当前堆分配量/总容量（KiB）以及 92\,KiB 物理 ZRAM 池的占用与 MiniLZO 压缩比（典型值约 0.13--0.20）。
+  \item \textbf{存储空间（Disk）}：显示 FatFs 已用/总容量（MiB；未挂载时显示「未挂载」）。
+  \item \textbf{硬件状态行}：实时显示 \code{CPU} 主频（MHz）、核心\code{温度}（$^\circ$C）、\code{电池}电压（mV 或 \code{USB}）以及片上堆 + Swap 堆容量（KiB）。
+\end{itemize}
+
+\section{设置（Set）与配置持久化}
+
+\softkey{F5}\;\texttt{设置} 页列出 8 项系统参数（同屏显示 5 行，带滚动条）。使用 \key{$\uparrow$}/\key{$\downarrow$} 选择，\key{ENTER}/\key{$\rightarrow$} 正向切换或递增，\key{$\leftarrow$} 反向切换或递减。离开设置页、启动 Calc、关机或执行终端 \cmd{sync} 时，系统自动将修改写入闪存。
+
+\begin{table}[htbp]
+  \centering
+  \caption{系统设置页全部 8 项参数}
+  \label{tab:sys-settings}
+  \begin{tabularx}{\linewidth}{@{}L{28mm}L{34mm}X@{}}
+    \toprule
+    \tableheaderrow \thcell{设置项（中/英）} & \thcell{可选值（加粗为默认）} & \thcell{行为说明} \\
+    \midrule
+    语言 / Language & \textbf{中文} $\leftrightarrow$ English & 立即切换桌面、Calc（含菜单/目录/统计/EE/频域）及 3D 绘图的中/英文界面。 \\
+    \rowcolor{exRowAlt}
+    省电模式 / Power Save & 关 / \textbf{节能 (S)} / 低功耗 (L) & 调节 CPU 活跃与空闲分频及 WFI 策略。 \\
+    屏幕对比度 / LCD Contrast & 20 .. \textbf{62} .. 110（步进 $\pm 5$） & 立即生效并保存至配置文件（\keycombo{ON}{+/-} 仅作临时硬件调节）。 \\
+    \rowcolor{exRowAlt}
+    自动关机 / Auto Off & 关 / 5分钟 / \textbf{10分钟} / 15分钟 & 仅在电池供电（$\ge 400$\,mV）且无按键与后台计算时计时；纯 USB 供电不触发。 \\
+    虚拟内存 / Memory Swap & \textbf{Off} $\leftrightarrow$ On & 开启后立即扩展 2.5\,MiB NAND Swap 堆；已分配过 Swap 堆后再关闭时提示「需重启 / Reboot」，重启后生效。 \\
+    \rowcolor{exRowAlt}
+    开机自启 / Auto Start & \textbf{计算器 (Calc)} $\leftrightarrow$ 关 & 控制开机后是否直接进入 Calc；开机按住 \key{HOME} 或 \key{VIEWS} 可单次跳过。 \\
+    系统时间 / Clock & \code{HH:MM:SS}（内联编辑） & 按 \key{ENTER}/\key{$\leftarrow$}/\key{$\rightarrow$} 进入编辑，底栏切换为 \softkey{F1}\;\texttt{-}、\softkey{F2}\;\texttt{+}、\softkey{F3}\;\texttt{<}、\softkey{F4}\;\texttt{>}、\softkey{F6}\;\texttt{完成}，直接写入硬件 RTC。 \\
+    \rowcolor{exRowAlt}
+    USB 充电 / USB Charge & \textbf{已锁定 (Locked OFF)} & 默认固件编译期关闭且不可切换；仅 \code{usb\_charging=1} 实验版可启用，开启时自动将省电模式切至低功耗 (L)。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+系统设置与 Calc 偏好（角度制、精确/近似模式、2D 显示与自然输入、有效位数等）共用根目录下的 \pathstr{/existos\_config.json} 与 \pathstr{/existos\_config.bak} 两个交替写入的配置文件，每次保存递增 32 位序号并刷新缓存；若写入中途断电，下次启动会自动回退至上一完整副本。
+
+\section{关于（Info）、USB CDC 调试与崩溃排查}
+
+\softkey{F6}\;\texttt{关于} 页展示固件构建标识、UTC 编译时间以及常用桌面与 Bootloader 快捷键速查。
+
+\subsection{USB CDC-ACM 虚拟串口通道}
+
+连接 USB 后除 MSC 磁盘外，主机会识别到一个 CDC-ACM 虚拟串口（\code{VID:PID = CAFE:4003}），Bootloader 按打开串口时的波特率路由至三个通道：
+\begin{itemize}
+  \item \textbf{9600 bps}：System 标准输出与错误输出通道，可接收终端 \cmd{ps} 打印的 FreeRTOS 任务统计；
+  \item \textbf{14400 bps}：OSLoader 系统日志通道（周期输出电池、温度与内存信息），并接受主机发送的文本命令 \cmd{getstatus}、\cmd{poweroff} 与 \cmd{clearall}；
+  \item \textbf{38400 bps}：截屏通道——主机打开该波特率监听后，在计算器按 \keycombo{ON}{F2}，1 秒后传出 256$\times$127 的 32,512 字节 8-bit 原始灰度画面。
+\end{itemize}
+
+\subsection{崩溃日志与系统 Panic 处理}
+
+发生断言失败、硬件异常或意外中止时，屏幕进入黑底 \code{!!System Crash!!} 界面，显示当前任务名与 \code{PC}/\code{LR} 寄存器，并将含完整寄存器与 256 字节栈转储的日志保存至 \pathstr{/crash/crash\_<时间戳>\_<序号>.log}（随后可通过 USB MSC 导出）。发生内存耗尽（\code{!!Out of Memory!!}）或栈溢出时跳过写盘，直接提示开启虚拟内存后按 \keycombo{ON}{F6} 重启。
+
+若 Bootloader 捕获到未定义指令、非法地址访问、ZRAM 耗尽或 Flash I/O 错误，屏幕显示 \code{System Panic!} 与寄存器转储，可按 \keycombo{ON}{F6} 重启或按 \keycombo{ON}{F5} 进入维护菜单恢复。

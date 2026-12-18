@@ -1,0 +1,77 @@
+% !TeX program = xelatex
+% ============================================================================
+% ExistOS-For-HP39GII 操作手册（主文档）
+% ============================================================================
+\documentclass[10.5pt,a4paper,oneside,openany]{book}
+\usepackage{existos-manual}
+
+\setmanualshorttitle{ExistOS-For-HP39GII 操作手册}
+
+\hypersetup{
+  pdftitle={ExistOS-For-HP39GII 操作手册},
+  pdfauthor={ExistOS-For-HP39GII Project},
+  pdfsubject={HP 39GII 开源固件用户操作与系统管理手册},
+  pdfkeywords={ExistOS, HP 39GII, STMP3770, Giac CAS, 图形计算器, 操作手册}
+}
+
+\begin{document}
+
+% --- 封面 ---
+\frontmatter
+\makemanualcover[刷写自定义固件会改写 NAND Flash，操作前请备份重要数据并熟悉第 2 章恢复流程。USB 充电功能在默认编译配置下处于关闭状态，禁止对碱性电池、一次性锂电池等不可充电电池启用充电。]
+  {ExistOS-For-HP39GII\\操作手册}
+  {HP 39GII 开源固件安装、桌面系统、Calc 计算器、绘图分析、电子工程公式求解与 3D 曲面应用操作说明}
+  {DOC-OP-01}
+  {硬件与存储结构、源码编译与刷机恢复、双语桌面系统、Calc、S 域绘图、统计与 EE 求解、3D 曲面应用}
+  {\texttt{ZhiYi-R/ExistOS-For-HP39GII} 仓库 \texttt{main} 分支}
+
+% --- 前言与约定 ---
+\chapter*{前言与文档约定}
+\addcontentsline{toc}{chapter}{前言与文档约定}
+
+本手册面向 \textbf{ExistOS-For-HP39GII}（\texttt{ZhiYi-R/ExistOS-For-HP39GII} 分支）固件的使用者与维护者，说明固件构建、刷机恢复、桌面系统操作以及内置应用的交互方式。
+
+本分支在原上游 ExistOS 基础上重构了 Bootloader 与 System 两层：Bootloader 采用 C++20 驱动模型与 432\,MHz 三档动态电压频率调节（DVFS）；System 端采用中/英双语 4bpp 灰度桌面与 FatFs 文件系统，内置原生 \textbf{Calc} 应用（2D 自然数学编辑、符号计算、2D 显式/隐函数绘图、$s$ 域频域绘图、列表统计、电子工程公式求解）和独立的 \textbf{3D 曲面绘图（Surface）} 应用，同时移除了旧版 KhiCAS 界面、MicroPython、Emu48、LittleFS 与 QuickLZ。
+
+配套文档分为两册：
+\begin{itemize}
+  \item \textbf{《ExistOS-For-HP39GII 操作手册》（本册）}：涵盖硬件与存储布局、构建安装、桌面管理、各应用交互流程与按键速查。
+  \item \textbf{《ExistOS-For-HP39GII 函数手册》}：涵盖 Xcas 语法、Calc 目录命令、Giac 进阶函数、原生绘图与统计引擎规范、196 条电子工程公式清单，以及固件可用与未启用 Giac 符号索引。
+\end{itemize}
+
+\section*{按键与文本表示约定}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}L{38mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{记号} & \thcell{含义} \\
+  \midrule
+  \key{ENTER}、\key{PLOT}、\key{ON/C} & 物理按键。方向键记为 \key{$\uparrow$}、\key{$\downarrow$}、\key{$\leftarrow$}、\key{$\rightarrow$}，退格键记为 \key{BS}（物理丝印 \texttt{←}）。 \\
+  \skey{SHIFT}、\shiftcombo{F1} & 先按 \skey{SHIFT}（单次生效，按下目标键后复位），再按目标键；表格中简记为 \texttt{SH+F1}。 \\
+  \akey{ALPHA}、\alphacombo{VARS} & 切换字母输入锁定模式（\texttt{关 $\rightarrow$ a-z $\rightarrow$ A-Z $\rightarrow$ 关}）；\shiftcombo{ALPHA} 直接开关小写 \texttt{a-z}。 \\
+  \keycombo{ON}{F5}、\keycombo{ON}{+} & \textbf{同时按住}组合键，由 Bootloader 底层实时捕获。 \\
+  \softkey{F1}\;\texttt{CAS}、\softkey{F6}\;\texttt{Back} & 屏幕底栏六个功能键 \key{F1}–\key{F6} 及其上方当前显示的软键标签。 \\
+  \code{diff(sin(x),x)} & 需要输入的表达式、命令、文件路径或配置项。 \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+% --- 目录 ---
+\tableofcontents
+
+% --- 正文 ---
+\mainmatter
+\input{chapters/op_01_overview}
+\input{chapters/op_02_install}
+\input{chapters/op_03_desktop}
+\input{chapters/op_04_calc_basics}
+\input{chapters/op_05_plot2d}
+\input{chapters/op_06_sysplot}
+\input{chapters/op_07_stats_ee}
+\input{chapters/op_08_surface3d}
+
+% --- 附录 ---
+\appendix
+\input{chapters/op_app_shortcuts}
+
+\end{document}
