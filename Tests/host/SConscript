@@ -92,12 +92,24 @@ test_natural_edit = build_host_test(
     needs_cjk=True,
 )
 
+test_calc_ee = build_host_test(
+    "test_calc_ee",
+    [
+        "Tests/host/test_calc_ee.cpp",
+        "System/Apps/user/calc/CalcEE.cpp",
+    ],
+    [
+        Dir("#/System/Apps/user/calc"),
+    ],
+)
+
 all_test_bins = [
     test_flash_range,
     test_systemfs,
     test_vromloader,
     test_uicore,
     test_natural_edit,
+    test_calc_ee,
 ]
 
 

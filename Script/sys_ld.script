@@ -173,6 +173,7 @@ SECTIONS
 		*CalcPretty.o(.rodata .rodata.*)
 		*CalcNaturalEdit.o(.rodata .rodata.*)
 		*CalcCatalog.o(.rodata .rodata.*)
+		*CalcEE.o(.rodata .rodata.*)
 		*(.rodata .rodata.* .gnu.linkonce.r.*)
 		. = ALIGN(4);
 	} >vmROM :code
