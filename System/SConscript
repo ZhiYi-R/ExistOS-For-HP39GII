@@ -29,19 +29,22 @@ ARM_CPU_FLAGS = [
 # ---------------------------------------------------------------------------
 # Generated build headers: CJK glyph table, UTC timestamp, UI build stamp
 # ---------------------------------------------------------------------------
+CJK_UI_SOURCES = [
+    File("#/System/UI/Lang/UI_Chinese.h"),
+    File("#/System/Apps/user/calc/CalcCatalog.cpp"),
+    File("#/System/Apps/user/calc/CalcNaturalEdit.cpp"),
+    File("#/System/Apps/user/calc/CalcStatsView.h"),
+    File("#/System/Apps/user/calc/CalcEE.cpp"),
+    File("#/System/Apps/user/calc/CalcEEDb.inl"),
+    File("#/System/Apps/user/calc/CalcSysPlot.cpp"),
+]
+cjk_src_flags = " ".join(f'--source "${{SOURCES[{i + 1}]}}"' for i in range(len(CJK_UI_SOURCES)))
 cjk_font_h = arm_env.Command(
     target=f"#/{CJK_GEN_DIR}/cjk_font_data.h",
-    source=[
-        File("#/System/UI/Lang/UI_Chinese.h"),
-        File("#/Scripts/gen_cjk_font.py"),
-        File("#/System/Apps/user/calc/CalcEE.cpp"),
-        File("#/System/Apps/user/calc/CalcEEDb.inl"),
-        File("#/System/Apps/user/calc/CalcSysPlot.cpp"),
-    ],
+    source=[File("#/Scripts/gen_cjk_font.py")] + CJK_UI_SOURCES,
     action=Action(
         f'"{UV_BIN}" run -q --project "{Dir("#/Scripts").abspath}" python '
-        f'"${{SOURCES[1]}}" --source "${{SOURCES[0]}}" --source "${{SOURCES[2]}}" '
-        f'--source "${{SOURCES[3]}}" --source "${{SOURCES[4]}}" --write "$TARGET"',
+        f'"${{SOURCES[0]}}" {cjk_src_flags} --write "$TARGET"',
         "  [GEN]     $TARGET",
     ),
 )[0]

@@ -39,8 +39,12 @@ static void testParserAndDetection() {
     assert(calcSysPolyRoots(tf.num, z) == 1 && fabs(z[0].re - 1.0) < 1e-7);
     assert(calcSysPolyRoots(tf.den, p) == 2 && fabs(p[0].re + 1.0) < 1e-7 && fabs(p[1].re + 1.0) < 1e-7);
 
-    /* Order > 8 rejected cleanly */
+    /* Order > 8 rejected cleanly (EN + ZH) */
     assert(!calcSysParseTf("1/(s+1)^9", &tf, err, sizeof(err)));
+    assert(err[0] != '\0');
+    char err_zh[64];
+    assert(!calcSysParseTf("1/(s+1)^9", &tf, err_zh, sizeof(err_zh), true));
+    assert(static_cast<unsigned char>(err_zh[0]) >= 0x80U);
 }
 
 static void testBodeMarginsAnalytical() {

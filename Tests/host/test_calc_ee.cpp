@@ -266,10 +266,12 @@ static void testSolveBuilder() {
     assert(target == 2);
     assert(strcmp(expr, "approx(solve(((1e3))=(1/(2*pi*((10e3))*C)),C))") == 0);
 
-    /* Two blanks rejected */
+    /* Two blanks rejected (EN + ZH) */
     const char *two_blank[5] = { "", "", "10n", "", "" };
     assert(!calcEeBuildSolveExpr(rc, two_blank, 0, expr, sizeof(expr), &target, err, sizeof(err)));
     assert(strstr(err, "1 blank") != NULL);
+    assert(!calcEeBuildSolveExpr(rc, two_blank, 0, expr, sizeof(expr), &target, err, sizeof(err), true));
+    assert(isValidUtf8AsciiOrCjk(err) && static_cast<unsigned char>(err[0]) >= 0x80U);
 
     /* CAS template */
     const EeFormulaEntry *lap = findByName("Laplace Transform");
@@ -311,10 +313,12 @@ static void testFormattingAndE24() {
     calcEeFormatResult(rc, 0, "1591.5494", banner, sizeof(banner), refill, sizeof(refill));
     assert(strcmp(banner, "fc = 1.592 kHz") == 0);
 
-    /* No solution */
+    /* No solution (EN + ZH) */
     calcEeFormatResult(rc, 1, "[]", banner, sizeof(banner), refill, sizeof(refill));
     assert(strcmp(banner, "No real solution") == 0);
     assert(refill[0] == '\0');
+    calcEeFormatResult(rc, 1, "[]", banner, sizeof(banner), refill, sizeof(refill), true);
+    assert(isValidUtf8AsciiOrCjk(banner) && static_cast<unsigned char>(banner[0]) >= 0x80U);
 
     /* Complex output preserved */
     const EeFormulaEntry *gamma = findByName("Reflection Coeff");

@@ -100,7 +100,7 @@ const SysTfPreset *calcSysPresetGet(int idx);
 bool calcSysExprUsesS(const char *expr);
 
 /* Parses a rational expression in `s` (or `x` if no `s`) into normalized SysTf (monic den). */
-bool calcSysParseTf(const char *expr, SysTf *out, char *err_out, size_t err_cap);
+bool calcSysParseTf(const char *expr, SysTf *out, char *err_out, size_t err_cap, bool chinese = false);
 
 /* Evaluates G(s) at complex point s. Returns false if denominator is near zero. */
 bool calcSysEvalTf(const SysTf &tf, SysCplx s, SysCplx *out);

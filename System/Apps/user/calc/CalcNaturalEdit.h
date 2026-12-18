@@ -220,4 +220,4 @@ private:
 /* Draws a crisp 2D math icon inside (x, y, w, h) for the SHIFT+F1 template picker. */
 void calcNatDrawTemplateIcon(UI_Display *disp, NatTemplateId id,
                              int x, int y, int w, int h, uint8_t fg);
-const char *calcNatTemplateName(NatTemplateId id);
+const char *calcNatTemplateName(NatTemplateId id, bool chinese = false);

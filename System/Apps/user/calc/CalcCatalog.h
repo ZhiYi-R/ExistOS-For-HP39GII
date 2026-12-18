@@ -20,9 +20,10 @@ struct CalcCatalogEntry {
     const char *tmpl;
     int8_t cursor_back;
     const char *hint;
+    const char *hint_zh;
 };
 
-const char *calcCatalogCatName(uint8_t cat);
+const char *calcCatalogCatName(uint8_t cat, bool chinese = false);
 int calcCatalogTotalCount(void);
 const CalcCatalogEntry *calcCatalogGet(int index);
 

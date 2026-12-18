@@ -177,8 +177,9 @@ struct TfParser {
     size_t pos;
     int depth;
     char var_ch;
-    char err[48];
+    char err[64];
     bool ok;
+    bool zh;
 
     RatVal pool[MAX_POOL];
     int pool_top;
@@ -186,10 +187,10 @@ struct TfParser {
     SysPoly tmp_b;
     SysPoly tmp_c;
 
-    void fail(const char *msg) {
+    void fail(const char *en, const char *zh_msg) {
         if (ok) {
             ok = false;
-            snprintf(err, sizeof(err), "%s", msg);
+            snprintf(err, sizeof(err), "%s", zh ? zh_msg : en);
         }
     }
 
@@ -199,7 +200,7 @@ struct TfParser {
 
     int pushSlot() {
         if (pool_top >= MAX_POOL) {
-            fail("Expr too complex");
+            fail("Expr too complex", "表达式过于复杂");
             return 0;
         }
         int idx = pool_top++;
@@ -221,7 +222,7 @@ struct TfParser {
         polyTrim(r.num);
         polyTrim(r.den);
         if (r.den.deg < 0) {
-            fail("Zero denominator");
+            fail("Zero denominator", "分母为零");
             return;
         }
         while (r.num.deg >= 1 && r.den.deg >= 1 &&
@@ -239,7 +240,7 @@ struct TfParser {
     }
 
     int parseExpr() {
-        if (++depth > MAX_DEPTH) { fail("Nesting too deep"); depth--; return 0; }
+        if (++depth > MAX_DEPTH) { fail("Nesting too deep", "嵌套过深"); depth--; return 0; }
         int lhs = parseTerm();
         while (ok) {
             skipWs();
@@ -251,7 +252,7 @@ struct TfParser {
             if (!polyMulOut(pool[lhs].num, pool[rhs].den, tmp_a) ||
                 !polyMulOut(pool[rhs].num, pool[lhs].den, tmp_b) ||
                 !polyMulOut(pool[lhs].den, pool[rhs].den, tmp_c)) {
-                fail("Order > 8");
+                fail("Order > 8", "阶次超过 8");
                 break;
             }
             if (op == '+') polyAddOut(tmp_a, tmp_b, pool[lhs].num);
@@ -289,13 +290,13 @@ struct TfParser {
             if (is_mul) {
                 if (!polyMulOut(pool[lhs].num, pool[rhs].num, tmp_a) ||
                     !polyMulOut(pool[lhs].den, pool[rhs].den, tmp_b)) {
-                    fail("Order > 8");
+                    fail("Order > 8", "阶次超过 8");
                     break;
                 }
             } else {
                 if (!polyMulOut(pool[lhs].num, pool[rhs].den, tmp_a) ||
                     !polyMulOut(pool[lhs].den, pool[rhs].num, tmp_b)) {
-                    fail("Order > 8");
+                    fail("Order > 8", "阶次超过 8");
                     break;
                 }
             }
@@ -336,7 +337,7 @@ struct TfParser {
             if (!ok) return base;
             double e = 0.0;
             if (!ratIsConst(exp_idx, e)) {
-                fail("Exponent must be const");
+                fail("Exponent must be const", "指数须为常数");
                 return base;
             }
             pool_top = exp_idx;
@@ -344,14 +345,14 @@ struct TfParser {
             double bconst = 0.0;
             if (ratIsConst(base, bconst)) {
                 double res = pow(bconst, e);
-                if (!isfinite(res)) { fail("Math error"); return base; }
+                if (!isfinite(res)) { fail("Math error", "数学错误"); return base; }
                 polyConst(pool[base].num, res);
                 polyConst(pool[base].den, 1.0);
                 return base;
             }
             int ei = (int)llround(e);
             if (fabs(e - (double)ei) > 1e-9 || abs(ei) > SYS_MAX_DEG) {
-                fail("Poly power must be int");
+                fail("Poly power must be int", "多项式幂须为整数");
                 return base;
             }
             if (ei < 0) {
@@ -367,7 +368,7 @@ struct TfParser {
             for (int k = 0; k < ei; k++) {
                 if (!polyMulOut(pool[acc].num, pool[base].num, tmp_a) ||
                     !polyMulOut(pool[acc].den, pool[base].den, tmp_b)) {
-                    fail("Order > 8");
+                    fail("Order > 8", "阶次超过 8");
                     return base;
                 }
                 pool[acc].num = tmp_a;
@@ -387,7 +388,7 @@ struct TfParser {
             int r = parseExpr();
             skipWs();
             if (pre[pos] == ')') pos++;
-            else fail("Missing ')'");
+            else fail("Missing ')'", "缺少右括号 )");
             return r;
         }
 
@@ -398,7 +399,7 @@ struct TfParser {
             char *end = NULL;
             double v = strtod(pre + pos, &end);
             if (end == pre + pos || !isfinite(v)) {
-                fail("Bad number");
+                fail("Bad number", "数字格式错误");
                 return idx;
             }
             pos = (size_t)(end - pre);
@@ -412,7 +413,7 @@ struct TfParser {
             while (isIdentCh(pre[pos])) pos++;
             size_t len = pos - start;
             char ident[16];
-            if (len >= sizeof(ident)) { fail("Name too long"); return idx; }
+            if (len >= sizeof(ident)) { fail("Name too long", "名称过长"); return idx; }
             memcpy(ident, pre + start, len);
             ident[len] = '\0';
 
@@ -438,10 +439,10 @@ struct TfParser {
                 int arg = parseExpr();
                 skipWs();
                 if (pre[pos] == ')') pos++;
-                else { fail("Missing ')'"); return idx; }
+                else { fail("Missing ')'", "缺少右括号 )"); return idx; }
                 double v = 0.0;
                 if (!ok || !ratIsConst(arg, v)) {
-                    fail("Need rational in s");
+                    fail("Need rational in s", "须为 s 的有理式");
                     return idx;
                 }
                 pool_top = arg;
@@ -455,23 +456,23 @@ struct TfParser {
                 else if (strcmp(ident, "tan") == 0) fv = tan(v);
                 else if (strcmp(ident, "abs") == 0) fv = fabs(v);
                 if (!isfinite(fv)) {
-                    fail("Unsupported func");
+                    fail("Unsupported func", "不支持的函数");
                     return idx;
                 }
                 polyConst(pool[idx].num, fv);
                 return idx;
             }
 
-            fail("Use variable s");
+            fail("Use variable s", "请使用变量 s");
             return idx;
         }
 
-        fail("Syntax error");
+        fail("Syntax error", "语法错误");
         return idx;
     }
 };
 
-bool calcSysParseTf(const char *expr, SysTf *out, char *err_out, size_t err_cap) {
+bool calcSysParseTf(const char *expr, SysTf *out, char *err_out, size_t err_cap, bool chinese) {
     if (out != NULL) {
         polyZero(out->num);
         polyZero(out->den);
@@ -482,7 +483,7 @@ bool calcSysParseTf(const char *expr, SysTf *out, char *err_out, size_t err_cap)
 
     TfParser *p = new (std::nothrow) TfParser();
     if (p == NULL) {
-        if (err_out != NULL) snprintf(err_out, err_cap, "Out of memory");
+        if (err_out != NULL) snprintf(err_out, err_cap, "%s", chinese ? "内存不足" : "Out of memory");
         return false;
     }
     p->pos = 0;
@@ -490,9 +491,10 @@ bool calcSysParseTf(const char *expr, SysTf *out, char *err_out, size_t err_cap)
     p->pool_top = 0;
     p->err[0] = '\0';
     p->ok = true;
+    p->zh = chinese;
 
     if (!calcEePreprocessInput(expr, p->pre, sizeof(p->pre))) {
-        if (err_out != NULL) snprintf(err_out, err_cap, "Empty G(s)");
+        if (err_out != NULL) snprintf(err_out, err_cap, "%s", chinese ? "G(s) 为空" : "Empty G(s)");
         delete p;
         return false;
     }
@@ -512,7 +514,7 @@ bool calcSysParseTf(const char *expr, SysTf *out, char *err_out, size_t err_cap)
 
     int res_idx = p->parseExpr();
     p->skipWs();
-    if (p->ok && p->pre[p->pos] != '\0') p->fail("Unexpected token");
+    if (p->ok && p->pre[p->pos] != '\0') p->fail("Unexpected token", "意外符号");
     if (p->ok) p->ratNormalize(res_idx);
 
     bool success = p->ok && p->pool[res_idx].den.deg >= 0;
@@ -521,7 +523,7 @@ bool calcSysParseTf(const char *expr, SysTf *out, char *err_out, size_t err_cap)
         out->den = p->pool[res_idx].den;
         out->valid = true;
     } else if (err_out != NULL) {
-        snprintf(err_out, err_cap, "%s", p->err[0] ? p->err : "Invalid G(s)");
+        snprintf(err_out, err_cap, "%s", p->err[0] ? p->err : (chinese ? "无效的 G(s)" : "Invalid G(s)"));
     }
 
     delete p;

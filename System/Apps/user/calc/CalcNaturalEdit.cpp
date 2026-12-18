@@ -2830,7 +2830,7 @@ bool CalcNaturalEditor::fromString(const char *expr) {
  * Visual 2D Template Picker Icons (HP Prime SHIFT+F1 4x3 Grid)
  * ============================================================================ */
 
-const char *calcNatTemplateName(NatTemplateId id) {
+const char *calcNatTemplateName(NatTemplateId id, bool chinese) {
     static const char *const kNames[NAT_TMPL_COUNT] = {
         "Fraction  a/b",
         "Power  a^b",
@@ -2845,7 +2845,22 @@ const char *calcNatTemplateName(NatTemplateId id) {
         "Log Base  log_b",
         "2x2 Matrix"
     };
-    return (id < NAT_TMPL_COUNT) ? kNames[id] : "";
+    static const char *const kNamesZh[NAT_TMPL_COUNT] = {
+        "分数 a/b",
+        "幂次 a^b",
+        "平方根",
+        "n次方根",
+        "定积分",
+        "不定积分",
+        "导数 d/dx",
+        "求和",
+        "连乘",
+        "极限",
+        "对数 log_b",
+        "2x2 矩阵"
+    };
+    if (id >= NAT_TMPL_COUNT) return "";
+    return chinese ? kNamesZh[id] : kNames[id];
 }
 
 static void drawMiniSlot(UI_Display *disp, int x, int y, int w, int h, uint8_t fg) {

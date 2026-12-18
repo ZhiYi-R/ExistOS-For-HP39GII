@@ -359,13 +359,20 @@ static void test_4bpp_layout_and_render() {
         assert(pixel_nib(x, by + h) == 0x0F);
     }
 
-    // Verify all 12 visual template picker icons render cleanly
+    // Verify all 12 visual template picker icons & bilingual names render cleanly
     disp.clear(UI_COL_WHITE);
     for (int i = 0; i < NAT_TMPL_COUNT; ++i) {
         int gx = (i % 4) * 60 + 8;
         int gy = (i / 4) * 28 + 16;
         calcNatDrawTemplateIcon(&disp, (NatTemplateId)i, gx, gy, 54, 24, UI_COL_INK);
         assert(calcNatTemplateName((NatTemplateId)i)[0] != '\0');
+        const char *zh_name = calcNatTemplateName((NatTemplateId)i, true);
+        assert(zh_name[0] != '\0' && UI_Display::hasNonAscii(zh_name));
+        for (const char *p = zh_name; *p != '\0'; ) {
+            if (static_cast<unsigned char>(*p) < 0x80U) { ++p; continue; }
+            uint32_t cp = cjkfont::utf8_next(p);
+            assert(cjkfont::glyph_index(cp) >= 0);
+        }
     }
 }
 

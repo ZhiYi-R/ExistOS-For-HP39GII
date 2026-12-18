@@ -305,7 +305,8 @@ bool calcEeBuildSolveExpr(const EeFormulaEntry *entry,
                           int focus_idx,
                           char *expr_out, size_t expr_cap,
                           int *out_target_idx,
-                          char *err_out, size_t err_cap) {
+                          char *err_out, size_t err_cap,
+                          bool chinese) {
     if (entry == NULL || expr_out == NULL || expr_cap < 8U) return false;
     expr_out[0] = '\0';
     if (err_out != NULL && err_cap > 0U) err_out[0] = '\0';
@@ -325,16 +326,16 @@ bool calcEeBuildSolveExpr(const EeFormulaEntry *entry,
                                   ? field_vals[k]
                                   : entry->params[k].def_val;
             if (isBlankStr(raw)) {
-                setErr(err_out, err_cap, "Fill all slots");
+                setErr(err_out, err_cap, chinese ? "请填满全部参数" : "Fill all slots");
                 return false;
             }
             if (!calcEePreprocessInput(raw, vals[k], sizeof(vals[k]))) {
-                setErr(err_out, err_cap, "Input too long");
+                setErr(err_out, err_cap, chinese ? "输入过长" : "Input too long");
                 return false;
             }
         }
         if (!substDollarSlots(entry->expr, vals, entry->param_count, expr_out, expr_cap)) {
-            setErr(err_out, err_cap, "Expr too long");
+            setErr(err_out, err_cap, chinese ? "表达式过长" : "Expr too long");
             return false;
         }
         return true;
@@ -350,7 +351,7 @@ bool calcEeBuildSolveExpr(const EeFormulaEntry *entry,
     }
 
     if (blank_count > 1) {
-        setErr(err_out, err_cap, "Leave only 1 blank");
+        setErr(err_out, err_cap, chinese ? "仅留1个待求空栏" : "Leave only 1 blank");
         return false;
     }
 
@@ -361,7 +362,7 @@ bool calcEeBuildSolveExpr(const EeFormulaEntry *entry,
     for (int k = 0; k < entry->param_count && k < EE_MAX_PARAMS; k++) {
         if (k == target) continue;
         if (!calcEePreprocessInput(field_vals[k], vals[k], sizeof(vals[k]))) {
-            setErr(err_out, err_cap, "Bad parameter");
+            setErr(err_out, err_cap, chinese ? "参数格式无效" : "Bad parameter");
             return false;
         }
     }
@@ -370,14 +371,14 @@ bool calcEeBuildSolveExpr(const EeFormulaEntry *entry,
 
     char rhs_sub[168];
     if (!substEqSymbols(entry->expr, entry, vals, target, rhs_sub, sizeof(rhs_sub))) {
-        setErr(err_out, err_cap, "Expr too long");
+        setErr(err_out, err_cap, chinese ? "表达式过长" : "Expr too long");
         return false;
     }
 
     if (target == 0) {
         int n = snprintf(expr_out, expr_cap, "approx(%s)", rhs_sub);
         if (n < 0 || (size_t)n >= expr_cap) {
-            setErr(err_out, err_cap, "Expr too long");
+            setErr(err_out, err_cap, chinese ? "表达式过长" : "Expr too long");
             return false;
         }
         return true;
@@ -386,7 +387,7 @@ bool calcEeBuildSolveExpr(const EeFormulaEntry *entry,
     int n = snprintf(expr_out, expr_cap, "approx(solve((%s)=(%s),%s))",
                      vals[0], rhs_sub, entry->params[target].sym);
     if (n < 0 || (size_t)n >= expr_cap) {
-        setErr(err_out, err_cap, "Expr too long");
+        setErr(err_out, err_cap, chinese ? "表达式过长" : "Expr too long");
         return false;
     }
     return true;
@@ -539,7 +540,8 @@ void calcEeFormatResult(const EeFormulaEntry *entry,
                         int target_idx,
                         const char *raw_giac_output,
                         char *banner_out, size_t banner_cap,
-                        char *refill_out, size_t refill_cap) {
+                        char *refill_out, size_t refill_cap,
+                        bool chinese) {
     if (banner_out != NULL && banner_cap > 0U) banner_out[0] = '\0';
     if (refill_out != NULL && refill_cap > 0U) refill_out[0] = '\0';
     if (entry == NULL || raw_giac_output == NULL) return;
@@ -550,7 +552,9 @@ void calcEeFormatResult(const EeFormulaEntry *entry,
     const bool prefer_pos = (entry->flags & EE_FLAG_POSITIVE_SOL) != 0U;
 
     if (strcmp(raw_giac_output, "[]") == 0 || strcmp(raw_giac_output, "list[]") == 0) {
-        if (banner_out != NULL) snprintf(banner_out, banner_cap, "No real solution");
+        if (banner_out != NULL) {
+            snprintf(banner_out, banner_cap, "%s", chinese ? "无实数解" : "No real solution");
+        }
         return;
     }
 
@@ -633,13 +637,14 @@ bool calcEeBuildPlotExprs(const EeFormulaEntry *entry,
                           char *f1_out, size_t f1_cap,
                           char *f2_out, size_t f2_cap,
                           double *xmin_out, double *xmax_out,
-                          char *err_out, size_t err_cap) {
+                          char *err_out, size_t err_cap,
+                          bool chinese) {
     if (f1_out != NULL && f1_cap > 0U) f1_out[0] = '\0';
     if (f2_out != NULL && f2_cap > 0U) f2_out[0] = '\0';
     if (err_out != NULL && err_cap > 0U) err_out[0] = '\0';
 
     if (entry == NULL || entry->plot_f1 == NULL) {
-        setErr(err_out, err_cap, "No plot for formula");
+        setErr(err_out, err_cap, chinese ? "此公式不支持绘图" : "No plot for formula");
         return false;
     }
 
@@ -651,14 +656,14 @@ bool calcEeBuildPlotExprs(const EeFormulaEntry *entry,
                               : entry->params[k].def_val;
         if (!isBlankStr(raw)) {
             if (!calcEePreprocessInput(raw, vals[k], sizeof(vals[k]))) {
-                setErr(err_out, err_cap, "Bad parameter");
+                setErr(err_out, err_cap, chinese ? "参数格式无效" : "Bad parameter");
                 return false;
             }
         }
     }
 
     if (!substDollarSlots(entry->plot_f1, vals, entry->param_count, f1_out, f1_cap)) {
-        setErr(err_out, err_cap, "Fill RHS params first");
+        setErr(err_out, err_cap, chinese ? "请先填写右侧参数" : "Fill RHS params first");
         return false;
     }
     if (entry->plot_f2 != NULL && f2_out != NULL && f2_cap > 0U) {

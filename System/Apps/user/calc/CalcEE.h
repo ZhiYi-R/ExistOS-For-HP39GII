@@ -93,14 +93,16 @@ bool calcEeBuildSolveExpr(const EeFormulaEntry *entry,
                           int focus_idx,
                           char *expr_out, size_t expr_cap,
                           int *out_target_idx,
-                          char *err_out, size_t err_cap);
+                          char *err_out, size_t err_cap,
+                          bool chinese = false);
 
 /* Formats a Giac solve/eval output for the EE solver result banner & field refill. */
 void calcEeFormatResult(const EeFormulaEntry *entry,
                         int target_idx,
                         const char *raw_giac_output,
                         char *banner_out, size_t banner_cap,
-                        char *refill_out, size_t refill_cap);
+                        char *refill_out, size_t refill_cap,
+                        bool chinese = false);
 
 /* Formats a finite scalar with SI prefix (e.g. "1.592 k", "4.700 u"). */
 void calcEeFormatEngScalar(double val, char *out, size_t cap);
@@ -114,4 +116,5 @@ bool calcEeBuildPlotExprs(const EeFormulaEntry *entry,
                           char *f1_out, size_t f1_cap,
                           char *f2_out, size_t f2_cap,
                           double *xmin_out, double *xmax_out,
-                          char *err_out, size_t err_cap);
+                          char *err_out, size_t err_cap,
+                          bool chinese = false);

@@ -3,6 +3,7 @@
 #include "CalcStats.h"
 #include "CalcDecimal.h"
 #include "UICore.h"
+#include "UI_Language.h"
 #include "keyboard_gii39.h"
 #include <cstdio>
 #include <initializer_list>
@@ -36,9 +37,9 @@ inline StatsPage select(unsigned key,StatsPage p,bool paired) {
 }
 
 inline const char *axisKey(int i,StatsPage p,bool paired) {
-    if (!paired) return i ? "Box" : "Stats";
+    if (!paired) return i ? ui_tr("Box", "箱线") : ui_tr("Stats", "统计");
     return select(i ? KEY_F2 : KEY_F1,p,true)==(i ? STAT_BOX_Y : STAT_BOX_X)
-        ? (i ? "Box Y" : "Box X") : (i ? "Y" : "X");
+        ? (i ? ui_tr("Box Y", "箱线Y") : ui_tr("Box X", "箱线X")) : (i ? "Y" : "X");
 }
 
 inline int px(unsigned t) { return 15 + (t*225+127)/255; }
@@ -106,8 +107,8 @@ inline void cursor(UI_Display *d,const CalcStats &s,unsigned k,Trace &t,bool mov
 }
 
 inline void number(char (&buf)[32],double v) {
-    if (std::isnan(v)) strcpy(buf,"n/a");
-    else if (!std::isfinite(v)) strcpy(buf,"out of range");
+    if (std::isnan(v)) strcpy(buf, ui_tr("n/a", "无"));
+    else if (!std::isfinite(v)) strcpy(buf, ui_tr("out of range", "超出范围"));
     else if (std::fabs(v)>=1e12 && std::fabs(v)<=9007199254740992.0 && std::floor(v)==v)
         calc_decimal::format(buf,v,17);
     else calc_decimal::format(buf,v==0.0 ? 0.0 : v,13);
@@ -127,21 +128,25 @@ inline void distribution(UI_Display *d,const CalcStats &s,bool second) {
     d->draw_vline(mid,31,46,UI_COL_INK);
     char a[32],b[32];
     number(a,c.low); number(b,c.high);
-    if (strlen(a)+strlen(b)>37) {
+    if (!UI_Display::hasNonAscii(a) && !UI_Display::hasNonAscii(b) && strlen(a)+strlen(b)>37) {
         calc_decimal::format(a,c.low,11);
         calc_decimal::format(b,c.high,11);
     }
-    d->draw_text_raw(13,48,8,UI_COL_MUTED,-1,a);
-    d->draw_text_raw(242-6*int(strlen(b)),48,8,UI_COL_MUTED,-1,b);
+    const uint8_t fa = UI_Display::hasNonAscii(a) ? 12 : 8;
+    const uint8_t fb = UI_Display::hasNonAscii(b) ? 12 : 8;
+    d->draw_text_raw(13, fa == 12 ? 46 : 48, fa, UI_COL_MUTED, -1, a);
+    d->draw_text_raw(242 - d->measure_text_px(b, fb), fb == 12 ? 46 : 48, fb, UI_COL_MUTED, -1, b);
     for (int i=0; i<3; ++i) {
         const int y=58+i*13;
         if (i==1) d->draw_rect(8,y-1,240,13,-1,UI_COL_ALT_ROW);
-        d->draw_text_raw(13,y,12,UI_COL_TEXT,-1,i==0 ? "Q1" : i==1 ? "Median" : "Q3");
+        d->draw_text_raw(13,y,12,UI_COL_TEXT,-1,i==0 ? "Q1" : i==1 ? ui_tr("Median", "中位数") : "Q3");
         number(a,box.value[i]);
-        if (i==1 && box.belowRange) strcpy(a,"below range");
-        d->draw_text_raw(242-6*int(strlen(a)),y,12,UI_COL_INK,-1,a);
+        if (i==1 && box.belowRange) strcpy(a, ui_tr("below range", "低于范围"));
+        d->draw_text_raw(242 - d->measure_text_px(a, 12), y, 12, UI_COL_INK, -1, a);
     }
-    d->draw_text_centered(9,99,238,8,UI_COL_MUTED,-1,"Q1/3 ceil(np)  Med avg  ends min/max");
+    const char *fhint = ui_tr("Q1/3 ceil(np)  Med avg  ends min/max", "Q1/3取整  中位数取均  两端最值");
+    const bool zf = UI_Display::hasNonAscii(fhint);
+    d->draw_text_centered(9, zf ? 97 : 99, 238, zf ? 12 : 8, UI_COL_MUTED, -1, fhint);
 }
 
 inline void draw(UI_Display *d,const CalcStats &s,StatsPage page,unsigned point,int slot,Trace &t) {
@@ -149,23 +154,29 @@ inline void draw(UI_Display *d,const CalcStats &s,StatsPage page,unsigned point,
     const bool flatX=s.x.low==s.x.high, flatY=s.y.low==s.y.high;
     const bool box=page==STAT_BOX_X || page==STAT_BOX_Y;
     const bool second=page==STAT_Y || page==STAT_BOX_Y;
+    const bool zh = ui_is_zh();
     t.valid=false;
     d->draw_round_rect(6,15,244,96,UI_COL_INK,UI_COL_WHITE);
     d->draw_rect(7,16,242,13,-1,UI_COL_INK);
-    char title[48];
+    char title[64];
+    const char *t_graph = zh ? "散点 < >" : "Plot < >";
+    const char *t_fit   = zh ? "Y = aX + b (小数)" : "Y = aX + b (dec)";
+    const char *t_box   = zh ? "箱线图 (小数)" : "Box (dec)";
+    const char *t_stat  = zh ? "统计 (小数)" : "Stats (dec)";
     if (!slot && pair)
         snprintf(title,sizeof(title),"%s   X, Y   n=%d",
-                 page==STAT_GRAPH ? "Plot < >" : "Y = aX + b (dec)",s.n);
+                 page==STAT_GRAPH ? t_graph : t_fit, s.n);
     else if (!slot)
-        snprintf(title,sizeof(title),"%s   %c   n=%d",box ? "Box (dec)" : "Stats (dec)",
-                 second ? 'Y' : 'X',s.n);
+        snprintf(title,sizeof(title),"%s   %c   n=%d", box ? t_box : t_stat,
+                 second ? 'Y' : 'X', s.n);
     else if (pair)
-        snprintf(title,sizeof(title),"%s   X:L%d   Y:L%d   n=%d",
-                 page==STAT_GRAPH ? "Plot < >" : "Y = aX + b (dec)",slot,s.ySlot,s.n);
+        snprintf(title,sizeof(title),"%s  X:L%d Y:L%d n=%d",
+                 page==STAT_GRAPH ? t_graph : t_fit, slot, s.ySlot, s.n);
     else
-        snprintf(title,sizeof(title),"%s   %c:L%d   n=%d",box ? "Box (dec)" : "Stats (dec)",
-                 second ? 'Y' : 'X',second ? s.ySlot : slot,s.n);
-    d->draw_text_raw(14,19,8,UI_COL_WHITE,-1,title);
+        snprintf(title,sizeof(title),"%s   %c:L%d   n=%d", box ? t_box : t_stat,
+                 second ? 'Y' : 'X', second ? s.ySlot : slot, s.n);
+    const bool zt = UI_Display::hasNonAscii(title);
+    d->draw_text_clipped(12, zt ? 17 : 19, 234, zt ? 12 : 8, UI_COL_WHITE, -1, title);
     if (box) { distribution(d,s,second); return; }
     if (page==STAT_GRAPH) {
         d->draw_box(10,32,245,90,UI_COL_BORDER,UI_COL_WHITE);
@@ -176,8 +187,12 @@ inline void draw(UI_Display *d,const CalcStats &s,StatsPage page,unsigned point,
         cursor(d,s,point,t,false);
         return;
     }
-    static const char *const one[]={"Mean","Population SD","Sample SD","Minimum","Maximum"};
-    static const char *const fit[]={"Slope a","Intercept b","Pearson r","Mean X","Mean Y"};
+    static const char *const one_en[]={"Mean","Population SD","Sample SD","Minimum","Maximum"};
+    static const char *const one_zh[]={"均值","总体标准差","样本标准差","最小值","最大值"};
+    static const char *const fit_en[]={"Slope a","Intercept b","Pearson r","Mean X","Mean Y"};
+    static const char *const fit_zh[]={"斜率 a","截距 b","相关系数 r","X 均值","Y 均值"};
+    const char *const *one = zh ? one_zh : one_en;
+    const char *const *fit = zh ? fit_zh : fit_en;
     const auto &c=second ? s.y : s.x;
     const double values[]={pair ? s.slope : c.mean, pair ? s.intercept : c.population,
                            pair ? s.r : c.sample, pair ? s.x.mean : c.low,
@@ -188,13 +203,14 @@ inline void draw(UI_Display *d,const CalcStats &s,StatsPage page,unsigned point,
         d->draw_text_raw(13,y,12,UI_COL_TEXT,-1,pair ? fit[i] : one[i]);
         char buf[32];
         number(buf,values[i]);
-        d->draw_text_raw(242-6*int(strlen(buf)),y,12,UI_COL_INK,-1,buf);
+        d->draw_text_raw(242 - d->measure_text_px(buf, 12), y, 12, UI_COL_INK, -1, buf);
     }
-    const char *hint=pair && flatX ? "Constant X: no unique fit" :
-                     pair && flatY ? "Constant Y: r is undefined" :
-                     !pair && s.n==1 ? "Sample SD needs at least 2 points" :
-                     slot ? "1-9: choose Y list    F6: catalog" :
-                            "NUM: box plot     F6: output";
-    d->draw_text_centered(9,99,238,8,UI_COL_MUTED,-1,hint);
+    const char *hint=pair && flatX ? ui_tr("Constant X: no unique fit", "X 为常数: 无法唯一拟合") :
+                     pair && flatY ? ui_tr("Constant Y: r is undefined", "Y 为常数: r 无定义") :
+                     !pair && s.n==1 ? ui_tr("Sample SD needs at least 2 points", "样本标准差至少需 2 个点") :
+                     slot ? ui_tr("1-9: choose Y list    F6: catalog", "1-9: 选Y列表   F6: 目录") :
+                            ui_tr("NUM: box plot     F6: output", "NUM: 箱线图   F6: 返回");
+    const bool zhint = UI_Display::hasNonAscii(hint);
+    d->draw_text_centered(9, zhint ? 97 : 99, 238, zhint ? 12 : 8, UI_COL_MUTED, -1, hint);
 }
 } // namespace stats_view
