@@ -244,6 +244,9 @@ static FRESULT read_config_file(const char *path, SystemConfig *config, uint32_t
     if (find_json_value(json, "calc_pretty", value, sizeof(value)) == 0) {
         config->calc_pretty = (strcmp(value, "true") == 0);
     }
+    if (find_json_value(json, "calc_natural", value, sizeof(value)) == 0) {
+        config->calc_natural = (strcmp(value, "true") == 0);
+    }
     if (find_json_value(json, "calc_digits", value, sizeof(value)) == 0) {
         char *end = NULL;
         long n = strtol(value, &end, 10);
@@ -303,6 +306,7 @@ void config_reset_to_default(void) {
     g_config.calc_deg = DEFAULT_CALC_DEG;
     g_config.calc_approx = DEFAULT_CALC_APPROX;
     g_config.calc_pretty = DEFAULT_CALC_PRETTY;
+    g_config.calc_natural = DEFAULT_CALC_NATURAL;
     g_config.calc_digits = 0;
     g_config.calc_scientific = false;
     g_config.dirty = false;
@@ -382,6 +386,7 @@ void config_save(void) {
         "  \"calc_deg\": %s,\n"
         "  \"calc_approx\": %s,\n"
         "  \"calc_pretty\": %s,\n"
+        "  \"calc_natural\": %s,\n"
         "  \"calc_digits\": %u,\n"
         "  \"calc_scientific\": %s\n"
         "}\n",
@@ -396,6 +401,7 @@ void config_save(void) {
         g_config.calc_deg ? "true" : "false",
         g_config.calc_approx ? "true" : "false",
         g_config.calc_pretty ? "true" : "false",
+        g_config.calc_natural ? "true" : "false",
         static_cast<unsigned>(g_config.calc_digits),
         g_config.calc_scientific ? "true" : "false"
     );
@@ -663,6 +669,22 @@ void config_set_calc_pretty(bool pretty) {
     config_lock();
     if (g_config.calc_pretty != pretty) {
         g_config.calc_pretty = pretty;
+        g_config.dirty = true;
+    }
+    config_unlock();
+}
+
+bool config_get_calc_natural(void) {
+    config_lock();
+    bool v = g_config.calc_natural;
+    config_unlock();
+    return v;
+}
+
+void config_set_calc_natural(bool natural) {
+    config_lock();
+    if (g_config.calc_natural != natural) {
+        g_config.calc_natural = natural;
         g_config.dirty = true;
     }
     config_unlock();

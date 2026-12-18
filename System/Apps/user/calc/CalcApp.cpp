@@ -6,6 +6,7 @@
 #include "CalcHistory.h"
 #include "CalcPairs.h"
 #include "CalcPretty.h"
+#include "CalcNaturalEdit.h"
 #include "CalcPlotProjection.h"
 
 #include "FreeRTOS.h"
@@ -142,7 +143,8 @@ enum CalcPopup {
     POPUP_JUMP_X     = 15,
     POPUP_CONFIRM,
     POPUP_VIEWS,
-    POPUP_INTEGRAL
+    POPUP_INTEGRAL,
+    POPUP_TMPL
 };
 
 /* Distinct 16-level solid grayscale shades for f1..f4 (pure black -> light-mid gray) */
@@ -370,6 +372,8 @@ struct CalcState {
     bool deg_mode;
     bool approx_mode;
     bool pretty_mode;
+    bool natural_mode;
+    int nat_box_h;
     int shift; /* 0 = off, 1 = one-shot shift */
     int alpha; /* 0 = off, 1 = A..Z, 2 = a..z */
 
@@ -388,6 +392,7 @@ struct CalcState {
     bool history_read_failed = false;
 
     CalcEditor editor;
+    CalcNaturalEditor nat;
     CalcEditor plot_edit;
     EditorInk ink;
 
@@ -518,6 +523,8 @@ struct CalcState {
           deg_mode(false),
           approx_mode(false),
           pretty_mode(true),
+          natural_mode(true),
+          nat_box_h(CALC_ED_BOX_H),
           shift(0),
           alpha(0),
           hist_count(0),
@@ -582,6 +589,7 @@ struct CalcState {
           running(true),
           dirty_mask(CALC_DIRTY_FULL) {
         memset(&editor, 0, sizeof(editor));
+        nat.init();
         memset(&plot_edit, 0, sizeof(plot_edit));
         memset(pending_expr, 0, sizeof(pending_expr));
         memset(&tmp_eval, 0, sizeof(tmp_eval));
@@ -825,8 +833,56 @@ static bool editorType(CalcEditor *ed,const char *text,int back,int width) {
     return editorInsert(ed,text,back,width);
 }
 
+static inline bool useNaturalEditor(const CalcState *st) {
+    return st != NULL && st->natural_mode && st->mode == MODE_CALC && !st->plot_editing_fx;
+}
+
+static void syncNatToLinear(CalcState *st) {
+    if (!st) return;
+    char tmp[CALC_EXPR_MAX];
+    if (!st->nat.toGiacString(tmp, sizeof(tmp))) tmp[0] = '\0';
+    editorSetText(&st->editor, tmp, CALC_ED_VIS_CHARS);
+}
+
+static void clearMainEditor(CalcState *st) {
+    if (!st) return;
+    editorClear(&st->editor);
+    st->nat.clear();
+}
+
+static void setMainEditorText(CalcState *st, const char *text) {
+    if (!st) return;
+    editorSetText(&st->editor, text, CALC_ED_VIS_CHARS);
+    if (st->natural_mode) {
+        st->nat.fromString(text ? text : "");
+        syncNatToLinear(st);
+    }
+}
+
+static bool insertMainEditorParsed(CalcState *st, const char *text) {
+    if (!st || !text) return false;
+    if (useNaturalEditor(st)) {
+        if (!st->nat.insertParsedString(text)) return false;
+        syncNatToLinear(st);
+        return true;
+    }
+    return editorInsert(&st->editor, text, 0, CALC_ED_VIS_CHARS);
+}
+
+static int calcEditorBoxH(CalcState *st) {
+    if (!st || !st->natural_mode) return CALC_ED_BOX_H;
+    return st->nat.desiredBoxHeight(18, 56);
+}
+
+static int calcHistBottomY(CalcState *st) {
+    if (!st || !st->natural_mode) return CALC_HIST_Y1;
+    int bh = calcEditorBoxH(st);
+    int ed_box_y = 110 - bh;
+    return ed_box_y - 2;
+}
+
 static bool insertEditorResult(CalcState *st, const char *text) {
-    if (editorInsert(&st->editor, text, 0, CALC_ED_VIS_CHARS)) return true;
+    if (insertMainEditorParsed(st, text)) return true;
     setToast(st, "Too long to copy - use ans");
     return false;
 }
@@ -2008,6 +2064,7 @@ static void tableToPlot(CalcState *st) {
 
 static void enterPlotMode(CalcState *st) {
     if (st == NULL) return;
+    if (useNaturalEditor(st)) syncNatToLinear(st);
     const char *candidate = st->hist_focus >= 0 && st->hist_focus < st->hist_count
                                 ? st->hist[st->hist_focus].expr : st->editor.buf;
     closePopup(st);
@@ -2369,7 +2426,7 @@ static void openJumpXPopup(CalcState *st) {
 }
 
 enum ModeRow {
-    MODE_ANGLE, MODE_FORMAT, MODE_PRETTY, MODE_CONTRAST,
+    MODE_ANGLE, MODE_FORMAT, MODE_PRETTY, MODE_NATURAL, MODE_CONTRAST,
     MODE_NOTATION, MODE_DIGITS, MODE_ROWS
 };
 static const uint8_t kDisplayDigits[] = {0, 6, 9, 12, 13};
@@ -2457,9 +2514,12 @@ static void drawTopBar(UI_Display *disp, CalcState *st, double *trace_y = NULL) 
                          UI_COL_PILL_BG, UI_COL_INK);
 
         if (st->shift != 0) {
-            const bool editing=st->popup==POPUP_NONE && st->hist_focus<0 && st->editor.len &&
-                !st->engine.isBusy() && !st->engine.varsReadFailed() && !st->history_read_failed;
-            px = drawTopPill(disp, px, max_left, editing ? "SH F2:Pair" : "SH", UI_COL_WHITE, UI_COL_BLACK);
+            const bool nat_edit = useNaturalEditor(st) && st->popup == POPUP_NONE && st->hist_focus < 0 &&
+                                  !st->engine.isBusy() && !st->engine.varsReadFailed() && !st->history_read_failed;
+            const bool editing = st->popup == POPUP_NONE && st->hist_focus < 0 && st->editor.len &&
+                                 !st->engine.isBusy() && !st->engine.varsReadFailed() && !st->history_read_failed;
+            const char *sh_lbl = nat_edit ? "SH F1:2D" : (editing ? "SH F2:Pair" : "SH");
+            px = drawTopPill(disp, px, max_left, sh_lbl, UI_COL_WHITE, UI_COL_BLACK);
         }
         if (st->alpha == 1) {
             px = drawTopPill(disp, px, max_left, "A-Z", UI_COL_WHITE, UI_COL_BLACK);
@@ -2720,6 +2780,14 @@ static void drawSoftkeyBar(UI_Display *disp, const CalcState *st) {
         labels[2] = "";
         labels[3] = "Del";
         labels[4] = "";
+        labels[5] = "Close";
+        active_idx = 5;
+    } else if (st->popup == POPUP_TMPL) {
+        labels[0] = "";
+        labels[1] = "";
+        labels[2] = "";
+        labels[3] = "";
+        labels[4] = "Ins";
         labels[5] = "Close";
         active_idx = 5;
     } else if (st->popup == POPUP_CATALOG) {
@@ -3053,35 +3121,51 @@ static void clearHistAnswer(UI_Display *disp, int x, int y, int w, int h, bool f
 
 static void drawCalcHistory(UI_Display *disp, CalcState *st, bool pan_only=false, bool flip_only=false) {
     const bool partial=pan_only || flip_only;
-    disp->setClip(0, CALC_HIST_Y0, LCD_PIX_W - 1, CALC_HIST_Y1);
-    if (!partial) disp->fillBand(0,CALC_HIST_Y0,LCD_PIX_W,CALC_HIST_Y1-CALC_HIST_Y0+1,UI_COL_WHITE);
+    const int hist_y1 = calcHistBottomY(st);
+    const int hist_inner_h = (hist_y1 > CALC_HIST_Y0 + 1) ? (hist_y1 - CALC_HIST_Y0 - 1) : 1;
+    disp->setClip(0, CALC_HIST_Y0, LCD_PIX_W - 1, hist_y1);
+    if (!partial) disp->fillBand(0,CALC_HIST_Y0,LCD_PIX_W,hist_y1-CALC_HIST_Y0+1,UI_COL_WHITE);
     st->hist_end = 0;
     if (st->hist_focus < 0) histEnsureVisible(st);
 
     if (st->hist_count == 0) {
-        disp->draw_round_rect(8, 22, 240, 62, UI_COL_BORDER, UI_COL_SURFACE);
-        disp->draw_text_centered(12, 24, 232, 12, UI_COL_INK, -1, "ExistOS CAS");
-        disp->draw_hline(24, 231, 38, UI_COL_PILL_BG);
-        disp->draw_text_centered(12, 43, 232, 8, UI_COL_MUTED, -1,
-                                 "diff(sin(x),x)   int(x^2,x)");
-        disp->draw_text_centered(12, 54, 232, 8, UI_COL_MUTED, -1,
-                                 "solve(x^2-2=0,x)   factor(x^4-1)");
-        disp->draw_text_centered(12, 68, 232, 8, UI_COL_TEXT, -1,
-                                 "[F1] CAS  [F2] Func  [F6] Plot");
+        if (hist_inner_h >= 40) {
+            int cy = (hist_inner_h >= 66) ? 22 : (CALC_HIST_Y0 + 2);
+            int ch = (hist_inner_h >= 66) ? 62 : (hist_inner_h - 2);
+            disp->draw_round_rect(8, cy, 240, ch, UI_COL_BORDER, UI_COL_SURFACE);
+            disp->draw_text_centered(12, cy + 2, 232, 12, UI_COL_INK, -1, "ExistOS CAS");
+            if (ch >= 46) {
+                disp->draw_hline(24, 231, cy + 16, UI_COL_PILL_BG);
+                disp->draw_text_centered(12, cy + 21, 232, 8, UI_COL_MUTED, -1,
+                                         "SH+F1: 2D Templates   /: Frac");
+                disp->draw_text_centered(12, cy + 32, 232, 8, UI_COL_MUTED, -1,
+                                         "diff / int / sum / limit / mat");
+            }
+            if (ch >= 58) {
+                disp->draw_text_centered(12, cy + 46, 232, 8, UI_COL_TEXT, -1,
+                                         "[F1] CAS  [F2] Func  [F6] Plot");
+            }
+        }
     } else if (!st->pretty_mode) {
         bool has_sb = (st->hist_count > CALC_HIST_VISIBLE);
         int card_x = 3;
         int card_w = has_sb ? 245 : 250;
-        int visible = (st->hist_count < CALC_HIST_VISIBLE) ? st->hist_count : CALC_HIST_VISIBLE;
-        int first_slot = CALC_HIST_VISIBLE - visible;
+        int max_vis = hist_inner_h / CALC_HIST_ITEM_STRIDE;
+        if (max_vis < 1) max_vis = 1;
+        if (max_vis > CALC_HIST_VISIBLE) max_vis = CALC_HIST_VISIBLE;
+        int visible = (st->hist_count < max_vis) ? st->hist_count : max_vis;
+        int start_idx = (st->hist_focus >= 0) ? st->hist_scroll : (st->hist_count - visible);
+        if (start_idx < 0) start_idx = 0;
+        int base_y = hist_y1 - visible * CALC_HIST_ITEM_STRIDE;
+        if (base_y < 15) base_y = 15;
 
         for (int i = 0; i < visible; i++) {
-            int idx = st->hist_scroll + i;
+            int idx = start_idx + i;
             if (idx < 0 || idx >= st->hist_count) continue;
             const CalcHistEntry *e = &st->hist[idx];
             bool focused = (idx == st->hist_focus);
             if (partial && (flip_only ? idx!=st->hist_count-1 : !focused)) continue;
-            int card_y = 15 + (first_slot + i) * CALC_HIST_ITEM_STRIDE;
+            int card_y = base_y + i * CALC_HIST_ITEM_STRIDE;
 
             if (focused && !partial) {
                 disp->draw_round_rect(card_x, card_y, card_w, CALC_HIST_ITEM_H,
@@ -3101,15 +3185,15 @@ static void drawCalcHistory(UI_Display *disp, CalcState *st, bool pan_only=false
             drawHistPlainResult(disp, st, *e, focused, card_x, card_w, card_y + 10, pan_only);
         }
 
-        if (has_sb && !partial) {
-            disp->draw_scrollbar(251, 16, 75,
+        if (has_sb && !partial && hist_inner_h >= 12) {
+            disp->draw_scrollbar(251, 16, hist_inner_h - 2,
                                  (uint32_t)st->hist_count,
-                                 (uint32_t)CALC_HIST_VISIBLE,
-                                 (uint32_t)st->hist_scroll);
+                                 (uint32_t)visible,
+                                 (uint32_t)start_idx);
         }
     } else {
         /* Inline Adaptive 2D Natural Display Mode */
-        const int avail_h = HIST_INNER_H;
+        const int avail_h = hist_inner_h;
         bool has_sb = (st->hist_count > 1);
         int card_x = 3;
         int card_w = has_sb ? 245 : 250;
@@ -3211,7 +3295,7 @@ static void drawCalcHistory(UI_Display *disp, CalcState *st, bool pan_only=false
                 calcPrettyRenderEx(disp, e->expr,
                                    inner_x + 8, top_y, inner_w - 8, lay.top_h,
                                    0, 0, PRETTY_ALIGN_LEFT, true, UI_COL_TEXT, NULL);
-                disp->setClip(0, CALC_HIST_Y0, LCD_PIX_W - 1, CALC_HIST_Y1);
+                disp->setClip(0, CALC_HIST_Y0, LCD_PIX_W - 1, hist_y1);
             } else if (lay.top_base<0) {
                 drawHistInput(disp, st, e->expr, focused, inner_x, top_y, inner_w, pan_only, flip_only);
             }
@@ -3240,7 +3324,7 @@ static void drawCalcHistory(UI_Display *disp, CalcState *st, bool pan_only=false
                     calcPrettyRenderEx(disp, e->visibleResult(st->live_matrix),
                                        rx, res_y, rb.width, lay.res_h,
                                        0, 0, PRETTY_ALIGN_LEFT, rb.small, UI_COL_INK, NULL);
-                    disp->setClip(0, CALC_HIST_Y0, LCD_PIX_W - 1, CALC_HIST_Y1);
+                    disp->setClip(0, CALC_HIST_Y0, LCD_PIX_W - 1, hist_y1);
                 } else {
                     int vw = inner_w - 12;
                     int max_px = rb.width - vw + 4;
@@ -3254,7 +3338,7 @@ static void drawCalcHistory(UI_Display *disp, CalcState *st, bool pan_only=false
                     calcPrettyRenderEx(disp, e->visibleResult(st->live_matrix),
                                        inner_x + 10, res_y, vw, lay.res_h,
                                        pan, 0, PRETTY_ALIGN_LEFT, rb.small, UI_COL_INK, NULL);
-                    disp->setClip(0, CALC_HIST_Y0, LCD_PIX_W - 1, CALC_HIST_Y1);
+                    disp->setClip(0, CALC_HIST_Y0, LCD_PIX_W - 1, hist_y1);
                     if (focused) {
                         if (pan > 0) {
                             disp->draw_char_ascii(card_x + 2, res_y + lay.res_h / 2 - 4, '<', 8, UI_COL_MUTED, UI_COL_SURFACE);
@@ -3276,8 +3360,8 @@ static void drawCalcHistory(UI_Display *disp, CalcState *st, bool pan_only=false
             cur_y += lay.card_h + 1;
         }
 
-        if (show_sb && !partial) {
-            disp->draw_scrollbar(251, 16, 75,
+        if (show_sb && !partial && hist_inner_h >= 12) {
+            disp->draw_scrollbar(251, 16, hist_inner_h - 2,
                                  (uint32_t)st->hist_count,
                                  (uint32_t)(vis_cnt > 0 ? vis_cnt : 1),
                                  (uint32_t)st->hist_scroll);
@@ -3287,18 +3371,20 @@ static void drawCalcHistory(UI_Display *disp, CalcState *st, bool pan_only=false
     if (st->hist_hscroll > st->hist_end) st->hist_hscroll = st->hist_end;
 
     /* Floating busy strip or transient toast at bottom of history area */
+    int toast_y = hist_y1 - 16;
+    if (toast_y < CALC_HIST_Y0 + 2) toast_y = CALC_HIST_Y0 + 2;
     if (st->engine.isBusy()) {
-        disp->draw_round_rect(25, 75, 208, 16, -1, UI_COL_BORDER);
-        disp->draw_round_rect(24, 74, 208, 16, UI_COL_INK, UI_COL_WHITE);
-        disp->draw_text_centered(28, 78, 200, 8, UI_COL_INK, -1, "Computing... [ON] Cancel");
+        disp->draw_round_rect(25, toast_y - 1, 208, 16, -1, UI_COL_BORDER);
+        disp->draw_round_rect(24, toast_y - 2, 208, 16, UI_COL_INK, UI_COL_WHITE);
+        disp->draw_text_centered(28, toast_y + 2, 200, 8, UI_COL_INK, -1, "Computing... [ON] Cancel");
     } else if (st->toast_until_ms != 0U &&
                (int32_t)(ll_get_time_ms() - st->toast_until_ms) < 0) {
         int tw = disp->measure_text_px(st->toast_msg, 8) + 14;
         if (tw < 92) tw = 92;
         if (tw > 224) tw = 224;
         int tx = (LCD_PIX_W - tw) / 2;
-        disp->draw_round_rect(tx, 76, tw, 14, UI_COL_INK, UI_COL_INK);
-        disp->draw_text_centered(tx + 4, 79, tw - 8, 8, UI_COL_WHITE, -1, st->toast_msg);
+        disp->draw_round_rect(tx, toast_y, tw, 14, UI_COL_INK, UI_COL_INK);
+        disp->draw_text_centered(tx + 4, toast_y + 3, tw - 8, 8, UI_COL_WHITE, -1, st->toast_msg);
     }
 
     disp->resetClip();
@@ -3337,7 +3423,7 @@ static void drawPrettyBand(UI_Display *disp, CalcState *st, const CalcHistEntry 
 // Only these modal pickers share the immutable panel + cursor path.
 static bool picker(const CalcState *st) {
     return st->popup==POPUP_CAS || st->popup==POPUP_FUNC || st->popup==POPUP_MENU ||
-           st->popup==POPUP_CATALOG || st->popup==POPUP_MODES;
+           st->popup==POPUP_CATALOG || st->popup==POPUP_MODES || st->popup==POPUP_TMPL;
 }
 
 static constexpr int MENU_ROWS=6, CATALOG_ROWS=5;
@@ -3893,11 +3979,42 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         disp->draw_text_clipped(mx + 12, my + 23, mw - 24, 8, UI_COL_INK, -1, st->scratch);
         disp->draw_text_centered(mx + 6, my + 40, mw - 12, 8, UI_COL_MUTED, -1,
                                  "Supports pi, e, /  [ENTER] Go");
+    } else if (st->popup == POPUP_TMPL) {
+        const int mx = 8;
+        const int my = 15;
+        const int mw = 240;
+        const int mh = 95;
+        if (!moving) {
+            disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
+            disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
+        }
+        disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
+        disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, "2D Templates");
+        const char *tname = calcNatTemplateName((NatTemplateId)(st->popup_sel % NAT_TMPL_COUNT));
+        int nw = disp->measure_text_px(tname, 8);
+        disp->draw_text_raw(mx + mw - 6 - nw, my + 4, 8, UI_COL_PILL_BG, -1, tname);
+
+        for (int i = 0; i < NAT_TMPL_COUNT; ++i) {
+            bool sel = (i == st->popup_sel);
+            if (moving && !sel && i != st->old_focus) continue;
+            int col = i % 4;
+            int row = i / 4;
+            int cx = mx + 5 + col * 58;
+            int cy = my + 16 + row * 26;
+            int cw = 56;
+            int ch = 24;
+            if (moving) disp->draw_rect(cx, cy, cw, ch, -1, UI_COL_WHITE);
+            disp->draw_round_rect(cx, cy, cw, ch,
+                                  sel ? UI_COL_INK : UI_COL_BORDER,
+                                  sel ? UI_COL_FOCUS_BG : UI_COL_ALT_ROW);
+            calcNatDrawTemplateIcon(disp, (NatTemplateId)i, cx, cy, cw, ch,
+                                    sel ? UI_COL_WHITE : UI_COL_INK);
+        }
     } else if (st->popup == POPUP_MODES) {
         const int mx = 26;
-        const int my = 17;
+        const int my = 16;
         const int mw = 204;
-        const int mh = 90;
+        const int mh = 93;
 
         if (!moving) {
             disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
@@ -3917,6 +4034,7 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             st->deg_mode ? "Angle: Degrees (DEG)" : "Angle: Radians (RAD)",
             st->approx_mode ? "Format: Decimal (DEC)" : "Format: Exact (EXACT)",
             st->pretty_mode ? "2D Math Display: ON" : "2D Math Display: OFF",
+            st->natural_mode ? "2D Natural Input: ON" : "2D Natural Input: OFF",
             contrast_row,
             config_get_calc_scientific() ? "Decimal notation: SCI" : "Decimal notation: Auto",
             digits_row
@@ -4785,6 +4903,11 @@ static void renderScreen(UI_Display *disp, CalcState *st) {
         return;
     }
     if (st->mode == MODE_CALC) {
+        int cur_box_h = calcEditorBoxH(st);
+        if (cur_box_h != st->nat_box_h) {
+            st->nat_box_h = cur_box_h;
+            mask |= (CALC_DIRTY_HIST | CALC_DIRTY_ED);
+        }
         if (mask & CALC_DIRTY_TOP) {
             drawTopBar(disp, st);
         }
@@ -4794,12 +4917,20 @@ static void renderScreen(UI_Display *disp, CalcState *st) {
             drawCalcHistory(disp, st);
         }
         if (mask & CALC_DIRTY_ED) {
-            disp->draw_box(0, CALC_ED_Y0, LCD_PIX_W - 1, CALC_ED_Y1, -1, UI_COL_WHITE);
             bool ed_focused = (st->hist_focus < 0 && st->popup == POPUP_NONE);
-            drawEditorBox(disp, &st->editor, st->ink,
-                          CALC_ED_BOX_X, CALC_ED_BOX_Y, CALC_ED_BOX_W, CALC_ED_BOX_H,
-                          CALC_ED_TEXT_X, CALC_ED_TEXT_Y, CALC_ED_VIS_CHARS,
-                          ed_focused, st->cursor_visible && !st->engine.isBusy());
+            if (st->natural_mode) {
+                int box_y = 110 - cur_box_h;
+                int ed_y0 = box_y - 1;
+                disp->draw_box(0, ed_y0, LCD_PIX_W - 1, CALC_ED_Y1, -1, UI_COL_WHITE);
+                st->nat.render(disp, CALC_ED_BOX_X, box_y, CALC_ED_BOX_W, cur_box_h,
+                               ed_focused, st->cursor_visible && !st->engine.isBusy());
+            } else {
+                disp->draw_box(0, CALC_ED_Y0, LCD_PIX_W - 1, CALC_ED_Y1, -1, UI_COL_WHITE);
+                drawEditorBox(disp, &st->editor, st->ink,
+                              CALC_ED_BOX_X, CALC_ED_BOX_Y, CALC_ED_BOX_W, CALC_ED_BOX_H,
+                              CALC_ED_TEXT_X, CALC_ED_TEXT_Y, CALC_ED_VIS_CHARS,
+                              ed_focused, st->cursor_visible && !st->engine.isBusy());
+            }
         }
         if (st->popup != POPUP_NONE && (mask & (CALC_DIRTY_HIST | CALC_DIRTY_ED))) {
             drawCalcPopup(disp, st);
@@ -5112,22 +5243,269 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
     return true;
 }
 
+/* Natural 2D editor keymap translation (HP Prime-style textbook input) */
+static bool handleNaturalKey(CalcState *st, uint32_t key, bool allow_auto_ans) {
+    bool shifted = (st->shift != 0);
+    CalcNaturalEditor &nat = st->nat;
+
+    if (key == KEY_LEFT) {
+        if (shifted) {
+            nat.moveHome();
+            st->shift = 0;
+        } else {
+            nat.moveLeft();
+        }
+        return true;
+    }
+    if (key == KEY_RIGHT) {
+        if (shifted) {
+            nat.moveEnd();
+            st->shift = 0;
+        } else {
+            nat.moveRight();
+        }
+        return true;
+    }
+    if (key == KEY_BACKSPACE) {
+        if (shifted) {
+            clearMainEditor(st);
+            st->shift = 0;
+        } else {
+            nat.backspace();
+            syncNatToLinear(st);
+        }
+        return true;
+    }
+
+    if (!shifted && st->alpha != 0) {
+        char ch = mapAlphaChar(key, (st->alpha == 1));
+        if (ch != 0) {
+            if (!nat.insertChar(ch)) setToast(st, "Editor full");
+            else syncNatToLinear(st);
+            return true;
+        }
+    }
+
+    if (shifted) {
+        if (key == KEY_VARS) { openCharsPopup(st); return true; }
+        if (key == KEY_MATH) {
+            st->shift = 0;
+            st->popup = POPUP_CAS;
+            st->popup_sel = 0;
+            st->dirty_mask = CALC_DIRTY_FULL;
+            return true;
+        }
+        if (key == KEY_4) { openGrid(st, true); return true; }
+        if (key == KEY_7) { openGrid(st, false); return true; }
+        if (key == KEY_0) { openHelpPopup(st); return true; }
+        if (key == KEY_LEFTBRACKET) { /* SHIFT+( = Copy */
+            st->shift = 0;
+            syncNatToLinear(st);
+            if (st->editor.len > 0) {
+                copyStrSafe(st->clipboard, sizeof(st->clipboard), st->editor.buf);
+                setToast(st, "Copied editor");
+            } else if (st->hist_count > 0 && !st->hist[st->hist_count - 1].displayError()) {
+                const char *res = st->hist[st->hist_count - 1].visibleResult(st->live_matrix);
+                if (strlen(res) >= sizeof(st->clipboard)) {
+                    setToast(st, "Result too long - use ans");
+                } else {
+                    copyStrSafe(st->clipboard, sizeof(st->clipboard), res);
+                    setToast(st, "Copied last result");
+                }
+            } else {
+                setToast(st, "Nothing to copy");
+            }
+            st->dirty_mask |= CALC_DIRTY_TOP;
+            return true;
+        }
+        if (key == KEY_RIGHTBRACKET) { /* SHIFT+) = Paste */
+            st->shift = 0;
+            if (st->clipboard[0] != '\0') {
+                if (!insertMainEditorParsed(st, st->clipboard)) setToast(st, "Editor full");
+            } else {
+                setToast(st, "Clipboard empty");
+            }
+            st->dirty_mask |= CALC_DIRTY_TOP;
+            return true;
+        }
+        if (key == KEY_COMMA) {
+            st->shift = 0;
+            uint32_t used_kb = getHeapAllocateSize() / 1024U;
+            uint32_t tot_kb = (uint32_t)(getTotalHeapCapacity() / 1024U);
+            uint32_t free_kb = (tot_kb > used_kb) ? (tot_kb - used_kb) : 0U;
+            snprintf(st->scratch, sizeof(st->scratch), "RAM free: %lu/%lu KB",
+                     (unsigned long)free_kb, (unsigned long)tot_kb);
+            setToast(st, st->scratch);
+            st->dirty_mask |= CALC_DIRTY_TOP;
+            return true;
+        }
+
+        bool handled = true;
+        bool ok = true;
+        switch (key) {
+        case KEY_X2:             ok = nat.insertSqrt(); break;
+        case KEY_XY:             ok = nat.insertNthRoot(true); break;
+        case KEY_SIN:            ok = nat.insertFunction("asin"); break;
+        case KEY_COS:            ok = nat.insertFunction("acos"); break;
+        case KEY_TAN:            ok = nat.insertFunction("atan"); break;
+        case KEY_LN:             ok = nat.insertChar('e') && nat.insertSuperscript(NULL); break;
+        case KEY_LOG:            ok = nat.insertText("10") && nat.insertSuperscript(NULL); break;
+        case KEY_XTPHIN:         ok = nat.insertChar('e'); break;
+        case KEY_ABC:            ok = nat.insertChar('*') && nat.insertSym(NAT_SYM_PI) &&
+                                      nat.insertFraction(true) && nat.insertText("180"); break;
+        case KEY_NEGATIVE:       ok = nat.insertAbs(); break;
+        case KEY_DOT:            ok = nat.insertChar('='); break;
+        case KEY_PLUS:           ok = nat.insertSum(true); break;
+        case KEY_SUBTRACTION:    ok = nat.insertSym(NAT_SYM_ANGLE); break;
+        case KEY_MULTIPLICATION: ok = nat.insertChar('!'); break;
+        case KEY_DIVISION:       ok = nat.insertSuperscript("-1"); break;
+        case KEY_1:              ok = nat.insertSym(NAT_SYM_ASSIGN); break;
+        case KEY_2:              ok = nat.insertChar('i'); break;
+        case KEY_3:              ok = nat.insertSym(NAT_SYM_PI); break;
+        case KEY_5:              ok = nat.insertParen(1); break;
+        case KEY_6:              nat.closeParen(1); break;
+        case KEY_8:              ok = nat.insertParen(2); break;
+        case KEY_9:              nat.closeParen(2); break;
+        case KEY_ENTER:          ok = nat.insertText("ans"); break;
+        default:                 handled = false; break;
+        }
+        if (handled) {
+            st->shift = 0;
+            if (!ok) setToast(st, "Editor full");
+            else syncNatToLinear(st);
+            return true;
+        }
+        return false;
+    }
+
+    if (key == KEY_ABC && nat.isEmpty() && allow_auto_ans) {
+        handleResultView(st);
+        return true;
+    }
+
+    bool auto_ans = (key == KEY_PLUS || key == KEY_SUBTRACTION || key == KEY_MULTIPLICATION ||
+                     key == KEY_DIVISION || key == KEY_X2 || key == KEY_XY);
+    if (auto_ans && allow_auto_ans && nat.isEmpty() && st->engine.hasAnswer()) {
+        (void)nat.insertText("ans");
+    }
+
+    bool ok = true;
+    switch (key) {
+    case KEY_0:              ok = nat.insertChar('0'); break;
+    case KEY_1:              ok = nat.insertChar('1'); break;
+    case KEY_2:              ok = nat.insertChar('2'); break;
+    case KEY_3:              ok = nat.insertChar('3'); break;
+    case KEY_4:              ok = nat.insertChar('4'); break;
+    case KEY_5:              ok = nat.insertChar('5'); break;
+    case KEY_6:              ok = nat.insertChar('6'); break;
+    case KEY_7:              ok = nat.insertChar('7'); break;
+    case KEY_8:              ok = nat.insertChar('8'); break;
+    case KEY_9:              ok = nat.insertChar('9'); break;
+    case KEY_DOT:            ok = nat.insertChar('.'); break;
+    case KEY_COMMA:          ok = nat.insertChar(','); break;
+    case KEY_LEFTBRACKET:    ok = nat.insertParen(0); break;
+    case KEY_RIGHTBRACKET:   nat.closeParen(0); break;
+    case KEY_PLUS:           ok = nat.insertChar('+'); break;
+    case KEY_SUBTRACTION:    ok = nat.insertChar('-'); break;
+    case KEY_MULTIPLICATION: ok = nat.insertChar('*'); break;
+    case KEY_DIVISION:       ok = nat.insertFraction(true); break;
+    case KEY_ABC:            ok = nat.insertFraction(true); break;
+    case KEY_X2:             ok = nat.insertSuperscript("2"); break;
+    case KEY_XY:             ok = nat.insertSuperscript(NULL); break;
+    case KEY_SIN:            ok = nat.insertFunction("sin"); break;
+    case KEY_COS:            ok = nat.insertFunction("cos"); break;
+    case KEY_TAN:            ok = nat.insertFunction("tan"); break;
+    case KEY_LN:             ok = nat.insertFunction("ln"); break;
+    case KEY_LOG:            ok = nat.insertFunction("log10"); break;
+    case KEY_XTPHIN:         ok = nat.insertChar('x'); break;
+    case KEY_NEGATIVE:       ok = nat.insertChar('-'); break;
+    default:                 return false;
+    }
+
+    if (!ok) setToast(st, "Editor full");
+    else syncNatToLinear(st);
+    return true;
+}
+
+static void applyNatTemplatePopup(CalcState *st, int idx) {
+    if (idx < 0 || idx >= NAT_TMPL_COUNT) return;
+    closePopup(st);
+    st->hist_focus = -1;
+    if (useNaturalEditor(st)) {
+        if (!st->nat.insertTemplate((NatTemplateId)idx, true)) setToast(st, "Editor full");
+        else syncNatToLinear(st);
+    } else {
+        static const char *const kFallbackText[NAT_TMPL_COUNT] = {
+            "/", "^", "sqrt()", "surd(,)", "int(,x,,)", "int(,x)",
+            "diff(,x)", "sum(,k,,)", "product(,k,,)", "limit(,x,)", "logb(,)", "[[,],[,]]"
+        };
+        static const int kFallbackBack[NAT_TMPL_COUNT] = {
+            0, 0, 1, 2, 5, 3, 3, 5, 5, 4, 2, 7
+        };
+        int vis_chars = CALC_ED_VIS_CHARS;
+        CalcEditor *ed = activeEditor(st, &vis_chars);
+        if (!editorInsert(ed, kFallbackText[idx], kFallbackBack[idx], vis_chars))
+            setToast(st, "Editor full");
+    }
+    resetCursorBlink(st);
+    st->dirty_mask = CALC_DIRTY_FULL;
+}
+
 /* ============================================================================
  * Popup Action & Key Handling
  * ============================================================================ */
 
 static void applyTemplatePopup(CalcState *st, int idx) {
+    bool is_cas = (st->popup == POPUP_CAS);
     const CalcTemplateItem *items =
-        (st->popup == POPUP_CAS) ? kCasTemplates : kFuncTemplates;
-    int count = (st->popup == POPUP_CAS) ? CAS_TEMPLATE_COUNT : FUNC_TEMPLATE_COUNT;
+        is_cas ? kCasTemplates : kFuncTemplates;
+    int count = is_cas ? CAS_TEMPLATE_COUNT : FUNC_TEMPLATE_COUNT;
     if (idx < 0 || idx >= count) return;
 
     int vis_chars = CALC_ED_VIS_CHARS;
     CalcEditor *ed = activeEditor(st, &vis_chars);
     closePopup(st);
     st->hist_focus = -1;
-    if (!editorInsert(ed, items[idx].text, items[idx].cursor_back, vis_chars))
+    if (useNaturalEditor(st) && ed == &st->editor) {
+        bool ok = true;
+        if (is_cas) {
+            switch (idx) {
+            case 0: ok = st->nat.insertDiff(true); break;
+            case 1: ok = st->nat.insertDefInt(true); break;
+            case 2: ok = st->nat.insertFunction("solve") && st->nat.insertText("=0,x") &&
+                         st->nat.moveLeft() && st->nat.moveLeft() && st->nat.moveLeft() && st->nat.moveLeft(); break;
+            case 3: ok = st->nat.insertFunction("factor"); break;
+            case 4: ok = st->nat.insertFunction("expand"); break;
+            case 5: ok = st->nat.insertFunction("simplify"); break;
+            case 6: ok = st->nat.insertLimit(true); break;
+            case 7: ok = st->nat.insertFunction("series") && st->nat.insertText(",x,0,5") &&
+                         st->nat.moveLeft() && st->nat.moveLeft() && st->nat.moveLeft() &&
+                         st->nat.moveLeft() && st->nat.moveLeft() && st->nat.moveLeft(); break;
+            case 8: ok = st->nat.insertFunction("subst") && st->nat.insertText(",x=") &&
+                         st->nat.moveLeft() && st->nat.moveLeft() && st->nat.moveLeft(); break;
+            case 9: ok = st->nat.insertFunction("partfrac"); break;
+            default: ok = false; break;
+            }
+        } else {
+            switch (idx) {
+            case 0: ok = st->nat.insertSqrt(); break;
+            case 1: ok = st->nat.insertAbs(); break;
+            case 2: ok = st->nat.insertSym(NAT_SYM_PI); break;
+            case 3: ok = st->nat.insertChar('e'); break;
+            case 4: ok = st->nat.insertChar('i'); break;
+            case 5: ok = st->nat.insertSym(NAT_SYM_INF); break;
+            case 6: ok = st->nat.insertSum(true); break;
+            case 7: ok = st->nat.insertFunction("det"); break;
+            case 8: ok = st->nat.insertFunction("rref"); break;
+            case 9: ok = st->nat.insertFunction("approx"); break;
+            default: ok = false; break;
+            }
+        }
+        if (!ok) setToast(st, "Editor full");
+        else syncNatToLinear(st);
+    } else if (!editorInsert(ed, items[idx].text, items[idx].cursor_back, vis_chars)) {
         setToast(st, "Editor full");
+    }
     resetCursorBlink(st);
     st->dirty_mask = CALC_DIRTY_FULL;
 }
@@ -5219,7 +5597,7 @@ static void useGrid(CalcState *st, uint32_t key) {
     }
     if (!g.sizes[g.slot]) { setToast(st, "Empty slot"); return; }
     if (key == KEY_F4) {
-        if (!editorInsert(&st->editor, expr, 0, CALC_ED_VIS_CHARS)) {
+        if (!insertMainEditorParsed(st, expr)) {
             setToast(st, "Editor full");
             return;
         }
@@ -5549,6 +5927,22 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
         return;
     }
 
+    if (st->popup == POPUP_TMPL) {
+        const int cols = 4;
+        if (key == KEY_LEFT) {
+            movePicker(st, (st->popup_sel + NAT_TMPL_COUNT - 1) % NAT_TMPL_COUNT);
+        } else if (key == KEY_RIGHT) {
+            movePicker(st, (st->popup_sel + 1) % NAT_TMPL_COUNT);
+        } else if (key == KEY_UP) {
+            movePicker(st, (st->popup_sel + NAT_TMPL_COUNT - cols) % NAT_TMPL_COUNT);
+        } else if (key == KEY_DOWN) {
+            movePicker(st, (st->popup_sel + cols) % NAT_TMPL_COUNT);
+        } else if (key == KEY_ENTER || key == KEY_F5) {
+            applyNatTemplatePopup(st, st->popup_sel);
+        }
+        return;
+    }
+
     if (st->popup == POPUP_CHARS) {
         const int cols = 6;
         if (key == KEY_LEFT) {
@@ -5569,7 +5963,14 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
             CalcEditor *ed = activeEditor(st, &vis_chars);
             closePopup(st);
             st->hist_focus = -1;
-            if (!editorInsert(ed, tok, 0, vis_chars)) setToast(st, "Editor full");
+            if (useNaturalEditor(st) && ed == &st->editor) {
+                bool ok = (strcmp(tok, "oo") == 0) ? st->nat.insertSym(NAT_SYM_INF)
+                                                   : st->nat.insertParsedString(tok);
+                if (!ok) setToast(st, "Editor full");
+                else syncNatToLinear(st);
+            } else if (!editorInsert(ed, tok, 0, vis_chars)) {
+                setToast(st, "Editor full");
+            }
             resetCursorBlink(st);
         }
         return;
@@ -5746,6 +6147,15 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
                 st->pretty_mode = !st->pretty_mode;
                 config_set_calc_pretty(st->pretty_mode);
                 break;
+            case MODE_NATURAL:
+                st->natural_mode = !st->natural_mode;
+                config_set_calc_natural(st->natural_mode);
+                if (st->natural_mode) {
+                    st->nat.fromString(st->editor.buf);
+                } else {
+                    syncNatToLinear(st);
+                }
+                break;
             case MODE_CONTRAST: {
                 int c = config_get_contrast();
                 if (key == KEY_LEFT) c -= 5;
@@ -5882,8 +6292,13 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
                    st->vars_list.count > 0 && st->popup_sel < st->vars_list.count) {
             int vis_chars = CALC_ED_VIS_CHARS;
             CalcEditor *ed = activeEditor(st, &vis_chars);
-            if (!editorInsert(ed, st->vars_list.items[st->popup_sel].name, 0, vis_chars))
+            const char *vname = st->vars_list.items[st->popup_sel].name;
+            if (useNaturalEditor(st) && ed == &st->editor) {
+                if (!st->nat.insertText(vname)) setToast(st, "Editor full");
+                else syncNatToLinear(st);
+            } else if (!editorInsert(ed, vname, 0, vis_chars)) {
                 setToast(st, "Editor full");
+            }
             closePopup(st);
             st->hist_focus = -1;
             resetCursorBlink(st);
@@ -5947,8 +6362,25 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
             closePopup(st);
             st->hist_focus = -1;
             if (e != NULL) {
-                if (!editorInsert(ed, e->tmpl, e->cursor_back, vis_chars))
+                if (useNaturalEditor(st) && ed == &st->editor) {
+                    bool ok = true;
+                    if (strcmp(e->name, "integrate") == 0) ok = st->nat.insertDefInt(true);
+                    else if (strcmp(e->name, "diff") == 0) ok = st->nat.insertDiff(true);
+                    else if (strcmp(e->name, "limit") == 0) ok = st->nat.insertLimit(true);
+                    else if (strcmp(e->name, "sum") == 0) ok = st->nat.insertSum(true);
+                    else if (strcmp(e->name, "product") == 0) ok = st->nat.insertProd(true);
+                    else if (strcmp(e->name, "sqrt") == 0) ok = st->nat.insertSqrt();
+                    else if (strcmp(e->name, "abs") == 0) ok = st->nat.insertAbs();
+                    else if (strchr(e->tmpl, '(') != NULL) {
+                        ok = st->nat.insertFunction(e->name);
+                    } else {
+                        ok = st->nat.insertText(e->tmpl);
+                    }
+                    if (!ok) setToast(st, "Editor full");
+                    else syncNatToLinear(st);
+                } else if (!editorInsert(ed, e->tmpl, e->cursor_back, vis_chars)) {
                     setToast(st, "Editor full");
+                }
             }
             resetCursorBlink(st);
             return;
@@ -6577,7 +7009,7 @@ static void handleHistoryBrowseKey(CalcState *st, uint32_t key) {
 
     case KEY_F1: /* CopyE */
         st->shift = 0;
-        editorSetText(&st->editor, st->hist[st->hist_focus].expr, CALC_ED_VIS_CHARS);
+        setMainEditorText(st, st->hist[st->hist_focus].expr);
         st->hist_focus = -1;
         st->hist_hscroll = 0;
         resetCursorBlink(st);
@@ -6644,7 +7076,7 @@ static void handleHistoryBrowseKey(CalcState *st, uint32_t key) {
                 if (!insertEditorResult(st, st->hist[st->hist_focus].visibleResult(st->live_matrix))) return;
             }
         } else {
-            editorSetText(&st->editor, st->hist[st->hist_focus].expr, CALC_ED_VIS_CHARS);
+            setMainEditorText(st, st->hist[st->hist_focus].expr);
         }
         st->hist_focus = -1;
         st->hist_hscroll = 0;
@@ -6675,7 +7107,8 @@ static void handleHistoryBrowseKey(CalcState *st, uint32_t key) {
     /* Seamless return to editor if user starts typing while browsing history */
     st->hist_focus = -1;
     st->hist_hscroll = 0;
-    if (handleEditorKey(st, &st->editor, CALC_ED_VIS_CHARS, key, true)) {
+    if (useNaturalEditor(st) ? handleNaturalKey(st, key, true)
+                             : handleEditorKey(st, &st->editor, CALC_ED_VIS_CHARS, key, true)) {
         resetCursorBlink(st);
         st->dirty_mask = CALC_DIRTY_FULL;
     } else if (shifted) {
@@ -6732,8 +7165,9 @@ static void handleCalcKey(CalcState *st, uint32_t key) {
 
     /* Softkeys in Calc editor mode */
     if (key == KEY_F1) {
+        bool shifted_f1 = (st->shift != 0);
         st->shift = 0;
-        st->popup = POPUP_CAS;
+        st->popup = shifted_f1 ? POPUP_TMPL : POPUP_CAS;
         st->popup_sel = 0;
         st->dirty_mask = CALC_DIRTY_FULL;
         return;
@@ -6746,6 +7180,15 @@ static void handleCalcKey(CalcState *st, uint32_t key) {
         return;
     }
     if (key == KEY_F3) {
+        if (st->shift != 0 && useNaturalEditor(st)) {
+            st->shift = 0;
+            if (st->nat.insertMatrixCol()) {
+                syncNatToLinear(st);
+                setToast(st, "Matrix: +Col");
+                st->dirty_mask = CALC_DIRTY_FULL;
+                return;
+            }
+        }
         st->shift = 0;
         handleResultView(st);
         return;
@@ -6813,6 +7256,11 @@ static void handleCalcKey(CalcState *st, uint32_t key) {
     }
 
     if (key == KEY_UP) {
+        if (useNaturalEditor(st) && st->nat.moveUp()) {
+            resetCursorBlink(st);
+            st->dirty_mask |= CALC_DIRTY_ED;
+            return;
+        }
         if (st->hist_count > 0) {
             st->hist_focus = st->hist_count - 1;
             st->hist_hscroll = 0;
@@ -6822,14 +7270,32 @@ static void handleCalcKey(CalcState *st, uint32_t key) {
         return;
     }
     if (key == KEY_DOWN) {
-        st->editor.cursor = st->editor.len;
-        editorUpdateScroll(&st->editor, CALC_ED_VIS_CHARS);
+        if (useNaturalEditor(st)) {
+            if (!st->nat.moveDown()) st->nat.moveEnd();
+        } else {
+            st->editor.cursor = st->editor.len;
+            editorUpdateScroll(&st->editor, CALC_ED_VIS_CHARS);
+        }
         resetCursorBlink(st);
         st->dirty_mask |= CALC_DIRTY_ED;
         return;
     }
 
     if (key == KEY_ENTER && st->shift == 0) {
+        if (useNaturalEditor(st)) {
+            if (st->nat.isEmpty()) return;
+            if (st->nat.jumpToFirstEmptySlot()) {
+                setToast(st, "Fill empty box");
+                resetCursorBlink(st);
+                st->dirty_mask |= (CALC_DIRTY_HIST | CALC_DIRTY_ED);
+                return;
+            }
+            syncNatToLinear(st);
+            if (st->editor.len > 0) {
+                startEval(st, st->editor.buf, st->approx_mode);
+            }
+            return;
+        }
         if (st->editor.len > 0 && autoCloseParens(st)) {
             startEval(st, st->editor.buf, st->approx_mode);
         }
@@ -6837,9 +7303,12 @@ static void handleCalcKey(CalcState *st, uint32_t key) {
     }
 
     int prev_shift = st->shift;
-    if (handleEditorKey(st, &st->editor, CALC_ED_VIS_CHARS, key, true)) {
+    bool handled = useNaturalEditor(st)
+                       ? handleNaturalKey(st, key, true)
+                       : handleEditorKey(st, &st->editor, CALC_ED_VIS_CHARS, key, true);
+    if (handled) {
         resetCursorBlink(st);
-        /* Partial 16-row editor redraw only! */
+        /* Partial editor redraw (renderScreen auto-flags HIST if height changed) */
         st->dirty_mask |= CALC_DIRTY_ED;
         if (st->shift != prev_shift) {
             st->dirty_mask |= CALC_DIRTY_TOP;
@@ -7006,8 +7475,8 @@ static void dispatchKey(CalcState *st, uint32_t key, bool is_repeat) {
             st->hist_hscroll = 0;
             resetCursorBlink(st);
             st->dirty_mask = CALC_DIRTY_FULL;
-        } else if (st->mode == MODE_CALC && st->editor.len > 0) {
-            editorClear(&st->editor);
+        } else if (st->mode == MODE_CALC && (st->editor.len > 0 || !st->nat.isEmpty())) {
+            clearMainEditor(st);
             resetCursorBlink(st);
             st->dirty_mask |= CALC_DIRTY_ED;
         } else if (st->mode != MODE_CALC) {
@@ -7044,16 +7513,30 @@ static void dispatchKey(CalcState *st, uint32_t key, bool is_repeat) {
     const bool consume_shift = st->shift != 0;
     if (consume_shift && key==KEY_F2 && st->popup==POPUP_NONE &&
         ((st->mode==MODE_CALC && st->hist_focus<0) || (st->mode==MODE_SYMB && st->plot_editing_fx))) {
-        int width;
-        CalcEditor *ed=activeEditor(st,&width);
-        if (!editorJumpPair(ed,width)) setToast(st,"Pair: no matching bracket");
-        else {
-            if (!strncmp(st->toast_msg,"Pair:",5) && st->toast_until_ms) {
-                st->toast_until_ms=0;
-                st->dirty_mask|=CALC_DIRTY_HIST;
+        if (useNaturalEditor(st)) {
+            if (st->nat.insertMatrixRow()) {
+                syncNatToLinear(st);
+                setToast(st, "Matrix: +Row");
+                st->dirty_mask = CALC_DIRTY_FULL;
+            } else if (st->nat.jumpToFirstEmptySlot()) {
+                resetCursorBlink(st);
+                st->dirty_mask |= CALC_DIRTY_ED;
+            } else {
+                setToast(st, "SH+F1: 2D Templates");
+                st->dirty_mask |= CALC_DIRTY_HIST;
             }
-            resetCursorBlink(st);
-            st->dirty_mask|=CALC_DIRTY_ED;
+        } else {
+            int width;
+            CalcEditor *ed=activeEditor(st,&width);
+            if (!editorJumpPair(ed,width)) setToast(st,"Pair: no matching bracket");
+            else {
+                if (!strncmp(st->toast_msg,"Pair:",5) && st->toast_until_ms) {
+                    st->toast_until_ms=0;
+                    st->dirty_mask|=CALC_DIRTY_HIST;
+                }
+                resetCursorBlink(st);
+                st->dirty_mask|=CALC_DIRTY_ED;
+            }
         }
     } else if (st->mode == MODE_SYMB) {
         handleSymbKey(st, key);
@@ -7112,7 +7595,7 @@ static void pollEngineResults(CalcState *st) {
             const char *current = st->editor.buf;
             while (*current == ' ') current++;
             if (st->eval_from_editor && !is_err && strcmp(current, st->pending_expr) == 0) {
-                editorClear(&st->editor);
+                clearMainEditor(st);
             }
         }
         resetCursorBlink(st);
@@ -7245,6 +7728,8 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
     st->deg_mode = config_get_calc_deg();
     st->approx_mode = config_get_calc_approx();
     st->pretty_mode = config_get_calc_pretty();
+    st->natural_mode = config_get_calc_natural();
+    st->nat_box_h = calcEditorBoxH(st);
 
     if (!st->engine.start()) {
         UI_Modal::drawCard(disp, "Calculator", "CAS worker failed to start", "Returning...");

@@ -54,3 +54,19 @@ target_include_directories(test_uicore PRIVATE
     ${REPOSITORY_ROOT}/fonts
     ${CMAKE_CURRENT_BINARY_DIR}/cjk_gen)
 add_test(NAME uicore COMMAND test_uicore)
+
+add_executable(test_natural_edit test_natural_edit.cpp
+    ${REPOSITORY_ROOT}/System/Apps/user/calc/CalcNaturalEdit.cpp
+    ${REPOSITORY_ROOT}/fonts/vgafont.c)
+add_dependencies(test_natural_edit host_test_cjk_data)
+target_include_directories(test_natural_edit PRIVATE
+    ${HOST_STUBS}
+    ${REPOSITORY_ROOT}/External/FreeRTOS/System/include
+    ${REPOSITORY_ROOT}/System/Drivers
+    ${REPOSITORY_ROOT}/System/UI/Core
+    ${REPOSITORY_ROOT}/System/UI/Screens
+    ${REPOSITORY_ROOT}/System/UI/Lang
+    ${REPOSITORY_ROOT}/System/Apps/user/calc
+    ${REPOSITORY_ROOT}/fonts
+    ${CMAKE_CURRENT_BINARY_DIR}/cjk_gen)
+add_test(NAME natural_edit COMMAND test_natural_edit)

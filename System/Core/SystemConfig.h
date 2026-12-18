@@ -36,6 +36,7 @@ extern "C" {
 #define DEFAULT_CALC_DEG        false
 #define DEFAULT_CALC_APPROX     false
 #define DEFAULT_CALC_PRETTY     true
+#define DEFAULT_CALC_NATURAL    true
 
 typedef struct {
     int language;           /* UI language (LANG_ENGLISH / LANG_CHINESE) */
@@ -52,6 +53,7 @@ typedef struct {
     bool calc_deg;          /* Persisted Calc angle mode (false=RAD, true=DEG) */
     bool calc_approx;       /* Persisted Calc numeric mode (false=EXACT, true=DEC) */
     bool calc_pretty;       /* Persisted Calc inline 2D natural display (default true) */
+    bool calc_natural;      /* Persisted Calc 2D natural input editor (default true) */
     bool dirty;             /* Modified since last save */
 } SystemConfig;
 
@@ -87,6 +89,8 @@ bool config_get_calc_scientific(void);
 void config_set_calc_display(uint8_t digits, bool scientific);
 bool config_get_calc_pretty(void);
 void config_set_calc_pretty(bool pretty);
+bool config_get_calc_natural(void);
+void config_set_calc_natural(bool natural);
 
 #ifdef __cplusplus
 }

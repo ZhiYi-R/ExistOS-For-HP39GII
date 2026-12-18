@@ -37,6 +37,7 @@ list(APPEND SYS_SRCS
   ${CMAKE_CURRENT_SOURCE_DIR}/Apps/user/surface/SurfaceApp.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/Apps/user/calc/CalcCatalog.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/Apps/user/calc/CalcPretty.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/Apps/user/calc/CalcNaturalEdit.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/Apps/user/calc/CalcStorage.cpp
 )
 
@@ -306,6 +307,7 @@ set_source_files_properties(
   ${CMAKE_SOURCE_DIR}/External/FreeRTOS/System/core/list.c
   ${CMAKE_SOURCE_DIR}/External/FreeRTOS/System/memory/memMang.c
   ${CMAKE_CURRENT_SOURCE_DIR}/Apps/user/calc/CalcPretty.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/Apps/user/calc/CalcNaturalEdit.cpp
   PROPERTIES COMPILE_OPTIONS "-marm;-mthumb-interwork;-O2"
 )
 
