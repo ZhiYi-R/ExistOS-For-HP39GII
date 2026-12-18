@@ -26,7 +26,7 @@ extern "C" {
 #define AUTO_START_CALC         1
 
 /* Configuration defaults */
-#define DEFAULT_LANGUAGE        LANG_ENGLISH
+#define DEFAULT_LANGUAGE        LANG_CHINESE
 #define DEFAULT_POWER_SAVE      'S'  /* ' ' = off, 'S' = save (WFI + idle clock), 'L' = low power */
 #define DEFAULT_ENABLE_CHARGE   false
 #define DEFAULT_ENABLE_MEM_SWAP false

@@ -32,6 +32,7 @@
 #define UI_APP_CALC_CN              "计算器"
 #define UI_APP_3D_CN                "3D绘图"
 #define UI_APPS_SUB_CAS_CN          "符号与绘图"
+#define UI_APPS_SUB_3D_CN           "三维曲面"
 #define UI_CALC_RUNNING_CN          "计算中 | APPS:返回"
 #define UI_CALC_CANCELLING_CN       "正在取消计算..."
 #define UI_CALC_CANCEL_HINT_CN      "ON:取消 | 完成后切换应用"
@@ -51,6 +52,7 @@
 #define UI_WAIT_TEXT_CN             "请稍候..."
 #define UI_VIEWER_EMPTY_CN          "(空文件)"
 #define UI_VIEWER_ERR_CN            "无法预览文件"
+#define UI_VIEWER_PREVIEW_FMT_CN    "[仅预览前 4K: %s]"
 
 /* System dashboard */
 #define UI_SYS_RAM_CN               "内存"
@@ -60,6 +62,7 @@
 #define UI_SYS_TEMP_CN              "温度"
 #define UI_SYS_BATT_CN              "电池"
 #define UI_SYS_HEAP_CN              "堆"
+#define UI_SYS_NA_CN                "未挂载"
 
 /* Settings */
 #define UI_SET_LANG_CN              "语言"
@@ -70,6 +73,7 @@
 #define UI_SET_PWR_LOW_CN           "低功耗 (L)"
 #define UI_SET_CONTRAST_CN          "屏幕对比度"
 #define UI_SET_AUTOOFF_CN           "自动关机"
+#define UI_SET_AUTOOFF_FMT_CN       "%u分钟"
 #define UI_SET_SWAP_CN              "虚拟内存"
 #define UI_SET_SWAP_REBOOT_CN       "需重启"
 #define UI_SET_AUTO_CAS_CN          "开机自启"
@@ -94,3 +98,13 @@
 
 /* About */
 #define UI_INFO_PROJECT_CN          "HP39GII 开源固件项目"
+#define UI_INFO_K_HOME_CN           "主页"
+#define UI_INFO_K_APPS_CN           "计算器"
+#define UI_INFO_K_VIEWS_CN          "返回/切换"
+#define UI_INFO_K_FKEYS_CN          "标签页"
+#define UI_INFO_K_OFF_CN            "关机"
+#define UI_INFO_K_CONTRAST_CN       "对比度"
+#define UI_INFO_K_RECOVERY_CN       "恢复模式"
+#define UI_INFO_K_REBOOT_CN         "重启"
+#define UI_INFO_K_MSC_CN            "U盘模式"
+#define UI_INFO_K_USB_CN            "EDB/串口"

@@ -686,9 +686,11 @@ static void drawAppTile(int y, bool surface) {
         }
     }
     const char *title = surface ? UI_APP_3D : UI_APP_CALC;
-    uidisp->draw_text_raw(54, y + (UI_Display::hasNonAscii(title) ? 7 : 6), 12, fg, -1, title);
-    uidisp->draw_text_raw(54, y + 23, 8, selected ? UI_COL_SURFACE : UI_COL_MUTED,
-                          -1, surface ? "[3] z=f(x,y)" : "[APPS] CAS");
+    const char *sub = surface ? UI_APPS_SUB_3D : UI_APPS_SUB_CAS;
+    const bool zh_sub = UI_Display::hasNonAscii(sub);
+    uidisp->draw_text_raw(54, y + (UI_Display::hasNonAscii(title) ? 6 : 6), 12, fg, -1, title);
+    uidisp->draw_text_clipped(54, y + (zh_sub ? 22 : 23), 70, zh_sub ? 12 : 8,
+                              selected ? UI_COL_SURFACE : UI_COL_MUTED, -1, sub);
 }
 
 static void drawPageApps(void) {
@@ -1042,12 +1044,16 @@ static void drawPageViewer(void) {
     }
 
     if (truncated) {
-        char tbuf[48];
+        char tbuf[64];
         char fsz[16];
         formatHumanSize(viewer_file_size, fsz, sizeof(fsz));
-        snprintf(tbuf, sizeof(tbuf), "[Preview: first 4K of %s]", fsz);
-        uidisp->draw_box(0, UI_CONTENT_Y + UI_CONTENT_H - 11, LCD_PIX_W - 7, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_SURFACE);
-        uidisp->draw_text_centered(2, UI_CONTENT_Y + UI_CONTENT_H - 10, LCD_PIX_W - 10, 8, UI_COL_MUTED, -1, tbuf);
+        snprintf(tbuf, sizeof(tbuf), UI_VIEWER_PREVIEW_FMT, fsz);
+        const bool zh_t = UI_Display::hasNonAscii(tbuf);
+        const int bar_h = zh_t ? 14 : 11;
+        uidisp->draw_box(0, UI_CONTENT_Y + UI_CONTENT_H - bar_h, LCD_PIX_W - 7,
+                         UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_SURFACE);
+        uidisp->draw_text_centered(2, UI_CONTENT_Y + UI_CONTENT_H - (zh_t ? 13 : 10),
+                                   LCD_PIX_W - 10, zh_t ? 12 : 8, UI_COL_MUTED, -1, tbuf);
     }
 
     if (viewer_line_count > vis_lines) {
@@ -1544,8 +1550,10 @@ static void initConsole(void) {
 static void drawMetricBlock(int y, const char *label, const char *val_str, uint32_t pct, int bar_h) {
     uidisp->setClip(0, y, LCD_PIX_W - 1, y + 15);
     uidisp->draw_text_raw(8, y + 2, 12, UI_COL_TEXT, -1, label);
-    int vw = uidisp->measure_text_px(val_str, 8);
-    uidisp->draw_text_raw(LCD_PIX_W - 8 - vw, y + 5, 8, UI_COL_MUTED, -1, val_str);
+    const bool zh_v = UI_Display::hasNonAscii(val_str);
+    const uint8_t vf = zh_v ? 12 : 8;
+    int vw = uidisp->measure_text_px(val_str, vf);
+    uidisp->draw_text_raw(LCD_PIX_W - 8 - vw, y + (zh_v ? 2 : 5), vf, UI_COL_MUTED, -1, val_str);
     uidisp->resetClip();
     uidisp->draw_progress_bar(8, y + 16, LCD_PIX_W - 16, bar_h, pct);
 }
@@ -1553,6 +1561,7 @@ static void drawMetricBlock(int y, const char *label, const char *val_str, uint3
 static void drawPageSys(void) {
     if (uidisp == NULL || !uidisp->hasBuffer()) return;
 
+    const bool zh = ui_is_zh();
     uidisp->beginFrame();
     uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
 
@@ -1562,7 +1571,7 @@ static void drawPageSys(void) {
     uint32_t ram_pct = (ram_tot > 0U) ? ((ram_used * 100U) / ram_tot) : 0U;
     char vbuf[36];
     snprintf(vbuf, sizeof(vbuf), "%lu/%lu KB", static_cast<unsigned long>(ram_used), static_cast<unsigned long>(ram_tot));
-    drawMetricBlock(16, UI_SYS_RAM, vbuf, ram_pct, 7);
+    drawMetricBlock(zh ? 15 : 16, UI_SYS_RAM, vbuf, ram_pct, zh ? 6 : 7);
 
     /* 2. ZRAM */
     uint32_t zfree_b = 0U, ztot_b = 0U;
@@ -1574,7 +1583,7 @@ static void drawPageSys(void) {
     uint32_t zpct = (ztot_kb > 0U) ? ((zused_kb * 100U) / ztot_kb) : 0U;
     snprintf(vbuf, sizeof(vbuf), "%lu/%lu KB (%.2f)",
              static_cast<unsigned long>(zused_kb), static_cast<unsigned long>(ztot_kb), static_cast<double>(cmpr));
-    drawMetricBlock(40, UI_SYS_ZRAM, vbuf, zpct, 7);
+    drawMetricBlock(zh ? 38 : 40, UI_SYS_ZRAM, vbuf, zpct, zh ? 6 : 7);
 
     /* 3. Disk */
     uint32_t dpct = 0U;
@@ -1588,31 +1597,33 @@ static void drawPageSys(void) {
                  static_cast<unsigned long>(u_mb), static_cast<unsigned long>(u_dec),
                  static_cast<unsigned long>(t_mb), static_cast<unsigned long>(t_dec));
     } else {
-        snprintf(vbuf, sizeof(vbuf), "N/A");
+        snprintf(vbuf, sizeof(vbuf), "%s", UI_SYS_NA);
     }
-    drawMetricBlock(64, UI_SYS_DISK, vbuf, dpct, 6);
+    drawMetricBlock(zh ? 61 : 64, UI_SYS_DISK, vbuf, dpct, zh ? 5 : 6);
 
-    /* 4. Bottom 2-row hardware strip (y = 88..109, h = 22) */
-    uidisp->draw_round_rect(6, 88, LCD_PIX_W - 12, 22, UI_COL_BORDER, UI_COL_SURFACE);
+    /* 4. Bottom 2-row hardware strip (EN: y=88..109 h=22, ZH: y=84..110 h=27 for 2x12px) */
+    uidisp->draw_round_rect(6, zh ? 84 : 88, LCD_PIX_W - 12, zh ? 27 : 22, UI_COL_BORDER, UI_COL_SURFACE);
 
     char hw1[64];
-    snprintf(hw1, sizeof(hw1), "CPU: %lu MHz | Temp: %ldC",
-             static_cast<unsigned long>(ll_get_cur_freq()),
-             static_cast<long>(static_cast<int32_t>(ll_get_core_temp())));
-    uidisp->draw_text_clipped(12, 91, LCD_PIX_W - 24, 8, UI_COL_TEXT, -1, hw1);
+    snprintf(hw1, sizeof(hw1), "%s: %lu MHz | %s: %ldC",
+             UI_SYS_CPU, static_cast<unsigned long>(ll_get_cur_freq()),
+             UI_SYS_TEMP, static_cast<long>(static_cast<int32_t>(ll_get_core_temp())));
+    uidisp->draw_text_clipped(12, zh ? 85 : 91, LCD_PIX_W - 24, zh ? 12 : 8, UI_COL_TEXT, -1, hw1);
 
     uint32_t mv = ll_get_bat_voltage();
     uint32_t onchip_k = static_cast<uint32_t>(getOnChipHeapAllocated() / 1024U);
     uint32_t swap_k = static_cast<uint32_t>(getSwapMemHeapAllocated() / 1024U);
     char hw2[64];
     if (mv < 400U) {
-        snprintf(hw2, sizeof(hw2), "Batt: USB | Heap: %luK+%luK",
+        snprintf(hw2, sizeof(hw2), "%s: USB | %s: %luK+%luK",
+                 UI_SYS_BATT, UI_SYS_HEAP,
                  static_cast<unsigned long>(onchip_k), static_cast<unsigned long>(swap_k));
     } else {
-        snprintf(hw2, sizeof(hw2), "Batt: %lu mV | Heap: %luK+%luK",
-                 static_cast<unsigned long>(mv), static_cast<unsigned long>(onchip_k), static_cast<unsigned long>(swap_k));
+        snprintf(hw2, sizeof(hw2), "%s: %lu mV | %s: %luK+%luK",
+                 UI_SYS_BATT, static_cast<unsigned long>(mv),
+                 UI_SYS_HEAP, static_cast<unsigned long>(onchip_k), static_cast<unsigned long>(swap_k));
     }
-    uidisp->draw_text_clipped(12, 100, LCD_PIX_W - 24, 8, UI_COL_MUTED, -1, hw2);
+    uidisp->draw_text_clipped(12, zh ? 97 : 100, LCD_PIX_W - 24, zh ? 12 : 8, UI_COL_MUTED, -1, hw2);
 
     uidisp->endFrame();
 }
@@ -1696,11 +1707,11 @@ static void drawPageSet(void) {
         }
         case SET_AUTO_OFF: {
             uint8_t mins = static_cast<uint8_t>(config_get_auto_off_min());
-            char abuf[16];
+            char abuf[24];
             if (mins == 0U) {
                 snprintf(abuf, sizeof(abuf), "%s", UI_SET_PWR_OFF);
             } else {
-                snprintf(abuf, sizeof(abuf), "%um", static_cast<unsigned>(mins));
+                snprintf(abuf, sizeof(abuf), UI_SET_AUTOOFF_FMT, static_cast<unsigned>(mins));
             }
             int vw = uidisp->measure_text_px(abuf, 12);
             uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, fg, -1, abuf);
@@ -1821,23 +1832,25 @@ static void drawPowerSymbol(int cx, int cy) {
 static void drawPageInfo(void) {
     if (uidisp == NULL || !uidisp->hasBuffer()) return;
 
+    const bool zh = ui_is_zh();
     uidisp->beginFrame();
     uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
 
-    drawDeviceEmblem(12, 18);
-    uidisp->draw_vline(48, 19, 47, UI_COL_BORDER);
+    const int emb_y = zh ? 16 : 18;
+    drawDeviceEmblem(12, emb_y);
+    uidisp->draw_vline(48, emb_y, emb_y + 29, UI_COL_BORDER);
 
-    uidisp->draw_text_raw(56, 17, 12, UI_COL_INK, -1, "ExistOS");
-    uidisp->draw_text_clipped(104, 20, 146, 8, UI_COL_MUTED, -1, BUILD_STAMP);
-    uidisp->draw_text_clipped(56, 30, 194, 8, UI_COL_MUTED, -1, _TIMEZ_);
+    uidisp->draw_text_raw(56, zh ? 15 : 17, 12, UI_COL_INK, -1, "ExistOS");
+    uidisp->draw_text_clipped(104, zh ? 18 : 20, 146, 8, UI_COL_MUTED, -1, BUILD_STAMP);
+    uidisp->draw_text_clipped(56, zh ? 27 : 30, 194, 8, UI_COL_MUTED, -1, _TIMEZ_);
     const char *proj = UI_INFO_PROJECT;
     const bool zh_proj = UI_Display::hasNonAscii(proj);
-    uidisp->setClip(56, 38, 250, 52);
-    uidisp->draw_text_clipped(56, zh_proj ? 39 : 40, 194, zh_proj ? 12 : 8, UI_COL_TEXT, -1, proj);
+    uidisp->setClip(56, zh ? 34 : 38, 250, zh ? 47 : 52);
+    uidisp->draw_text_clipped(56, zh ? 35 : (zh_proj ? 39 : 40), 194, zh_proj ? 12 : 8, UI_COL_TEXT, -1, proj);
     uidisp->resetClip();
 
-    /* 2-column quick-reference shortcut card: y = 55..107 (h = 53) */
-    uidisp->draw_round_rect(6, 55, LCD_PIX_W - 12, 53, UI_COL_BORDER, UI_COL_SURFACE);
+    /* 2-column quick-reference shortcut card (EN: y=55..107 h=53, ZH: y=48..110 h=63 for 5x12px) */
+    uidisp->draw_round_rect(6, zh ? 48 : 55, LCD_PIX_W - 12, zh ? 63 : 53, UI_COL_BORDER, UI_COL_SURFACE);
 
     struct KeyHint {
         const char *k1;
@@ -1845,20 +1858,28 @@ static void drawPageInfo(void) {
         const char *k2;
         const char *d2;
     };
-    static const KeyHint hints[] = {
-        { "HOME",    "Menu",     "APPS",    "Calc"     },
-        { "VIEWS",   "Back/Last","F1-F6",   "Tabs"     },
-        { "SH+ON",   "Off",      "ON++/-",  "Contrast" },
-        { "ON+F5",   "Recovery", "ON+F6",   "Reboot"   },
-        { "Boot F2", "USB MSC",  "USB",     "EDB/CDC"  }
+    const KeyHint hints[] = {
+        { "HOME",    UI_INFO_K_HOME,     "APPS",   UI_INFO_K_APPS     },
+        { "VIEWS",   UI_INFO_K_VIEWS,    "F1-F6",  UI_INFO_K_FKEYS    },
+        { "SH+ON",   UI_INFO_K_OFF,      "ON++/-", UI_INFO_K_CONTRAST },
+        { "ON+F5",   UI_INFO_K_RECOVERY, "ON+F6",  UI_INFO_K_REBOOT   },
+        { "Boot F2", UI_INFO_K_MSC,      "USB",    UI_INFO_K_USB      }
     };
 
     for (size_t i = 0; i < sizeof(hints) / sizeof(hints[0]); i++) {
-        int y = 58 + static_cast<int>(i) * 10;
-        uidisp->draw_text_raw(12, y, 8, UI_COL_INK, -1, hints[i].k1);
-        uidisp->draw_text_raw(60, y, 8, UI_COL_MUTED, -1, hints[i].d1);
-        uidisp->draw_text_raw(130, y, 8, UI_COL_INK, -1, hints[i].k2);
-        uidisp->draw_text_raw(178, y, 8, UI_COL_MUTED, -1, hints[i].d2);
+        if (zh) {
+            int y = 49 + static_cast<int>(i) * 12;
+            uidisp->draw_text_raw(10, y + 2, 8, UI_COL_INK, -1, hints[i].k1);
+            uidisp->draw_text_clipped(56, y, 70, 12, UI_COL_MUTED, -1, hints[i].d1);
+            uidisp->draw_text_raw(130, y + 2, 8, UI_COL_INK, -1, hints[i].k2);
+            uidisp->draw_text_clipped(172, y, 76, 12, UI_COL_MUTED, -1, hints[i].d2);
+        } else {
+            int y = 58 + static_cast<int>(i) * 10;
+            uidisp->draw_text_raw(12, y, 8, UI_COL_INK, -1, hints[i].k1);
+            uidisp->draw_text_raw(60, y, 8, UI_COL_MUTED, -1, hints[i].d1);
+            uidisp->draw_text_raw(130, y, 8, UI_COL_INK, -1, hints[i].k2);
+            uidisp->draw_text_raw(178, y, 8, UI_COL_MUTED, -1, hints[i].d2);
+        }
     }
 
     uidisp->endFrame();

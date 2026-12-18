@@ -29,7 +29,8 @@
 /* Home launcher */
 #define UI_APP_CALC_EN              "Calc"
 #define UI_APP_3D_EN                "3D Plot"
-#define UI_APPS_SUB_CAS_EN          "CAS & Plot"
+#define UI_APPS_SUB_CAS_EN          "[APPS] CAS"
+#define UI_APPS_SUB_3D_EN           "[3] z=f(x,y)"
 #define UI_CALC_RUNNING_EN          "Calc running   |   APPS: resume"
 #define UI_CALC_CANCELLING_EN       "Calc: cancelling..."
 #define UI_CALC_CANCEL_HINT_EN      "ON: cancel  |  Open apps when done"
@@ -49,6 +50,7 @@
 #define UI_WAIT_TEXT_EN             "Please wait..."
 #define UI_VIEWER_EMPTY_EN          "(Empty file)"
 #define UI_VIEWER_ERR_EN            "Unable to preview file"
+#define UI_VIEWER_PREVIEW_FMT_EN    "[Preview: first 4K of %s]"
 
 /* System dashboard */
 #define UI_SYS_RAM_EN               "RAM"
@@ -58,6 +60,7 @@
 #define UI_SYS_TEMP_EN              "Temp"
 #define UI_SYS_BATT_EN              "Batt"
 #define UI_SYS_HEAP_EN              "Heap"
+#define UI_SYS_NA_EN                "N/A"
 
 /* Settings */
 #define UI_SET_LANG_EN              "Language"
@@ -68,6 +71,7 @@
 #define UI_SET_PWR_LOW_EN           "Low (L)"
 #define UI_SET_CONTRAST_EN          "LCD Contrast"
 #define UI_SET_AUTOOFF_EN           "Auto Off"
+#define UI_SET_AUTOOFF_FMT_EN       "%um"
 #define UI_SET_SWAP_EN              "Memory Swap"
 #define UI_SET_SWAP_REBOOT_EN       "Reboot"
 #define UI_SET_AUTO_CAS_EN          "Auto Start"
@@ -92,3 +96,13 @@
 
 /* About */
 #define UI_INFO_PROJECT_EN          "Open Source Firmware"
+#define UI_INFO_K_HOME_EN           "Menu"
+#define UI_INFO_K_APPS_EN           "Calc"
+#define UI_INFO_K_VIEWS_EN          "Back/Last"
+#define UI_INFO_K_FKEYS_EN          "Tabs"
+#define UI_INFO_K_OFF_EN            "Off"
+#define UI_INFO_K_CONTRAST_EN       "Contrast"
+#define UI_INFO_K_RECOVERY_EN       "Recovery"
+#define UI_INFO_K_REBOOT_EN         "Reboot"
+#define UI_INFO_K_MSC_EN            "USB MSC"
+#define UI_INFO_K_USB_EN            "EDB/CDC"
