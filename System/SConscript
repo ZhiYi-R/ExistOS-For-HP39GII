@@ -31,6 +31,7 @@ ARM_CPU_FLAGS = [
 # ---------------------------------------------------------------------------
 CJK_UI_SOURCES = [
     File("#/System/UI/Lang/UI_Chinese.h"),
+    File("#/System/Apps/user/calc/CalcApp.cpp"),
     File("#/System/Apps/user/calc/CalcCatalog.cpp"),
     File("#/System/Apps/user/calc/CalcNaturalEdit.cpp"),
     File("#/System/Apps/user/calc/CalcStatsView.h"),

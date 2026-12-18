@@ -19,6 +19,7 @@
 #include "SystemUI.h"
 #include "UICore.h"
 #include "UI_Config.h"
+#include "UI_Language.h"
 #include "CalcStorage.h"
 #include "../KeyChars.h"
 #include "sys_llapi.h"
@@ -177,6 +178,10 @@ static const char *const kMatOpNames[MAT_OP_COUNT] = {
 static const char *const kMatOpPrefix[MAT_OP_COUNT] = {
     "", "rref(", "det(", "inv(", "tran(", "eigenvals("
 };
+static inline const char *matOpLabel(int op) {
+    op = op % MAT_OP_COUNT;
+    return (op == 0) ? ui_tr("Raw", "原值") : kMatOpNames[op];
+}
 
 static const int LIST_OP_COUNT = 7;
 static const char *const kListOpNames[LIST_OP_COUNT] = {
@@ -185,6 +190,10 @@ static const char *const kListOpNames[LIST_OP_COUNT] = {
 static const char *const kListOpPrefix[LIST_OP_COUNT] = {
     "", "mean(", "stddev(", "median(", "sum(", "sort(", "variance("
 };
+static inline const char *listOpLabel(int op) {
+    op = op % LIST_OP_COUNT;
+    return (op == 0) ? ui_tr("Raw", "原值") : kListOpNames[op];
+}
 
 enum GridPrompt : uint8_t { GRID_PROMPT_NONE, GRID_PROMPT_DELETE, GRID_PROMPT_OMIT };
 
@@ -252,6 +261,18 @@ static const char *const kMenuItems[MENU_ITEM_COUNT] = {
     "Clear History",
     "Restart CAS"
 };
+static const char *const kMenuItemsZh[MENU_ITEM_COUNT] = {
+    "CAS 函数目录",
+    "电子工程公式 (SH+F5)",
+    "用户变量 (VARS)",
+    "矩阵编辑器 (SH+4)",
+    "列表编辑器 (SH+7)",
+    "2D 函数绘图 (SYMB)",
+    "2D 自然排版查看",
+    "模式设置 (SH+HOME)",
+    "清空历史记录",
+    "重启 CAS 引擎"
+};
 static const int PLOT_CALC_COUNT = 10;
 static const char *const kPlotCalc[PLOT_CALC_COUNT] = {
     "Root (f = 0)",
@@ -264,6 +285,18 @@ static const char *const kPlotCalc[PLOT_CALC_COUNT] = {
     "Value Table (NUM)",
     "Signed integral  [Plot:9]",
     "Bode / RLocus / Nyquist"
+};
+static const char *const kPlotCalcZh[PLOT_CALC_COUNT] = {
+    "求零点 (f = 0)",
+    "局部极小值",
+    "局部极大值",
+    "曲线交点",
+    "斜率 dy/dx [5:实时]",
+    "跳转 x [6 / 0=原点]",
+    "绘图窗口设置",
+    "数值表 (NUM)",
+    "数值定积分 [9]",
+    "波特 / 根轨迹 / 奈氏图"
 };
 static const int TABLE_STEP_COUNT = 6;
 static const double kTableSteps[TABLE_STEP_COUNT] = {
@@ -561,7 +594,7 @@ struct CalcState {
     /* Clipboard, setup form & on-demand Matrix/List editors */
     char clipboard[CALC_EXPR_MAX];
     int form_sel;
-    char form_buf[4][26];
+    char form_buf[4][48];
     int help_page;
 
     /* UI timers, indicators & feedback */
@@ -574,8 +607,10 @@ struct CalcState {
     uint8_t busy_anim;
     int last_ind_mask;
 
-    char toast_msg[48];
+    enum ToastKind : uint8_t { TOAST_NONE = 0, TOAST_GENERAL, TOAST_PAIR, TOAST_F2D };
+    char toast_msg[72];
     uint32_t toast_until_ms;
+    uint8_t toast_kind = TOAST_NONE;
 
     char scratch[256]; /* shared heap formatting buffer */
 
@@ -730,9 +765,168 @@ static void refreshIndicators(CalcState *st, bool force) {
     }
 }
 
+static const char *localizeUiMsg(const char *msg) {
+    if (msg == NULL || !ui_is_zh()) return msg;
+    struct MsgTr {
+        const char *en;
+        const char *zh;
+    };
+    static const MsgTr kMap[] = {
+        /* Editor / Clipboard / General */
+        { "Editor full",                        "编辑区已满" },
+        { "Field full",                         "输入栏已满" },
+        { "Copied editor",                      "已复制输入式" },
+        { "Copied last result",                 "已复制最新结果" },
+        { "Nothing to copy",                    "无可复制内容" },
+        { "Clipboard empty",                    "剪贴板为空" },
+        { "Too long to copy - use ans",         "过长无法复制，请用 ans" },
+        { "Result too long - use ans",          "结果过长，请用 ans" },
+        { "Result too large",                   "结果过大" },
+        { "History cleared",                    "历史记录已清空" },
+        { "History read failed - session only", "历史读取失败，仅本次保存" },
+        { "No room to close brackets",          "无空间补全括号" },
+        { "Matrix: +Col",                       "矩阵: 增加一列" },
+        { "Matrix: +Row",                       "矩阵: 增加一行" },
+        { "Fill empty box",                     "请填写空槽位" },
+        { "F5: Save    F6: Back",               "F5: 保存   F6: 返回" },
+        { "Finish editing or press F6",         "请先完成编辑或按 F6" },
+        { "Cancelling...",                      "正在取消..." },
+        { "ENTER: Save    F6: Cancel",          "ENTER: 保存   F6: 取消" },
+        { "SH+F1: 2D Templates",                "SH+F1: 2D 模板" },
+        { "Pair: no matching bracket",          "括号匹配: 无对应括号" },
+
+        /* CAS / Eval / Engine / VARS / F<>D */
+        { "Out of memory",                      "内存不足" },
+        { "CAS initializing...",                "CAS 正在初始化..." },
+        { "Busy - press [ON] to cancel",        "计算中，按 [ON] 取消" },
+        { "CAS engine busy",                    "CAS 引擎正忙" },
+        { "Wait for CAS",                       "请等待 CAS 就绪" },
+        { "CAS starting...",                    "CAS 启动中..." },
+        { "CAS busy",                           "CAS 正忙" },
+        { "Resetting CAS...",                   "正在重置 CAS..." },
+        { "CAS not ready",                      "CAS 未就绪" },
+        { "CAS unavailable",                    "CAS 不可用" },
+        { "CAS restarted",                      "CAS 已重启" },
+        { "No result to view",                  "暂无可查看结果" },
+        { "Name too long for VARS",             "变量名过长" },
+        { "VARS read failed - session only",    "变量读取失败，仅本次有效" },
+        { "Cancelled",                          "已取消" },
+        { "Interrupted",                        "计算已中止" },
+        { "Solve error",                        "求解失败" },
+        { "Syntax error",                       "语法错误" },
+        { "Eval error",                         "求值错误" },
+        { "Not available",                      "此命令未启用" },
+        { "<large>",                            "<大对象>" },
+        { "DEC out of range - retry EXACT",     "小数超范围，请改用 EXACT" },
+        { "F3: preview; Ans kept",              "F3 可预览；保留原 ans" },
+        { "F<>D: wait for result",              "F<>D: 请等待计算完成" },
+        { "F<>D: calculate a result first",     "F<>D: 请先计算结果" },
+        { "F<>D: latest result only",           "F<>D: 仅支持最新结果" },
+        { "F<>D: need a new result",            "F<>D: 请重新计算" },
+        { "F<>D: no exact form saved",          "F<>D: 未保存精确形式" },
+        { "F<>D: no alternate form",            "F<>D: 无可切换形式" },
+        { "F<>D: up to 8x8 or 24 real items",   "F<>D: 限于8x8矩阵或24项实数" },
+        { "F<>D: simple real cells only",       "F<>D: 仅支持实数元素" },
+        { "F<>D: preview too long",             "F<>D: 预览文本过长" },
+        { "F<>D: unstable or out of range",     "F<>D: 数值不稳定或越界" },
+        { "F<>D: already numeric",              "F<>D: 已为小数形式" },
+
+        /* Plot / Table / Analysis / Integral / SysPlot / EE */
+        { "Pan: range/precision limit",         "平移: 已达范围或精度上限" },
+        { "Zoom: range/precision limit",        "缩放: 已达范围或精度上限" },
+        { "Auto Y needs a real y=f(x)",         "自动纵轴需显式 y=f(x)" },
+        { "Domain error or pole",               "定义域错误或含极点" },
+        { "Try int() in Calc",                  "请改用计算器 int() 积分" },
+        { "Unresolved: check bounds",           "未能收敛，请检查上下限" },
+        { "No root found",                      "当前窗口未找到零点" },
+        { "No intersection found",              "当前窗口未找到交点" },
+        { "No stable slope here",               "此处导数不稳定" },
+        { "No stable extremum",                 "当前窗口未找到极值" },
+        { "No active curve",                    "无已启用曲线" },
+        { "Wait for calculation",               "请等待计算完成" },
+        { "Active curve invalid",               "当前曲线无效" },
+        { "Enable 2+ curves in SYMB",           "请在函数中启用至少2条曲线" },
+        { "Need 1 explicit y=f(x)",             "至少需1条显式 y=f(x)" },
+        { "Use explicit y=f(x)",                "仅支持显式 y=f(x)" },
+        { "Measuring...",                       "正在测量..." },
+        { "Finding intersect...",               "正在求交点..." },
+        { "Finding root...",                    "正在求零点..." },
+        { "Enter or enable a curve",            "请先输入或启用曲线" },
+        { "Trace x needs larger dx: SH+NUM",    "步长过小，按 SH+NUM 调大" },
+        { "X needs a wider window",             "X 窗口过窄，请放宽范围" },
+        { "Invalid G(s)",                       "无效的 G(s)" },
+        { "Slots full - clear one first",       "曲线槽已满，请先清空一条" },
+        { "Use Calc int(expr,x,a,b)",           "请用计算器 int(式,x,a,b)" },
+        { "Invalid window range",               "窗口范围无效" },
+        { "X too narrow: widen range",          "X 范围过窄，请调宽" },
+        { "Y too narrow: widen range",          "Y 范围过窄，请调宽" },
+        { "Invalid bounds",                     "积分上下限无效" },
+        { "Curve unavailable",                  "曲线不可用" },
+        { "Invalid table setup",                "数表参数无效" },
+        { "Invalid x value",                    "x 值无效" },
+        { "Curve empty/off (SYMB)",             "曲线为空或未启用" },
+        { "Table limit",                        "已达数表范围上限" },
+        { "Plot cancelled",                     "绘图已取消" },
+        { "No real points in range",            "当前范围内无实数点" },
+        { "Cannot plot equation",               "无法绘制此方程" },
+        { "Cannot plot expression",             "无法绘制此表达式" },
+        { "Invalid input",                      "输入无效" },
+        { "Cannot plot",                        "无法绘图" },
+        { "f1:Mag(dB) f2:Phase(deg)",           "f1:幅频(dB) f2:相频(deg)" },
+        { "EE curve plotted",                   "已绘制 EE 曲线" },
+
+        /* Matrix / List / Stats */
+        { "List empty - enter a value",         "列表为空，请先输入数值" },
+        { "Empty slot",                         "当前槽位为空" },
+        { "VARS read failed - reopen Calc",     "变量读取失败，请重开计算器" },
+        { "M/L too large - simplify or clear",  "矩阵/列表过大，请简化或清空" },
+        { "Save failed - check storage",        "保存失败，请检查存储" },
+        { "Cannot edit - use VARS",             "无法编辑，请在变量中查看" },
+        { "Cell result too large",              "单元格结果过大" },
+        { "Check cell values",                  "请检查单元格数值" },
+        { "Need another list of same length",   "需另一个等长列表" },
+        { "Minimum 1",                          "最小尺寸为 1" },
+        { "Max 5 - SHIFT to shrink",            "最大为 5，配 SHIFT 可缩减" },
+        { "Max 24 items",                       "最多 24 项" }
+    };
+    for (size_t i = 0; i < sizeof(kMap) / sizeof(kMap[0]); ++i) {
+        if (strcmp(msg, kMap[i].en) == 0) return kMap[i].zh;
+    }
+    return msg;
+}
+
+static inline void drawUiRaw(UI_Display *disp, int x, int y8, int y12,
+                             uint8_t fg, int16_t bg, const char *s) {
+    const bool zh = UI_Display::hasNonAscii(s);
+    disp->draw_text_raw(x, zh ? y12 : y8, zh ? 12 : 8, fg, bg, s);
+}
+
+static inline void drawUiClipped(UI_Display *disp, int x, int y8, int y12, int max_w,
+                                 uint8_t fg, int16_t bg, const char *s) {
+    const bool zh = UI_Display::hasNonAscii(s);
+    disp->draw_text_clipped(x, zh ? y12 : y8, max_w, zh ? 12 : 8, fg, bg, s);
+}
+
+static inline void drawUiCentered(UI_Display *disp, int x, int y8, int y12, int w,
+                                  uint8_t fg, int16_t bg, const char *s) {
+    const bool zh = UI_Display::hasNonAscii(s);
+    disp->draw_text_centered(x, zh ? y12 : y8, w, zh ? 12 : 8, fg, bg, s);
+}
+
+static inline void drawUiRight(UI_Display *disp, int right_x, int y8, int y12,
+                               uint8_t fg, int16_t bg, const char *s) {
+    const bool zh = UI_Display::hasNonAscii(s);
+    const uint8_t f = zh ? 12 : 8;
+    int tw = disp->measure_text_px(s, f);
+    disp->draw_text_raw(right_x - tw, zh ? y12 : y8, f, fg, bg, s);
+}
+
 static void setToast(CalcState *st, const char *msg) {
     if (st == NULL || msg == NULL) return;
-    copyStrSafe(st->toast_msg, sizeof(st->toast_msg), msg);
+    st->toast_kind = (strncmp(msg, "Pair:", 5) == 0) ? CalcState::TOAST_PAIR
+                   : (strncmp(msg, "F<>D:", 5) == 0) ? CalcState::TOAST_F2D
+                   : CalcState::TOAST_GENERAL;
+    copyStrSafe(st->toast_msg, sizeof(st->toast_msg), localizeUiMsg(msg));
     st->toast_until_ms = ll_get_time_ms() + TOAST_DURATION_MS;
     st->dirty_mask |= CALC_DIRTY_HIST;
 }
@@ -1812,9 +2006,9 @@ static void showPlotAnalysis(CalcState *st, int slot, const CalcRootResult &r) {
         st->plot_trace_fn = slot;
         plotJumpTraceToX(st, r.x);
         formatCompactNum(r.y, sy, sizeof(sy));
-        const char *what = r.action == PLOT_ROOT ? "Root" :
-                           r.action == PLOT_INTERSECTION ? "Isect" :
-                           r.action == PLOT_MINIMUM ? "Min" : "Max";
+        const char *what = r.action == PLOT_ROOT ? ui_tr("Root", "零点") :
+                           r.action == PLOT_INTERSECTION ? ui_tr("Isect", "交点") :
+                           r.action == PLOT_MINIMUM ? ui_tr("Min", "极小") : ui_tr("Max", "极大");
         snprintf(st->scratch, sizeof(st->scratch), "%s x=%s y=%s", what, sx, sy);
     }
     setToast(st, st->scratch);
@@ -2222,8 +2416,8 @@ static void enterSysPlotMode(CalcState *st, const char *expr_override,
     }
 
     if (src != NULL && src[0] != '\0') {
-        char err[48];
-        if (calcSysParseTf(src, &sp->tmp_tf, err, sizeof(err))) {
+        char err[64];
+        if (calcSysParseTf(src, &sp->tmp_tf, err, sizeof(err), ui_is_zh())) {
             copyStrSafe(sp->expr, sizeof(sp->expr), src);
             sp->tf = sp->tmp_tf;
         } else if (expr_override != NULL) {
@@ -2582,12 +2776,12 @@ static void triggerEeSolve(CalcState *st) {
     for (int i = 0; i < EE_MAX_PARAMS; i++) ptrs[i] = st->ee.fields[i];
 
     char expr[CALC_EXPR_MAX];
-    char err[48];
+    char err[64];
     int target = -1;
     if (!calcEeBuildSolveExpr(e, ptrs, (int)st->ee.field_sel, expr, sizeof(expr),
-                              &target, err, sizeof(err))) {
+                              &target, err, sizeof(err), ui_is_zh())) {
         copyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner),
-                    err[0] ? err : "Invalid input");
+                    err[0] ? err : localizeUiMsg("Invalid input"));
         st->ee.solve_ok = false;
         st->dirty_mask |= CALC_DIRTY_POPUP;
         return;
@@ -2624,12 +2818,12 @@ static void triggerEePlot(CalcState *st) {
 
     char f1[CALC_EXPR_MAX];
     char f2[CALC_EXPR_MAX];
-    char err[48];
+    char err[64];
     double xmin = 0.0, xmax = 10.0;
     if (!calcEeBuildPlotExprs(e, ptrs, f1, sizeof(f1), f2, sizeof(f2),
-                              &xmin, &xmax, err, sizeof(err))) {
+                              &xmin, &xmax, err, sizeof(err), ui_is_zh())) {
         copyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner),
-                    err[0] ? err : "Cannot plot");
+                    err[0] ? err : localizeUiMsg("Cannot plot"));
         st->dirty_mask |= CALC_DIRTY_POPUP;
         return;
     }
@@ -2920,9 +3114,9 @@ static void drawTopBar(UI_Display *disp, CalcState *st, double *trace_y = NULL) 
 
         int max_left = rx - 4;
 
-        /* Left title + compact status pills (y=0 aligns 12px title with 8px pills/clock) */
-        const char *title = "Calc";
-        disp->draw_text_raw(5, 0, 12, UI_COL_WHITE, -1, title);
+        /* Left title + compact status pills */
+        const char *title = ui_tr("Calc", "计算");
+        disp->draw_text_raw(5, UI_Display::hasNonAscii(title) ? 1 : 0, 12, UI_COL_WHITE, -1, title);
         int px = 5 + disp->measure_text_px(title, 12) + 4;
         px = drawTopPill(disp, px, max_left, st->deg_mode ? "DEG" : "RAD",
                          UI_COL_PILL_BG, UI_COL_INK);
@@ -2984,9 +3178,9 @@ static void drawTopBar(UI_Display *disp, CalcState *st, double *trace_y = NULL) 
                 snprintf(st->scratch, sizeof(st->scratch), "K=%s s=%.2f%+.2fj z=%.2f",
                          sk, sr, si, zeta);
             } else {
-                snprintf(st->scratch, sizeof(st->scratch), "K=%s  s=%.3f  (real)", sk, sr);
+                snprintf(st->scratch, sizeof(st->scratch), ui_tr("K=%s  s=%.3f  (real)", "K=%s  s=%.3f (实)"), sk, sr);
             }
-            disp->draw_text_clipped(4, 3, LCD_PIX_W - 8, 8, UI_COL_WHITE, -1, st->scratch);
+            drawUiClipped(disp, 4, 3, 1, LCD_PIX_W - 8, UI_COL_WHITE, -1, st->scratch);
         } else {
             int i = sp->trace_idx;
             if (i < 0) i = 0;
@@ -2999,13 +3193,13 @@ static void drawTopBar(UI_Display *disp, CalcState *st, double *trace_y = NULL) 
                 snprintf(st->scratch, sizeof(st->scratch), "w=%s (%.2f%+.2fj) |G|=%.2f",
                          sw, gr, gi, hypot(gr, gi));
             } else {
-                snprintf(st->scratch, sizeof(st->scratch), "Nyquist  w=%s (pole)", sw);
+                snprintf(st->scratch, sizeof(st->scratch), ui_tr("Nyquist  w=%s (pole)", "奈氏图  w=%s (极点)"), sw);
             }
-            disp->draw_text_clipped(4, 3, LCD_PIX_W - 8, 8, UI_COL_WHITE, -1, st->scratch);
+            drawUiClipped(disp, 4, 3, 1, LCD_PIX_W - 8, UI_COL_WHITE, -1, st->scratch);
         }
     } else if (st->mode == MODE_SYMB) {
-        const char *title = "Symb";
-        disp->draw_text_raw(5, 0, 12, UI_COL_WHITE, -1, title);
+        const char *title = ui_tr("Symb", "函数");
+        disp->draw_text_raw(5, UI_Display::hasNonAscii(title) ? 1 : 0, 12, UI_COL_WHITE, -1, title);
         int rx = LCD_PIX_W - 4;
         const char *ang = st->deg_mode ? "DEG" : "RAD";
         int ang_w = disp->measure_text_px(ang, 8) + 4;
@@ -3032,37 +3226,43 @@ static void drawTopBar(UI_Display *disp, CalcState *st, double *trace_y = NULL) 
         int info_w = rx - info_x - 3;
         if (info_w > 12) {
             if (st->plot_editing_fx) {
-                snprintf(st->scratch, sizeof(st->scratch), "Edit f%d(x) or eq", st->plot_edit_slot + 1);
+                snprintf(st->scratch, sizeof(st->scratch),
+                         ui_tr("Edit f%d(x) or eq", "编辑 f%d(x) 或方程"), st->plot_edit_slot + 1);
             } else {
-                snprintf(st->scratch, sizeof(st->scratch), "f1..f4 (%d active)", activePlotCount(st));
+                snprintf(st->scratch, sizeof(st->scratch),
+                         ui_tr("f1..f4 (%d active)", "f1..f4 (启用 %d)"), activePlotCount(st));
             }
-            disp->draw_text_clipped(info_x, 3, info_w, 8, UI_COL_PILL_BG, -1, st->scratch);
+            drawUiClipped(disp, info_x, 3, 1, info_w, UI_COL_PILL_BG, -1, st->scratch);
         }
     } else if (st->mode == MODE_TABLE) {
         const char *ang = st->deg_mode ? "DEG" : "RAD";
         if (st->table_detail) {
-            disp->draw_text_raw(5, 0, 12, UI_COL_WHITE, -1, "Row");
-            snprintf(st->scratch, sizeof(st->scratch), "NUM:grid   ENTER:f%d   %s",
+            const char *tt = ui_tr("Row", "详情");
+            disp->draw_text_raw(5, UI_Display::hasNonAscii(tt) ? 1 : 0, 12, UI_COL_WHITE, -1, tt);
+            snprintf(st->scratch, sizeof(st->scratch),
+                     ui_tr("NUM:grid   ENTER:f%d   %s", "NUM:表  ENTER:f%d  %s"),
                      st->table_fn + 1, ang);
         } else if (!st->table_digits) {
             char base[32];
             calc_decimal::format(base, tableBase(st), 17);
-            snprintf(st->scratch, sizeof(st->scratch), "Base=%s  f%d %s", base, st->table_fn + 1, ang);
+            snprintf(st->scratch, sizeof(st->scratch),
+                     ui_tr("Base=%s  f%d %s", "基值=%s  f%d %s"), base, st->table_fn + 1, ang);
         } else {
-            disp->draw_text_raw(5, 0, 12, UI_COL_WHITE, -1, "Table");
+            const char *tt = ui_tr("Table", "数表");
+            disp->draw_text_raw(5, UI_Display::hasNonAscii(tt) ? 1 : 0, 12, UI_COL_WHITE, -1, tt);
             char sdx[16];
             if (st->table_custom_step > 0.0) formatCompactNum(st->table_custom_step, sdx, sizeof(sdx));
             else copyStrSafe(sdx, sizeof(sdx), kTableStepLabels[st->table_step_idx % TABLE_STEP_COUNT]);
-            snprintf(st->scratch, sizeof(st->scratch), "NUM:row  f%d  dx=%s  %s",
+            snprintf(st->scratch, sizeof(st->scratch),
+                     ui_tr("NUM:row  f%d  dx=%s  %s", "NUM:行  f%d  dx=%s  %s"),
                      st->table_fn + 1, sdx, ang);
         }
-        int sw = disp->measure_text_px(st->scratch, 8);
-        disp->draw_text_raw(LCD_PIX_W - 5 - sw, 3, 8, UI_COL_PILL_BG, -1, st->scratch);
+        drawUiRight(disp, LCD_PIX_W - 5, 3, 1, UI_COL_PILL_BG, -1, st->scratch);
     } else {
         /* Plot mode top bar */
         const bool slope = st->plot_trace_mode && st->plot_trace_slope;
-        const char *title = slope ? "d/dx" : "Plot";
-        disp->draw_text_raw(5, 0, 12, UI_COL_WHITE, -1, title);
+        const char *title = slope ? "d/dx" : ui_tr("Plot", "绘图");
+        disp->draw_text_raw(5, UI_Display::hasNonAscii(title) ? 1 : 0, 12, UI_COL_WHITE, -1, title);
 
         /* Right angle pill */
         const char *ang = st->deg_mode ? "DEG" : "RAD";
@@ -3127,244 +3327,222 @@ static void drawSoftkeyBar(UI_Display *disp, const CalcState *st) {
     const char *labels[UI_SOFTKEY_COUNT] = { "", "", "", "", "", "" };
     int active_idx = -1;
     bool dim_others = false;
+    const bool zh = ui_is_zh();
 
     if (st->popup == POPUP_VIEWS) {
-        labels[4] = "Open";
-        labels[5] = "Back";
+        labels[4] = zh ? "打开" : "Open";
+        labels[5] = zh ? "返回" : "Back";
         active_idx = 4;
     } else if (st->popup == POPUP_CONFIRM) {
-        labels[4] = "OK";
-        labels[5] = "Cancel";
+        labels[4] = zh ? "确定" : "OK";
+        labels[5] = zh ? "取消" : "Cancel";
         active_idx = 5;
     } else if (gridPopup(st->popup)) {
         const GridEditor &ed = st->grid;
         const bool mat = ed.data.matrix;
         if (ed.confirm) {
-            labels[4] = ed.confirm == GRID_PROMPT_OMIT ? "Omit" : ed.editing ? "Discard" : "Clear";
-            labels[5] = ed.confirm == GRID_PROMPT_OMIT ? "Edit" : "Cancel";
+            labels[4] = ed.confirm == GRID_PROMPT_OMIT ? (zh ? "跳过" : "Omit")
+                      : ed.editing ? (zh ? "放弃" : "Discard") : (zh ? "清空" : "Clear");
+            labels[5] = ed.confirm == GRID_PROMPT_OMIT ? (zh ? "编辑" : "Edit") : (zh ? "取消" : "Cancel");
             active_idx = 5;
         } else if (ed.stats && !ed.pending) {
             labels[0] = stats_view::axisKey(0,ed.stats,ed.report.ySlot);
             labels[1] = stats_view::axisKey(1,ed.stats,ed.report.ySlot);
             if (ed.report.ySlot) {
-                labels[2] = "Fit";
-                labels[3] = "Plot";
+                labels[2] = zh ? "拟合" : "Fit";
+                labels[3] = zh ? "散点" : "Plot";
                 active_idx = ed.stats == STAT_BOX_X ? 0 : ed.stats == STAT_BOX_Y ? 1 : ed.stats-1;
             } else {
                 active_idx = ed.stats == STAT_BOX_X ? 1 : 0;
             }
-            labels[4] = "Next Y";
-            labels[5] = "Back";
+            labels[4] = zh ? "换Y" : "Next Y";
+            labels[5] = zh ? "返回" : "Back";
         } else if (!ed.pending) {
-            labels[0] = !ed.editing ? "Edit" : mat ? (st->shift ? "Row-" : "Row+") : st->shift ? "Insert" : "Add";
-            labels[1] = !ed.editing ? "Clear" : mat ? (st->shift ? "Col-" : "Col+") : "Del";
-            labels[2] = mat ? kMatOpNames[ed.op] : kListOpNames[ed.op];
+            labels[0] = !ed.editing ? (zh ? "编辑" : "Edit")
+                      : mat ? (st->shift ? (zh ? "减行" : "Row-") : (zh ? "增行" : "Row+"))
+                            : (st->shift ? (zh ? "插入" : "Insert") : (zh ? "追加" : "Add"));
+            labels[1] = !ed.editing ? (zh ? "清空" : "Clear")
+                      : mat ? (st->shift ? (zh ? "减列" : "Col-") : (zh ? "增列" : "Col+"))
+                            : (zh ? "删除" : "Del");
+            labels[2] = mat ? matOpLabel(ed.op) : listOpLabel(ed.op);
             const bool save_first = ed.editing && (ed.dirty || !ed.data.sizes[ed.data.slot]);
-            labels[3] = save_first ? "S+Ins" : "Ins";
-            labels[4] = ed.editing && !st->shift ? "Save" : save_first ? "S+Eval" : "Eval";
-            labels[5] = "Back";
+            labels[3] = save_first ? (zh ? "存插" : "S+Ins") : (zh ? "插入" : "Ins");
+            labels[4] = ed.editing && !st->shift ? (zh ? "保存" : "Save")
+                      : save_first ? (zh ? "存算" : "S+Eval") : (zh ? "求值" : "Eval");
+            labels[5] = zh ? "返回" : "Back";
             active_idx = ed.editing ? 4 : 0;
         }
     } else if (st->popup == POPUP_CHARS) {
-        labels[0] = "";
-        labels[1] = "";
-        labels[2] = "";
-        labels[3] = "";
-        labels[4] = "Ins";
-        labels[5] = "Close";
+        labels[4] = zh ? "插入" : "Ins";
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 4;
     } else if (st->popup == POPUP_PLOT_SETUP) {
-        labels[0] = "Std";
-        labels[1] = "Trig";
+        labels[0] = zh ? "标准" : "Std";
+        labels[1] = zh ? "三角" : "Trig";
         labels[2] = "1:1";
-        labels[3] = "Clr";
-        labels[4] = "OK";
-        labels[5] = "Close";
+        labels[3] = zh ? "清空" : "Clr";
+        labels[4] = zh ? "确定" : "OK";
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 4;
     } else if (st->popup == POPUP_INTEGRAL) {
         if (st->follow_root) {
-            labels[5] = "Cancel";
+            labels[5] = zh ? "取消" : "Cancel";
             active_idx = 5;
         } else {
-            labels[0] = "Clr";
-            labels[1] = "Trace";
+            labels[0] = zh ? "清空" : "Clr";
+            labels[1] = zh ? "追踪" : "Trace";
             labels[2] = "0..1";
-            labels[3] = "Swap";
-            labels[4] = "Run";
-            labels[5] = "Close";
+            labels[3] = zh ? "互换" : "Swap";
+            labels[4] = zh ? "计算" : "Run";
+            labels[5] = zh ? "关闭" : "Close";
             active_idx = 4;
         }
     } else if (st->popup == POPUP_NUM_SETUP || st->popup == POPUP_JUMP_X) {
-        labels[0] = "Clr";
-        labels[1] = "";
-        labels[2] = "";
-        labels[3] = "";
-        labels[4] = "OK";
-        labels[5] = "Close";
+        labels[0] = zh ? "清空" : "Clr";
+        labels[4] = zh ? "确定" : "OK";
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 4;
     } else if (st->popup == POPUP_MODES) {
-        labels[0] = "";
-        labels[1] = "";
-        labels[2] = "";
-        labels[3] = "";
-        labels[4] = "Tog";
-        labels[5] = "Close";
+        labels[4] = zh ? "切换" : "Tog";
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 5;
     } else if (st->popup == POPUP_HELP) {
-        labels[0] = (st->help_page == 0) ? "Next>" : "<Prev";
-        labels[1] = "";
-        labels[2] = "";
-        labels[3] = "";
-        labels[4] = "";
-        labels[5] = "Close";
+        labels[0] = (st->help_page == 0) ? (zh ? "下页" : "Next>") : (zh ? "上页" : "<Prev");
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 5;
     } else if (st->popup == POPUP_PLOT_CALC) {
-        labels[0] = "";
-        labels[1] = "";
-        labels[2] = "";
-        labels[3] = "";
-        labels[4] = "OK";
-        labels[5] = "Close";
+        labels[4] = zh ? "确定" : "OK";
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 5;
     } else if (st->popup == POPUP_PRETTY) {
-        // Header = current view. F2 names the destination. A failed
-        // expression has no result to copy, but can be recalled for repair.
-        static const char *const kNext[3] = { "Res", "In", "Both" };
+        static const char *const kNextEn[3] = { "Res", "In", "Both" };
+        static const char *const kNextZh[3] = { "结果", "输入", "全部" };
         const int idx = st->pretty_hist_idx;
         const CalcHistEntry *e = idx >= 0 && idx < st->hist_count ? &st->hist[idx] : NULL;
         const bool input = st->pretty_view_mode == 2 || !e || e->displayError();
-        labels[0] = input ? "CopyE" : "CopyR";
-        labels[1] = kNext[st->pretty_view_mode % 3];
+        labels[0] = input ? (zh ? "取式" : "CopyE") : (zh ? "取果" : "CopyR");
+        labels[1] = (zh ? kNextZh : kNextEn)[st->pretty_view_mode % 3];
         labels[2] = e && st->pretty_view_mode!=2 && e->canFlip() ? "F<>D" : "";
-        labels[3] = (st->pretty_hist_idx > 0) ? "<Prev" : "";
-        labels[4] = (st->pretty_hist_idx + 1 < st->hist_count) ? "Next>" : "";
-        labels[5] = "Close";
+        labels[3] = (st->pretty_hist_idx > 0) ? (zh ? "上条" : "<Prev") : "";
+        labels[4] = (st->pretty_hist_idx + 1 < st->hist_count) ? (zh ? "下条" : "Next>") : "";
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 5;
     } else if (st->popup == POPUP_VARS) {
-        labels[0] = "Ins";
-        labels[1] = "";
-        labels[2] = "";
-        labels[3] = "Del";
-        labels[4] = "";
-        labels[5] = "Close";
+        labels[0] = zh ? "插入" : "Ins";
+        labels[3] = zh ? "删除" : "Del";
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 5;
     } else if (st->popup == POPUP_TMPL) {
-        labels[0] = "";
-        labels[1] = "";
-        labels[2] = "";
-        labels[3] = "";
-        labels[4] = "Ins";
-        labels[5] = "Close";
+        labels[4] = zh ? "插入" : "Ins";
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 5;
     } else if (st->popup == POPUP_CATALOG) {
-        labels[0] = "<Cat";
-        labels[1] = "Cat>";
-        labels[2] = "Clr";
-        labels[3] = "Page";
-        labels[4] = "Ins";
-        labels[5] = "Close";
+        labels[0] = zh ? "<类" : "<Cat";
+        labels[1] = zh ? "类>" : "Cat>";
+        labels[2] = zh ? "清空" : "Clr";
+        labels[3] = zh ? "翻页" : "Page";
+        labels[4] = zh ? "插入" : "Ins";
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 5;
     } else if (st->popup == POPUP_SYSPLOT_TF) {
-        labels[0] = "Clr";
-        labels[1] = (st->sys_plot && st->sys_plot->editing_tf) ? "Prst" : "Edit";
-        labels[2] = "";
-        labels[3] = "";
-        labels[4] = "Plot";
-        labels[5] = "Close";
+        labels[0] = zh ? "清空" : "Clr";
+        labels[1] = (st->sys_plot && st->sys_plot->editing_tf) ? (zh ? "预设" : "Prst") : (zh ? "编辑" : "Edit");
+        labels[4] = zh ? "绘图" : "Plot";
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 4;
     } else if (st->popup == POPUP_SYSPLOT_INFO) {
-        labels[0] = "Bode";
-        labels[1] = "RLoc";
-        labels[2] = "Nyq";
+        labels[0] = zh ? "波特" : "Bode";
+        labels[1] = zh ? "根轨" : "RLoc";
+        labels[2] = zh ? "奈氏" : "Nyq";
         labels[3] = "G(s)";
-        labels[4] = "";
-        labels[5] = "Close";
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 5;
     } else if (st->popup == POPUP_EE) {
         const EeFormulaEntry *cur = (st->ee.match_count > 0 && st->popup_sel < st->ee.match_count)
                                         ? calcEeGet((int)st->ee.matches[st->popup_sel])
                                         : NULL;
-        labels[0] = "<Cat";
-        labels[1] = "Cat>";
-        labels[2] = (st->ee.query_len > 0) ? "Clr" : "Page";
-        labels[3] = "Ins";
-        labels[4] = (cur != NULL && cur->kind == EE_KIND_CONST) ? "Ins" : "Open";
-        labels[5] = "Close";
+        labels[0] = zh ? "<类" : "<Cat";
+        labels[1] = zh ? "类>" : "Cat>";
+        labels[2] = (st->ee.query_len > 0) ? (zh ? "清空" : "Clr") : (zh ? "翻页" : "Page");
+        labels[3] = zh ? "插入" : "Ins";
+        labels[4] = (cur != NULL && cur->kind == EE_KIND_CONST) ? (zh ? "插入" : "Ins") : (zh ? "打开" : "Open");
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 4;
     } else if (st->popup == POPUP_EE_SOLVE) {
         const EeFormulaEntry *cur = calcEeGet(st->ee.active_idx);
-        labels[0] = "Clr";
-        labels[1] = "ToCalc";
-        labels[2] = (cur != NULL && cur->plot_f1 != NULL) ? "Plot" : "Def";
-        labels[3] = st->ee.solve_ok ? "2D" : "Ins";
-        labels[4] = st->ee.solve_pending ? "..." : "Solve";
-        labels[5] = "Back";
+        labels[0] = zh ? "清空" : "Clr";
+        labels[1] = zh ? "到计算" : "ToCalc";
+        labels[2] = (cur != NULL && cur->plot_f1 != NULL) ? (zh ? "绘图" : "Plot") : (zh ? "默认" : "Def");
+        labels[3] = st->ee.solve_ok ? "2D" : (zh ? "插入" : "Ins");
+        labels[4] = st->ee.solve_pending ? "..." : (zh ? "求解" : "Solve");
+        labels[5] = zh ? "返回" : "Back";
         active_idx = 4;
     } else if (st->popup != POPUP_NONE) {
         labels[0] = "CAS";
-        labels[1] = "Cat";
-        labels[2] = "";
-        labels[3] = "";
-        labels[4] = st->plot_editing_fx ? "Ins" : "Menu";
-        labels[5] = "Close";
+        labels[1] = zh ? "目录" : "Cat";
+        labels[4] = st->plot_editing_fx ? (zh ? "插入" : "Ins") : (zh ? "菜单" : "Menu");
+        labels[5] = zh ? "关闭" : "Close";
         active_idx = 5;
         dim_others = true;
     } else if (st->mode == MODE_SYMB) {
         if (st->plot_editing_fx) {
-            labels[0] = "Clr";
-            labels[1] = "Func";
+            labels[0] = zh ? "清空" : "Clr";
+            labels[1] = zh ? "函数" : "Func";
             labels[2] = "y";
             labels[3] = "=";
-            labels[4] = "OK";
-            labels[5] = "Back";
+            labels[4] = zh ? "确定" : "OK";
+            labels[5] = zh ? "返回" : "Back";
             active_idx = 4;
         } else {
-            labels[0] = "Edit";
-            labels[1] = "Chk";
-            labels[2] = "Clr";
-            labels[3] = "Win";
-            labels[4] = "Plot";
-            labels[5] = "Calc";
+            labels[0] = zh ? "编辑" : "Edit";
+            labels[1] = zh ? "启用" : "Chk";
+            labels[2] = zh ? "清空" : "Clr";
+            labels[3] = zh ? "窗口" : "Win";
+            labels[4] = zh ? "绘图" : "Plot";
+            labels[5] = zh ? "计算" : "Calc";
             active_idx = 4;
         }
     } else if (st->mode == MODE_TABLE) {
-        labels[0] = "PgUp";
-        labels[1] = "PgDn";
+        labels[0] = zh ? "上页" : "PgUp";
+        labels[1] = zh ? "下页" : "PgDn";
         labels[2] = "x=0";
-        labels[3] = "dx<>";
-        labels[4] = (activePlotCount(st) > 2) ? (st->table_detail ? "Next" : "Cols") : "Plot";
-        labels[5] = st->table_detail ? "Grid" : "Back";
+        labels[3] = zh ? "步长" : "dx<>";
+        labels[4] = (activePlotCount(st) > 2)
+                        ? (st->table_detail ? (zh ? "下个" : "Next") : (zh ? "换列" : "Cols"))
+                        : (zh ? "绘图" : "Plot");
+        labels[5] = st->table_detail ? (zh ? "数表" : "Grid") : (zh ? "返回" : "Back");
         active_idx = 4;
     } else if (st->mode == MODE_SYSPLOT) {
-        labels[0] = "Bode";
-        labels[1] = "RLoc";
-        labels[2] = "Nyq";
+        labels[0] = zh ? "波特" : "Bode";
+        labels[1] = zh ? "根轨" : "RLoc";
+        labels[2] = zh ? "奈氏" : "Nyq";
         labels[3] = "G(s)";
-        labels[4] = "Info";
-        labels[5] = "Back";
+        labels[4] = zh ? "参数" : "Info";
+        labels[5] = zh ? "返回" : "Back";
         active_idx = (st->sys_plot != NULL) ? (int)st->sys_plot->kind : 0;
     } else if (st->mode == MODE_PLOT) {
-        labels[0] = st->plot_trace_mode ? "Trace" : "Pan";
-        labels[1] = "Z+";
-        labels[2] = "Z-";
-        labels[3] = st->plot_autofit_pending ? "Cancel" : st->plot_y_fitted ? "1:1" : "Auto";
-        labels[4] = "Symb";
-        labels[5] = "Back";
+        labels[0] = st->plot_trace_mode ? (zh ? "追踪" : "Trace") : (zh ? "平移" : "Pan");
+        labels[1] = zh ? "放大" : "Z+";
+        labels[2] = zh ? "缩小" : "Z-";
+        labels[3] = st->plot_autofit_pending ? (zh ? "取消" : "Cancel")
+                  : st->plot_y_fitted ? "1:1" : (zh ? "适配" : "Auto");
+        labels[4] = zh ? "函数" : "Symb";
+        labels[5] = zh ? "返回" : "Back";
         active_idx = 0;
     } else if (st->hist_focus >= 0) {
-        labels[0] = "CopyE";
-        labels[1] = "CopyR";
+        labels[0] = zh ? "取式" : "CopyE";
+        labels[1] = zh ? "取果" : "CopyR";
         labels[2] = st->hist[st->hist_focus].canFlip() ? "F<>D" : "";
         labels[3] = "2D";
-        labels[4] = "Del";
-        labels[5] = "Edit";
+        labels[4] = zh ? "删除" : "Del";
+        labels[5] = zh ? "编辑" : "Edit";
     } else {
         labels[0] = "CAS";
-        labels[1] = "Func";
+        labels[1] = zh ? "函数" : "Func";
         labels[2] = "F<>D";
-        labels[3] = st->deg_mode ? "Deg" : "Rad";
-        labels[4] = "Menu";
-        labels[5] = "Plot";
+        labels[3] = st->deg_mode ? "DEG" : "RAD";
+        labels[4] = zh ? "菜单" : "Menu";
+        labels[5] = zh ? "绘图" : "Plot";
     }
 
     disp->setClip(0, UI_SOFTKEY_Y, LCD_PIX_W - 1, LCD_PIX_H - 1);
@@ -3387,7 +3565,8 @@ static void drawSoftkeyBar(UI_Display *disp, const CalcState *st) {
 
         if (labels[i] != NULL && labels[i][0] != '\0') {
             uint8_t fg = is_active ? UI_COL_WHITE : (dim_others ? UI_COL_MUTED : UI_COL_TEXT);
-            disp->draw_text_centered(x0 + 1, UI_SOFTKEY_Y + 1, w - 2, 12, fg, -1, labels[i]);
+            int ly = UI_SOFTKEY_Y + (UI_Display::hasNonAscii(labels[i]) ? 2 : 1);
+            disp->draw_text_centered(x0 + 1, ly, w - 2, 12, fg, -1, labels[i]);
         }
     }
 
@@ -3591,11 +3770,24 @@ static void drawHistPlainResult(UI_Display *disp, CalcState *st, const CalcHistE
     // bytes before measuring, making the missing digits unrecoverable.
     static_assert(sizeof(st->scratch) >= CALC_OUT_MAX, "history result");
     const char *body = entry.visibleResult(st->live_matrix);
-    if (!entry.displayError() && (strchr(body, '[') || strchr(body, '('))) {
+    if (entry.displayError()) {
+        body = localizeUiMsg(body);
+    } else if (strchr(body, '[') || strchr(body, '(')) {
         calcFormatPlainDisplay(body, st->scratch, sizeof(st->scratch));
         body = st->scratch;
     }
     const int pfx = entry.displayError() ? 4 : 2;
+    const int right = card_x + card_w - 5;
+    if (UI_Display::hasNonAscii(body)) {
+        const int pfx_w = pfx * 6;
+        const int body_w = disp->measure_text_px(body, 12);
+        const int total_w = pfx_w + body_w;
+        if (pan_only) return;
+        int x = (total_w <= inner_w) ? (right - total_w) : inner_x;
+        disp->draw_text_raw(x, y, 12, fg, -1, prefix);
+        disp->draw_text_clipped(x + pfx_w, y, right - (x + pfx_w), 12, fg, -1, body);
+        return;
+    }
     const int len = pfx + (int)strlen(body);
     const int cap = inner_w / 6;
     const int end = len > cap ? len - cap : 0;
@@ -3607,7 +3799,6 @@ static void drawHistPlainResult(UI_Display *disp, CalcState *st, const CalcHistE
         disp->draw_vline(card_x+2, y, y+11, UI_COL_INK);
     }
     const int scroll = focused ? histPan(st, end) : 0;
-    const int right = card_x + card_w - 5;
     int x = end ? inner_x : right - len*6;
     if (scroll < pfx) {
         disp->draw_text_raw(x, y, 12, fg, -1, prefix + scroll);
@@ -3646,14 +3837,14 @@ static void drawCalcHistory(UI_Display *disp, CalcState *st, bool pan_only=false
             disp->draw_text_centered(12, cy + 2, 232, 12, UI_COL_INK, -1, "ExistOS CAS");
             if (ch >= 46) {
                 disp->draw_hline(24, 231, cy + 16, UI_COL_PILL_BG);
-                disp->draw_text_centered(12, cy + 21, 232, 8, UI_COL_MUTED, -1,
-                                         "SH+F1: 2D Templates   /: Frac");
+                drawUiCentered(disp, 12, cy + 21, cy + 18, 232, UI_COL_MUTED, -1,
+                               ui_tr("SH+F1: 2D Templates   /: Frac", "SH+F1: 2D模板   /: 分数"));
                 disp->draw_text_centered(12, cy + 32, 232, 8, UI_COL_MUTED, -1,
                                          "diff / int / sum / limit / mat");
             }
             if (ch >= 58) {
-                disp->draw_text_centered(12, cy + 46, 232, 8, UI_COL_TEXT, -1,
-                                         "[F1] CAS  [F2] Func  [F6] Plot");
+                drawUiCentered(disp, 12, cy + 46, cy + 44, 232, UI_COL_TEXT, -1,
+                               ui_tr("[F1] CAS  [F2] Func  [F6] Plot", "[F1] CAS  [F2] 函数  [F6] 绘图"));
             }
         }
     } else if (!st->pretty_mode) {
@@ -3886,15 +4077,18 @@ static void drawCalcHistory(UI_Display *disp, CalcState *st, bool pan_only=false
     if (st->engine.isBusy()) {
         disp->draw_round_rect(25, toast_y - 1, 208, 16, -1, UI_COL_BORDER);
         disp->draw_round_rect(24, toast_y - 2, 208, 16, UI_COL_INK, UI_COL_WHITE);
-        disp->draw_text_centered(28, toast_y + 2, 200, 8, UI_COL_INK, -1, "Computing... [ON] Cancel");
+        drawUiCentered(disp, 28, toast_y + 2, toast_y, 200, UI_COL_INK, -1,
+                       ui_tr("Computing... [ON] Cancel", "计算中... 按 [ON] 取消"));
     } else if (st->toast_until_ms != 0U &&
                (int32_t)(ll_get_time_ms() - st->toast_until_ms) < 0) {
-        int tw = disp->measure_text_px(st->toast_msg, 8) + 14;
+        const bool zt = UI_Display::hasNonAscii(st->toast_msg);
+        int tw = disp->measure_text_px(st->toast_msg, zt ? 12 : 8) + 14;
         if (tw < 92) tw = 92;
-        if (tw > 224) tw = 224;
+        if (tw > 236) tw = 236;
         int tx = (LCD_PIX_W - tw) / 2;
         disp->draw_round_rect(tx, toast_y, tw, 14, UI_COL_INK, UI_COL_INK);
-        disp->draw_text_centered(tx + 4, toast_y + 3, tw - 8, 8, UI_COL_WHITE, -1, st->toast_msg);
+        disp->draw_text_centered(tx + 4, toast_y + (zt ? 1 : 3), tw - 8, zt ? 12 : 8,
+                                 UI_COL_WHITE, -1, st->toast_msg);
     }
 
     disp->resetClip();
@@ -3906,6 +4100,12 @@ static void drawPrettyBand(UI_Display *disp, CalcState *st, const CalcHistEntry 
     const int h = st->pretty_last_res_h;
     const int y = PRETTY_Y + PRETTY_H - h;
     if (pan) disp->fillBand(PRETTY_X,y,PRETTY_W,h,UI_COL_WHITE);
+    if (st->pretty_view_mode != 2 && e.displayError()) {
+        disp->draw_text_centered(PRETTY_X, y + (h > 12 ? (h - 12) / 2 : 0), PRETTY_W, 12,
+                                 UI_COL_MUTED, -1, localizeUiMsg(e.visibleResult(st->live_matrix)));
+        st->pretty_bounds = {PRETTY_W, 12, true};
+        return;
+    }
     calcPrettyRenderEx(disp, st->pretty_view_mode == 2 ? e.expr : e.visibleResult(st->live_matrix),
                        PRETTY_X, y, PRETTY_W, h, st->pretty_pan_x, st->pretty_pan_y,
                        PRETTY_ALIGN_CENTER, false, UI_COL_INK, &st->pretty_bounds);
@@ -3945,13 +4145,18 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
     if (st->popup == POPUP_NONE) return;
 
     if (st->popup == POPUP_VIEWS) {
-        static const char *const views[] = {
+        static const char *const views_en[] = {
             "1  Calc", "2  SYMB", "3  Plot", "4  NUM", "5  Matrix", "6  List"
         };
+        static const char *const views_zh[] = {
+            "1  计算", "2  函数", "3  绘图", "4  数表", "5  矩阵", "6  列表"
+        };
+        const char *const *views = ui_is_zh() ? views_zh : views_en;
         if (!moving) {
             disp->draw_round_rect(9, 17, 238, 92, UI_COL_INK, UI_COL_WHITE);
             disp->draw_rect(10, 18, 236, 13, -1, UI_COL_INK);
-            disp->draw_text_raw(16, 21, 8, UI_COL_WHITE, -1, "VIEWS             1-6 / ENTER");
+            drawUiRaw(disp, 16, 21, 18, UI_COL_WHITE, -1, ui_tr("VIEWS", "切换视图"));
+            drawUiRight(disp, 240, 21, 18, UI_COL_PILL_BG, -1, "1-6 / ENTER");
         }
         for (int i=0; i<6; ++i) {
             if (moving && i != st->old_focus && i != st->popup_sel) continue;
@@ -3964,15 +4169,19 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
     } else if (st->popup == POPUP_CONFIRM) {
         disp->draw_round_rect(12, 37, 232, 50, UI_COL_INK, UI_COL_WHITE);
         disp->draw_text_centered(15, 46, 226, 12, UI_COL_INK, -1,
-                                 st->popup_sel == 8 ? "Clear all history?" : "Erase all vars incl. M1-L9?");
-        disp->draw_text_centered(15, 66, 226, 8, UI_COL_MUTED, -1, "ENTER / F5: OK     F6: Cancel");
+                                 st->popup_sel == 8
+                                     ? ui_tr("Clear all history?", "清空全部历史记录?")
+                                     : ui_tr("Erase all vars incl. M1-L9?", "清除全部变量(含M1-L9)?"));
+        drawUiCentered(disp, 15, 66, 65, 226, UI_COL_MUTED, -1,
+                       ui_tr("ENTER / F5: OK     F6: Cancel", "ENTER / F5: 确定   F6: 取消"));
     } else if (st->popup == POPUP_CAS || st->popup == POPUP_FUNC) {
         const CalcTemplateItem *items =
             (st->popup == POPUP_CAS) ? kCasTemplates : kFuncTemplates;
         const int count =
             (st->popup == POPUP_CAS) ? CAS_TEMPLATE_COUNT : FUNC_TEMPLATE_COUNT;
-        const char *title =
-            (st->popup == POPUP_CAS) ? "CAS Templates" : "Math Functions";
+        const char *title = (st->popup == POPUP_CAS)
+                                ? ui_tr("CAS Templates", "CAS 常用模板")
+                                : ui_tr("Math Functions", "常用数学函数");
 
         const int mx = 10;
         const int my = 17;
@@ -3984,8 +4193,8 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
             disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
 
-            disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, title);
-            disp->draw_text_raw(mx + mw - 72, my + 4, 8, UI_COL_PILL_BG, -1, "1-0 / ENTER");
+            drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1, title);
+            drawUiRight(disp, mx + mw - 6, my + 4, my + 1, UI_COL_PILL_BG, -1, "1-0 / ENTER");
         }
 
         for (int i = 0; i < count; i++) {
@@ -4033,11 +4242,11 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
             disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
 
-            disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, "Menu");
-            disp->draw_text_raw(mx + mw - 66, my + 4, 8, UI_COL_PILL_BG, -1, "1-0 / OK");
+            drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1, ui_tr("Menu", "主菜单"));
+            drawUiRight(disp, mx + mw - 6, my + 4, my + 1, UI_COL_PILL_BG, -1, ui_tr("1-0 / OK", "1-0 / 确定"));
         }
 
-        const char *const *items = kMenuItems;
+        const char *const *items = ui_is_zh() ? kMenuItemsZh : kMenuItems;
         for (int r = 0; r < vis; r++) {
             int i = scroll + r;
             if (i >= MENU_ITEM_COUNT) break;
@@ -4061,24 +4270,27 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         }
         if (!moving || scrolled) disp->draw_scrollbar(mx+mw-6,my+16,vis*13,MENU_ITEM_COUNT,vis,(uint32_t)scroll);
     } else if (st->popup == POPUP_CATALOG) {
+        const bool zh = ui_is_zh();
         const int mx = 6;
-        const int my = 15;
+        const int my = 14;
         const int mw = 244;
-        const int mh = 95;
+        const int mh = 97;
         const int vis = CATALOG_ROWS;
 
         const bool scrolled=moving && st->cat_scroll!=st->old_scroll;
         if (scrolled) {
             // Include the old scrollbar thumb and restore alternating rows.
-            disp->draw_rect(mx+4,my+16,mw-7,13*vis,-1,UI_COL_WHITE);
+            disp->draw_rect(mx+4,my+15,mw-7,13*vis,-1,UI_COL_WHITE);
         } else if (!moving) {
+            disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_SOFTKEY_Y - 1);
             disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
+            disp->resetClip();
             disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
             disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
 
             snprintf(st->scratch, sizeof(st->scratch), "CAS [%s] %s_",
-                     calcCatalogCatName(st->cat_id), st->cat_query);
-            disp->draw_text_clipped(mx + 5, my + 4, mw - 42, 8, UI_COL_WHITE, -1, st->scratch);
+                     calcCatalogCatName(st->cat_id, zh), st->cat_query);
+            drawUiClipped(disp, mx + 5, my + 4, my + 1, mw - 38, UI_COL_WHITE, -1, st->scratch);
             char ccnt[12];
             snprintf(ccnt, sizeof(ccnt), "%d", st->cat_match_count);
             int cw = disp->measure_text_px(ccnt, 8);
@@ -4086,14 +4298,15 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         }
 
         if (st->cat_match_count <= 0) {
-            disp->draw_text_centered(mx + 6, my + 38, mw - 12, 8, UI_COL_MUTED, -1, "No matching commands");
+            drawUiCentered(disp, mx + 6, my + 38, my + 36, mw - 12, UI_COL_MUTED, -1,
+                           ui_tr("No matching commands", "无匹配命令"));
         } else {
             for (int r = 0; r < vis; r++) {
                 int idx = st->cat_scroll + r;
                 if (idx >= st->cat_match_count) break;
                 const CalcCatalogEntry *e = calcCatalogGet((int)st->cat_matches[idx]);
                 if (e == NULL) continue;
-                int ry = my + 16 + r * 13;
+                int ry = my + 15 + r * 13;
                 bool sel = (idx == st->popup_sel);
                 if (moving && !scrolled) {
                     if (!sel && idx!=st->old_focus) continue;
@@ -4106,22 +4319,25 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
                 }
                 disp->draw_text_clipped(mx + 8, ry + 2, 110, 8,
                                         sel ? UI_COL_WHITE : UI_COL_INK, -1, e->tmpl);
-                disp->draw_text_clipped(mx + 120, ry + 2, mw - 130, 8,
-                                        sel ? UI_COL_PILL_BG : UI_COL_MUTED, -1, e->hint);
+                const char *eh = (zh && e->hint_zh) ? e->hint_zh : e->hint;
+                drawUiClipped(disp, mx + 120, ry + 2, ry, mw - 130,
+                              sel ? UI_COL_PILL_BG : UI_COL_MUTED, -1, eh);
             }
             if ((!moving || scrolled) && st->cat_match_count > vis) {
-                disp->draw_scrollbar(mx + mw - 6, my + 16, vis * 13,
+                disp->draw_scrollbar(mx + mw - 6, my + 15, vis * 13,
                                      (uint32_t)st->cat_match_count, (uint32_t)vis, (uint32_t)st->cat_scroll);
             }
             const CalcCatalogEntry *cur = calcCatalogGet((int)st->cat_matches[st->popup_sel]);
+            const int fy = my + mh - 14;
             if (moving) {
-                // A one-row move near the title need not transfer every
-                // intervening row just to update its footer hint.
                 if (!scrolled) { disp->endFrame(); disp->beginFrame(); }
-                disp->draw_rect(mx+6,my+mh-10,mw-12,8,-1,UI_COL_WHITE);
-            } else disp->draw_hline(mx+4,mx+mw-5,my+mh-12,UI_COL_BORDER);
+                disp->draw_rect(mx + 5, fy, mw - 10, 12, -1, UI_COL_WHITE);
+            } else {
+                disp->draw_hline(mx + 4, mx + mw - 5, my + mh - 16, UI_COL_BORDER);
+            }
             if (cur != NULL) {
-                disp->draw_text_clipped(mx + 6, my + mh - 10, mw - 12, 8, UI_COL_MUTED, -1, cur->hint);
+                const char *ch = (zh && cur->hint_zh) ? cur->hint_zh : cur->hint;
+                drawUiClipped(disp, mx + 6, fy + 2, fy, mw - 12, UI_COL_MUTED, -1, ch);
             }
         }
     } else if (st->popup == POPUP_EE) {
@@ -4130,7 +4346,7 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         const int mw = 248;
         const int mh = 97;
         const int vis = 4;
-        const bool zh = (config_get_language() == LANG_CHINESE);
+        const bool zh = ui_is_zh();
 
         disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_SOFTKEY_Y - 1);
         disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
@@ -4252,22 +4468,20 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             }
 
             /* Bottom result banner */
-            const bool solving_zh = st->ee.solve_pending && zh;
             const char *res_text = st->ee.solve_pending
                                        ? calcEeUiStr(EE_STR_SOLVING, zh)
                                        : (st->ee.result_banner[0] != '\0')
                                              ? st->ee.result_banner
                                              : ((e->kind == EE_KIND_EQ)
-                                                    ? "10k/4.7u/100n/j ok  ENTER:Solve"
-                                                    : "Edit slots & press ENTER/Solve");
+                                                    ? ui_tr("10k/4.7u/100n/j ok  ENTER:Solve", "支持10k/4.7u/j  ENTER:求解")
+                                                    : ui_tr("Edit slots & press ENTER/Solve", "填参数后按 ENTER 求解"));
             disp->draw_round_rect(mx + 4, my + mh - 18, mw - 8, 15, -1, UI_COL_INK);
-            disp->draw_text_centered(mx + 6, solving_zh ? (my + mh - 17) : (my + mh - 15),
-                                     mw - 12, solving_zh ? 12 : 8,
-                                     UI_COL_WHITE, -1, res_text);
+            drawUiCentered(disp, mx + 6, my + mh - 15, my + mh - 17, mw - 12,
+                           UI_COL_WHITE, -1, res_text);
         }
     } else if (st->popup == POPUP_SYSPLOT_TF && st->sys_plot != NULL) {
         const SysPlotSession *sp = st->sys_plot;
-        const bool zh = (config_get_language() == LANG_CHINESE);
+        const bool zh = ui_is_zh();
         const int mx = 4, my = 14, mw = 248, mh = 97;
 
         disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_SOFTKEY_Y - 1);
@@ -4275,9 +4489,10 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         disp->resetClip();
         disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
         disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
-        disp->draw_text_raw(mx + 5, my + 4, 8, UI_COL_WHITE, -1, "G(s) Transfer Function");
-        disp->draw_text_raw(mx + mw - 72, my + 4, 8, UI_COL_PILL_BG, -1,
-                            sp->editing_tf ? "DN:Presets" : "UP:Edit G(s)");
+        drawUiRaw(disp, mx + 5, my + 4, my + 1, UI_COL_WHITE, -1,
+                  ui_tr("G(s) Transfer Function", "G(s) 传递函数"));
+        drawUiRight(disp, mx + mw - 5, my + 4, my + 1, UI_COL_PILL_BG, -1,
+                    sp->editing_tf ? ui_tr("DN:Presets", "下键:预设") : ui_tr("UP:Edit G(s)", "上键:编辑"));
 
         /* Editable G(s) input box */
         int by = my + 17;
@@ -4319,6 +4534,7 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         }
     } else if (st->popup == POPUP_SYSPLOT_INFO && st->sys_plot != NULL) {
         const SysPlotSession *sp = st->sys_plot;
+        const bool zh = ui_is_zh();
         const int mx = 6, my = 15, mw = 244, mh = 95;
 
         disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_SOFTKEY_Y - 1);
@@ -4326,30 +4542,38 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         disp->resetClip();
         disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
         disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
-        disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, "System Margins & Poles/Zeros");
+        drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1,
+                  ui_tr("System Margins & Poles/Zeros", "系统裕度与零极点"));
 
-        int y = my + 18;
+        int y = my + (zh ? 16 : 18);
         snprintf(st->scratch, sizeof(st->scratch), "G(s)=%s", sp->expr);
-        disp->draw_text_clipped(mx + 6, y, mw - 12, 8, UI_COL_INK, -1, st->scratch);
+        disp->draw_text_clipped(mx + 6, y + (zh ? 2 : 0), mw - 12, 8, UI_COL_INK, -1, st->scratch);
         y += 12;
 
         if (sp->info_has_pm) {
-            snprintf(st->scratch, sizeof(st->scratch), "PM: %.2f deg  at w_gc=%.3g rad/s", sp->info_pm_deg, sp->info_w_gc);
+            snprintf(st->scratch, sizeof(st->scratch),
+                     zh ? "PM: %.2f deg  w_gc=%.3g rad/s" : "PM: %.2f deg  at w_gc=%.3g rad/s",
+                     sp->info_pm_deg, sp->info_w_gc);
         } else {
-            snprintf(st->scratch, sizeof(st->scratch), "PM: inf (no 0 dB crossover)");
+            snprintf(st->scratch, sizeof(st->scratch), "%s",
+                     zh ? "PM: 无穷 (无 0dB 穿越)" : "PM: inf (no 0 dB crossover)");
         }
-        disp->draw_text_clipped(mx + 6, y, mw - 12, 8, UI_COL_TEXT, -1, st->scratch);
+        drawUiClipped(disp, mx + 6, y, y, mw - 12, UI_COL_TEXT, -1, st->scratch);
         y += 12;
 
         if (sp->info_has_gm) {
-            snprintf(st->scratch, sizeof(st->scratch), "GM: %+.2f dB  at w_pc=%.3g rad/s", sp->info_gm_db, sp->info_w_pc);
+            snprintf(st->scratch, sizeof(st->scratch),
+                     zh ? "GM: %+.2f dB  w_pc=%.3g rad/s" : "GM: %+.2f dB  at w_pc=%.3g rad/s",
+                     sp->info_gm_db, sp->info_w_pc);
         } else {
-            snprintf(st->scratch, sizeof(st->scratch), "GM: inf (no -180 deg crossover)");
+            snprintf(st->scratch, sizeof(st->scratch), "%s",
+                     zh ? "GM: 无穷 (无 -180deg 穿越)" : "GM: inf (no -180 deg crossover)");
         }
-        disp->draw_text_clipped(mx + 6, y, mw - 12, 8, UI_COL_TEXT, -1, st->scratch);
+        drawUiClipped(disp, mx + 6, y, y, mw - 12, UI_COL_TEXT, -1, st->scratch);
         y += 12;
 
-        int pos = snprintf(st->scratch, sizeof(st->scratch), "Poles(%d): ", sp->info_n_poles);
+        int pos = snprintf(st->scratch, sizeof(st->scratch),
+                           zh ? "极点(%d): " : "Poles(%d): ", sp->info_n_poles);
         for (int i = 0; i < sp->info_n_poles && pos < (int)sizeof(st->scratch) - 18; i++) {
             if (i > 0) pos += snprintf(st->scratch + pos, sizeof(st->scratch) - (size_t)pos, ", ");
             if (fabs(sp->info_poles[i].im) > 1e-3) {
@@ -4360,11 +4584,12 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
                                 sp->info_poles[i].re);
             }
         }
-        if (sp->info_n_poles == 0) snprintf(st->scratch, sizeof(st->scratch), "Poles(0): none");
-        disp->draw_text_clipped(mx + 6, y, mw - 12, 8, UI_COL_TEXT, -1, st->scratch);
+        if (sp->info_n_poles == 0) snprintf(st->scratch, sizeof(st->scratch), "%s", zh ? "极点(0): 无" : "Poles(0): none");
+        drawUiClipped(disp, mx + 6, y, y, mw - 12, UI_COL_TEXT, -1, st->scratch);
         y += 12;
 
-        pos = snprintf(st->scratch, sizeof(st->scratch), "Zeros(%d): ", sp->info_n_zeros);
+        pos = snprintf(st->scratch, sizeof(st->scratch),
+                       zh ? "零点(%d): " : "Zeros(%d): ", sp->info_n_zeros);
         for (int i = 0; i < sp->info_n_zeros && pos < (int)sizeof(st->scratch) - 18; i++) {
             if (i > 0) pos += snprintf(st->scratch + pos, sizeof(st->scratch) - (size_t)pos, ", ");
             if (fabs(sp->info_zeros[i].im) > 1e-3) {
@@ -4375,18 +4600,20 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
                                 sp->info_zeros[i].re);
             }
         }
-        if (sp->info_n_zeros == 0) snprintf(st->scratch, sizeof(st->scratch), "Zeros(0): none");
-        disp->draw_text_clipped(mx + 6, y, mw - 12, 8, UI_COL_MUTED, -1, st->scratch);
+        if (sp->info_n_zeros == 0) snprintf(st->scratch, sizeof(st->scratch), "%s", zh ? "零点(0): 无" : "Zeros(0): none");
+        drawUiClipped(disp, mx + 6, y, y, mw - 12, UI_COL_MUTED, -1, st->scratch);
         y += 12;
 
         if (sp->kind == SYSPLOT_RLOCUS && sp->rlocus.has_kcrit) {
-            snprintf(st->scratch, sizeof(st->scratch), "RLocus Crit: K_cr=%.3g  w=%.3g",
+            snprintf(st->scratch, sizeof(st->scratch),
+                     zh ? "临界稳定: K_cr=%.3g  w=%.3g" : "RLocus Crit: K_cr=%.3g  w=%.3g",
                      sp->rlocus.k_crit, sp->rlocus.w_crit);
         } else {
-            snprintf(st->scratch, sizeof(st->scratch), "Order: num=%d den=%d  F1-F3:View",
+            snprintf(st->scratch, sizeof(st->scratch),
+                     zh ? "阶次: 分子=%d 分母=%d  F1-F3:视图" : "Order: num=%d den=%d  F1-F3:View",
                      sp->tf.num.deg, sp->tf.den.deg);
         }
-        disp->draw_text_clipped(mx + 6, y, mw - 12, 8, UI_COL_INK, -1, st->scratch);
+        drawUiClipped(disp, mx + 6, y, y, mw - 12, UI_COL_INK, -1, st->scratch);
     } else if (st->popup == POPUP_VARS) {
         const int mx = 10;
         const int my = 17;
@@ -4397,15 +4624,21 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
         disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
         disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
-        disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1,
-                            st->engine.varsReadFailed() ? "VARS: session only" : "Variables (VARS)");
-        disp->draw_text_raw(mx + mw - 78, my + 4, 8, UI_COL_PILL_BG, -1, "OK:Ins DEL:Rm");
+        drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1,
+                  st->engine.varsReadFailed()
+                      ? ui_tr("VARS: session only", "变量: 仅本次有效")
+                      : ui_tr("Variables (VARS)", "用户变量 (VARS)"));
+        drawUiRight(disp, mx + mw - 6, my + 4, my + 1, UI_COL_PILL_BG, -1,
+                    ui_tr("OK:Ins DEL:Rm", "确定:插 BS:删"));
 
         if (st->vars_pending || st->purge_pending) {
-            disp->draw_text_centered(mx + 6, my + 40, mw - 12, 8, UI_COL_MUTED, -1, "Loading...");
+            drawUiCentered(disp, mx + 6, my + 40, my + 38, mw - 12, UI_COL_MUTED, -1,
+                           ui_tr("Loading...", "读取中..."));
         } else if (st->vars_list.count <= 0) {
-            disp->draw_text_centered(mx + 6, my + 38, mw - 12, 8, UI_COL_MUTED, -1, "No user variables");
-            disp->draw_text_centered(mx + 6, my + 52, mw - 12, 8, UI_COL_MUTED, -1, "Use a:=5 or f(x):=x^2");
+            drawUiCentered(disp, mx + 6, my + 38, my + 34, mw - 12, UI_COL_MUTED, -1,
+                           ui_tr("No user variables", "暂无用户变量"));
+            drawUiCentered(disp, mx + 6, my + 52, my + 50, mw - 12, UI_COL_MUTED, -1,
+                           ui_tr("Use a:=5 or f(x):=x^2", "可用 a:=5 或 f(x):=x^2 定义"));
         } else {
             for (int r = 0; r < vis; r++) {
                 int idx = st->vars_scroll + r;
@@ -4420,9 +4653,9 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
                 char plain_prev[sizeof(st->vars_list.items[idx].preview)];
                 calcFormatPlainDisplay(st->vars_list.items[idx].preview, plain_prev, sizeof(plain_prev));
                 snprintf(st->scratch, sizeof(st->scratch), "%s = %s",
-                         st->vars_list.items[idx].name, plain_prev);
-                disp->draw_text_clipped(mx + 8, ry + 3, mw - 20, 8,
-                                        sel ? UI_COL_WHITE : UI_COL_TEXT, -1, st->scratch);
+                         st->vars_list.items[idx].name, localizeUiMsg(plain_prev));
+                drawUiClipped(disp, mx + 8, ry + 3, ry, mw - 20,
+                              sel ? UI_COL_WHITE : UI_COL_TEXT, -1, st->scratch);
             }
             if (st->vars_list.count > vis) {
                 disp->draw_scrollbar(mx + mw - 6, my + 17, vis * 14,
@@ -4441,7 +4674,10 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
 
         if (st->pretty_hist_idx >= 0 && st->pretty_hist_idx < st->hist_count) {
             const CalcHistEntry &e = st->hist[st->pretty_hist_idx];
-            static const char *const kModeNames[3] = { "Both", "Result", "Input" };
+            const bool zh = ui_is_zh();
+            static const char *const kModeNamesEn[3] = { "Both", "Result", "Input" };
+            static const char *const kModeNamesZh[3] = { "全部", "结果", "输入" };
+            const char *const *kModeNames = zh ? kModeNamesZh : kModeNamesEn;
             snprintf(st->scratch, sizeof(st->scratch), "2D [%s] #%d/%d",
                      kModeNames[st->pretty_view_mode % 3],
                      st->pretty_hist_idx + 1, st->hist_count);
@@ -4456,10 +4692,13 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             }
             if (e.view==CalcHistoryText::View::Other && e.matrix_digits && st->pretty_view_mode!=2) {
                 const size_t n=strlen(st->scratch);
-                snprintf(st->scratch+n,sizeof(st->scratch)-n," ~%u sig",unsigned(e.matrix_digits));
+                snprintf(st->scratch+n,sizeof(st->scratch)-n,
+                         zh ? " ~%u位" : " ~%u sig", unsigned(e.matrix_digits));
             }
-            disp->draw_text_clipped(mx + 5, my + 4, mw - 72, 8, UI_COL_WHITE, -1, st->scratch);
-            disp->draw_text_raw(mx + mw - 66, my + 4, 8, UI_COL_PILL_BG, -1, "SH: Edges");
+            const char *rhint = zh ? "SH:边缘" : "SH: Edges";
+            int rw = disp->measure_text_px(rhint, zh ? 12 : 8);
+            drawUiClipped(disp, mx + 5, my + 4, my + 1, mw - 14 - rw, UI_COL_WHITE, -1, st->scratch);
+            drawUiRight(disp, mx + mw - 5, my + 4, my + 1, UI_COL_PILL_BG, -1, rhint);
             st->pretty_last_res_h = PRETTY_H;
             if (st->pretty_view_mode == 0) {
                 /* Both mode: input expr in top band (up to 28px), divider, result in bottom band */
@@ -4495,15 +4734,15 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
         int fk = plotSlotEnabled(st, st->plot_trace_fn) ? st->plot_trace_fn : firstActivePlotSlot(st);
         if (fk < 0) fk = 0;
-        snprintf(st->scratch, sizeof(st->scratch), "Plot Analysis (f%d)", fk + 1);
-        disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, st->scratch);
-        disp->draw_text_raw(mx + mw - 54, my + 4, 8, UI_COL_PILL_BG, -1, "1-0 / OK");
+        snprintf(st->scratch, sizeof(st->scratch), ui_tr("Plot Analysis (f%d)", "图像分析 (f%d)"), fk + 1);
+        drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1, st->scratch);
+        drawUiRight(disp, mx + mw - 6, my + 4, my + 1, UI_COL_PILL_BG, -1, ui_tr("1-0 / OK", "1-0 / 确定"));
 
         int scroll = 0;
         if (st->popup_sel >= vis) scroll = st->popup_sel - vis + 1;
         if (scroll > PLOT_CALC_COUNT - vis) scroll = PLOT_CALC_COUNT - vis;
 
-        const char *const *items = kPlotCalc;
+        const char *const *items = ui_is_zh() ? kPlotCalcZh : kPlotCalc;
         for (int r = 0; r < vis; r++) {
             int i = scroll + r;
             if (i >= PLOT_CALC_COUNT) break;
@@ -4528,32 +4767,34 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         if (!moving) {
             disp->draw_round_rect(6, 15, 244, 96, UI_COL_INK, UI_COL_WHITE);
             disp->draw_rect(7, 16, 242, 13, -1, UI_COL_INK);
-            disp->draw_text_raw(13, 19, 8, UI_COL_WHITE, -1,
-                                g.matrix ? "Matrix    M1 - M9" : "List    L1 - L9");
+            drawUiRaw(disp, 13, 19, 16, UI_COL_WHITE, -1,
+                      g.matrix ? ui_tr("Matrix    M1 - M9", "矩阵  M1 - M9")
+                               : ui_tr("List    L1 - L9", "列表  L1 - L9"));
             if (ed.pending && g.cmd == GRID_INDEX) {
-                disp->draw_text_centered(9, 58, 238, 8, UI_COL_MUTED, -1, "Reading slots...");
+                drawUiCentered(disp, 9, 58, 56, 238, UI_COL_MUTED, -1,
+                               ui_tr("Reading slots...", "读取槽位中..."));
                 return;  // no empty placeholders while the catalog is unknown
             }
-            disp->draw_text_raw(166, 19, 8, UI_COL_WHITE, -1, "1-9: Edit");
+            drawUiRight(disp, 244, 19, 16, UI_COL_WHITE, -1, ui_tr("1-9: Edit", "1-9: 编辑"));
         }
         for (int i=0; i<9; ++i) {
             if (moving && i != st->old_focus && i != g.slot) continue;
             const int x=12 + i%3*78, y=33 + i/3*21;
             const bool sel = i == g.slot;
             const int size = g.sizes[i];
-            char info[10];
-            if (size == 255 || !size) strcpy(info, size ? "Other" : "Empty");
+            char info[16];
+            if (size == 255 || !size) copyStrSafe(info, sizeof(info), size ? ui_tr("Other", "其他") : ui_tr("Empty", "空"));
             else if (g.matrix) snprintf(info, sizeof(info), "%dx%d", size/8, size%8);
             else snprintf(info, sizeof(info), "%d", size);
             snprintf(st->scratch, sizeof(st->scratch), "%c%d  %s", g.matrix ? 'M' : 'L', i+1, info);
             disp->draw_round_rect(x, y, 76, 19, sel ? UI_COL_INK : UI_COL_BORDER,
                                   sel ? UI_COL_FOCUS_BG : UI_COL_ALT_ROW);
-            disp->draw_text_centered(x+1, y+6, 74, 8, sel ? UI_COL_WHITE : UI_COL_INK, -1, st->scratch);
+            drawUiCentered(disp, x+1, y+6, y+3, 74, sel ? UI_COL_WHITE : UI_COL_INK, -1, st->scratch);
         }
         if (!moving)
-            disp->draw_text_centered(9, 99, 238, 8, UI_COL_MUTED, -1,
-                                     g.matrix ? "F3: Op    F4: Insert    F5: Evaluate" :
-                                                "NUM: Stats   F3: Op   F4/F5: Ins/Eval");
+            drawUiCentered(disp, 9, 99, 97, 238, UI_COL_MUTED, -1,
+                           g.matrix ? ui_tr("F3: Op    F4: Insert    F5: Evaluate", "F3:运算  F4:插入  F5:求值")
+                                    : ui_tr("NUM: Stats   F3: Op   F4/F5: Ins/Eval", "NUM:统计  F3:运算  F4/F5:插/算"));
     } else if (st->popup == POPUP_MATRIX) {
         const GridEditor *m = &st->grid;
         const int mx = 6;
@@ -4566,11 +4807,10 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
             disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
             snprintf(st->scratch, sizeof(st->scratch), "M%d%s  %dx%d [%s]", m->data.slot+1, m->dirty ? "*" : "",
-                     m->data.rows, m->data.cols, kMatOpNames[m->op % MAT_OP_COUNT]);
-            disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, st->scratch);
-            snprintf(st->scratch, sizeof(st->scratch), "SH: F1/2 -  F5 Eval");
-            int cw = disp->measure_text_px(st->scratch, 8);
-            disp->draw_text_raw(mx + mw - 6 - cw, my + 4, 8, UI_COL_PILL_BG, -1, st->scratch);
+                     m->data.rows, m->data.cols, matOpLabel(m->op));
+            drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1, st->scratch);
+            drawUiRight(disp, mx + mw - 6, my + 4, my + 1, UI_COL_PILL_BG, -1,
+                        ui_tr("SH: F1/2 -  F5 Eval", "SH:F1/2减  F5求值"));
         }
         int cell_w = (mw - 12) / m->data.cols;
         if (cell_w > 56) cell_w = 56;
@@ -4605,28 +4845,31 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
     } else if (st->popup == POPUP_LIST) {
         GridEditor *l = &st->grid;
         const int mx = 14;
-        const int my = 15;
+        const int my = 14;
         const int mw = 228;
-        const int mh = 96;
+        const int mh = 97;
         const int vis = 5;
         const int old_rows = l->painted_rows;
         const bool added = old_rows != l->data.rows;
         l->painted_rows = l->data.rows;
         if (!moving) {
+            disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_SOFTKEY_Y - 1);
             disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
+            disp->resetClip();
             disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
         }
         if (!moving || added) {
             disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
             snprintf(st->scratch, sizeof(st->scratch), "L%d%s  (%d) [%s]", l->data.slot+1, l->dirty ? "*" : "",
-                     l->data.rows, kListOpNames[l->op % LIST_OP_COUNT]);
-            disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, st->scratch);
-            disp->draw_text_raw(mx + mw - 66, my + 4, 8, UI_COL_PILL_BG, -1, "SH+F5: Eval");
+                     l->data.rows, listOpLabel(l->op));
+            drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1, st->scratch);
+            drawUiRight(disp, mx + mw - 6, my + 4, my + 1, UI_COL_PILL_BG, -1,
+                        ui_tr("SH+F5: Eval", "SH+F5:求值"));
         }
         for (int r = 0; r < vis; r++) {
             int idx = l->scroll + r;
             if (idx >= l->data.rows) break;
-            int ry = my + 17 + r * 13;
+            int ry = my + 15 + r * 13;
             bool sel = (idx == l->r);
             if (moving && idx < old_rows && st->old_scroll == l->scroll && !sel && idx != st->old_focus) continue;
             if (moving) disp->draw_rect(mx+4, ry, mw-14, 12, -1, UI_COL_WHITE);
@@ -4641,14 +4884,14 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
                                     sel ? UI_COL_WHITE : UI_COL_TEXT, -1, st->scratch);
         }
         if (l->data.rows > vis && (!moving || added || st->old_scroll != l->scroll)) {
-            if (moving) disp->draw_rect(mx+mw-6, my+17, 3, vis*13, -1, UI_COL_WHITE);
-            disp->draw_scrollbar(mx + mw - 6, my + 17, vis * 13,
+            if (moving) disp->draw_rect(mx+mw-6, my+15, 3, vis*13, -1, UI_COL_WHITE);
+            disp->draw_scrollbar(mx + mw - 6, my + 15, vis * 13,
                                  (uint32_t)l->data.rows, (uint32_t)vis, (uint32_t)l->scroll);
         }
         if (!moving) {
-            disp->draw_hline(mx + 4, mx + mw - 5, my + mh - 12, UI_COL_BORDER);
-            disp->draw_text_clipped(mx + 6, my + mh - 10, mw - 12, 8, UI_COL_MUTED, -1,
-                                    "<> Pg  SH+Up/Dn Ends  SH+F1 Insert");
+            disp->draw_hline(mx + 4, mx + mw - 5, my + mh - 16, UI_COL_BORDER);
+            drawUiClipped(disp, mx + 6, my + mh - 12, my + mh - 14, mw - 12, UI_COL_MUTED, -1,
+                          ui_tr("<> Pg  SH+Up/Dn Ends  SH+F1 Insert", "<>翻页  SH+上下首尾  SH+F1插入"));
         }
     } else if (st->popup == POPUP_CHARS) {
         const int mx = 10;
@@ -4660,8 +4903,10 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
         disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
         disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
-        disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, "Special Chars (SH+Vars)");
-        disp->draw_text_raw(mx + mw - 56, my + 4, 8, UI_COL_PILL_BG, -1, "OK:Insert");
+        drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1,
+                  ui_tr("Special Chars (SH+Vars)", "特殊符号 (SH+VARS)"));
+        drawUiRight(disp, mx + mw - 6, my + 4, my + 1, UI_COL_PILL_BG, -1,
+                    ui_tr("OK:Insert", "确定:插入"));
 
         int cw = (mw - 10) / cols;
         int ch = 16;
@@ -4681,18 +4926,22 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
     } else if (st->popup == POPUP_PLOT_SETUP) {
         static const char *const kLabels[4] = { "Xmin:", "Xmax:", "Ymin:", "Ymax:" };
         const int mx = 10;
-        const int my = 17;
+        const int my = 14;
         const int mw = 236;
-        const int mh = 90;
+        const int mh = 96;
 
+        disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_SOFTKEY_Y - 1);
         disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
+        disp->resetClip();
         disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
         disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
-        disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, "Plot Window Setup");
-        disp->draw_text_raw(mx + mw - 80, my + 4, 8, UI_COL_PILL_BG, -1, "Expr ok (pi)");
+        drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1,
+                  ui_tr("Plot Window Setup", "绘图窗口设置"));
+        drawUiRight(disp, mx + mw - 6, my + 4, my + 1, UI_COL_PILL_BG, -1,
+                    ui_tr("Expr ok (pi)", "支持表达式(pi)"));
 
         for (int i = 0; i < 4; i++) {
-            int ry = my + 18 + i * 15;
+            int ry = my + 17 + i * 15;
             bool sel = (i == st->form_sel);
             disp->draw_text_raw(mx + 8, ry + 3, 8, UI_COL_TEXT, -1, kLabels[i]);
             disp->draw_round_rect(mx + 46, ry, mw - 54, 13,
@@ -4701,28 +4950,35 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             snprintf(st->scratch, sizeof(st->scratch), "%s%s", st->form_buf[i], sel ? "_" : "");
             disp->draw_text_clipped(mx + 50, ry + 3, mw - 62, 8, UI_COL_INK, -1, st->scratch);
         }
-        disp->draw_text_centered(mx + 6, my + mh - 10, mw - 12, 8, UI_COL_MUTED, -1,
-                                 "F1:Std  F2:Trig  F3:1:1  F5:OK");
+        drawUiCentered(disp, mx + 6, my + mh - 12, my + mh - 14, mw - 12, UI_COL_MUTED, -1,
+                       ui_tr("F1:Std  F2:Trig  F3:1:1  F5:OK", "F1:标准  F2:三角  F3:1:1  F5:确定"));
     } else if (st->popup == POPUP_NUM_SETUP || st->popup == POPUP_INTEGRAL) {
         const bool area = st->popup == POPUP_INTEGRAL;
-        static const char *const kLabels[2] = { "Xstart:", "Xstep:" };
-        static const char *const kBounds[2] = { "From:", "To:" };
+        const bool zh = ui_is_zh();
+        static const char *const kLabelsEn[2] = { "Xstart:", "Xstep:" };
+        static const char *const kLabelsZh[2] = { "起点:", "步长:" };
+        static const char *const kBoundsEn[2] = { "From:", "To:" };
+        static const char *const kBoundsZh[2] = { "下限:", "上限:" };
         const int mx = 10;
-        const int my = 26;
+        const int my = 24;
         const int mw = 236;
-        const int mh = area ? 76 : 66;
+        const int mh = area ? 76 : 70;
 
         disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
         disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
         disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
-        if (area) snprintf(st->scratch, sizeof(st->scratch), "Signed integral of f%d(x)  [%s]",
+        if (area) snprintf(st->scratch, sizeof(st->scratch),
+                           zh ? "定积分 f%d(x)  [%s]" : "Signed integral of f%d(x)  [%s]",
                            st->plot_root_slot1+1, st->deg_mode ? "DEG" : "RAD");
-        disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, area ? st->scratch : "Table Setup (SH+NUM)");
+        drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1,
+                  area ? st->scratch : ui_tr("Table Setup (SH+NUM)", "数表设置 (SH+NUM)"));
 
         for (int i = 0; i < 2; i++) {
             int ry = my + 19 + i * 17;
             bool sel = (i == st->form_sel);
-            disp->draw_text_raw(mx + 8, ry + 3, 8, UI_COL_TEXT, -1, area ? kBounds[i] : kLabels[i]);
+            const char *flbl = area ? (zh ? kBoundsZh[i] : kBoundsEn[i])
+                                    : (zh ? kLabelsZh[i] : kLabelsEn[i]);
+            drawUiRaw(disp, mx + 8, ry + 3, ry + 1, UI_COL_TEXT, -1, flbl);
             disp->draw_round_rect(mx + 56, ry, mw - 64, 14,
                                   sel ? UI_COL_INK : UI_COL_BORDER,
                                   sel ? UI_COL_SURFACE : UI_COL_WHITE);
@@ -4730,12 +4986,16 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             disp->draw_text_clipped(mx + 60, ry + 3, mw - 72, 8, UI_COL_INK, -1, st->scratch);
         }
         if (area) {
-            const char *text = st->follow_root ? "Integrating... ON:Cancel" :
-                st->form_buf[2][0] ? st->form_buf[2] : "Set bounds, ENTER for estimate";
+            const char *text = st->follow_root
+                                   ? ui_tr("Integrating... ON:Cancel", "积分计算中... ON:取消")
+                                   : st->form_buf[2][0] ? localizeUiMsg(st->form_buf[2])
+                                                        : ui_tr("Set bounds, ENTER for estimate", "设置上下限后按 ENTER 计算");
             disp->draw_round_rect(mx+5, my+55, mw-10, 16, -1, UI_COL_INK);
-            disp->draw_text_centered(mx+7, my+59, mw-14, 8, UI_COL_WHITE, -1, text);
-        } else disp->draw_text_centered(mx + 6, my + mh - 11, mw - 12, 8, UI_COL_MUTED, -1,
-                                        "UP/DN:Field  ENTER/F5:Apply");
+            drawUiCentered(disp, mx+7, my+59, my+57, mw-14, UI_COL_WHITE, -1, text);
+        } else {
+            drawUiCentered(disp, mx + 6, my + mh - 12, my + mh - 14, mw - 12, UI_COL_MUTED, -1,
+                           ui_tr("UP/DN:Field  ENTER/F5:Apply", "上下:切换栏  ENTER/F5:应用"));
+        }
     } else if (st->popup == POPUP_JUMP_X) {
         const int mx = 30;
         const int my = 32;
@@ -4745,14 +5005,16 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
         disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
         disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
-        disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, "Jump Trace to x =");
+        drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1,
+                  ui_tr("Jump Trace to x =", "跳转追踪至 x ="));
 
         disp->draw_round_rect(mx + 8, my + 19, mw - 16, 15, UI_COL_INK, UI_COL_SURFACE);
         snprintf(st->scratch, sizeof(st->scratch), "%s_", st->form_buf[0]);
         disp->draw_text_clipped(mx + 12, my + 23, mw - 24, 8, UI_COL_INK, -1, st->scratch);
-        disp->draw_text_centered(mx + 6, my + 40, mw - 12, 8, UI_COL_MUTED, -1,
-                                 "Supports pi, e, /  [ENTER] Go");
+        drawUiCentered(disp, mx + 6, my + 40, my + 39, mw - 12, UI_COL_MUTED, -1,
+                       ui_tr("Supports pi, e, /  [ENTER] Go", "支持 pi, e, /  [ENTER] 跳转"));
     } else if (st->popup == POPUP_TMPL) {
+        const bool zh = ui_is_zh();
         const int mx = 8;
         const int my = 15;
         const int mw = 240;
@@ -4762,10 +5024,9 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
         }
         disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
-        disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, "2D Templates");
-        const char *tname = calcNatTemplateName((NatTemplateId)(st->popup_sel % NAT_TMPL_COUNT));
-        int nw = disp->measure_text_px(tname, 8);
-        disp->draw_text_raw(mx + mw - 6 - nw, my + 4, 8, UI_COL_PILL_BG, -1, tname);
+        drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1, ui_tr("2D Templates", "2D 数学模板"));
+        const char *tname = calcNatTemplateName((NatTemplateId)(st->popup_sel % NAT_TMPL_COUNT), zh);
+        drawUiRight(disp, mx + mw - 6, my + 4, my + 1, UI_COL_PILL_BG, -1, tname);
 
         for (int i = 0; i < NAT_TMPL_COUNT; ++i) {
             bool sel = (i == st->popup_sel);
@@ -4784,51 +5045,75 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
                                     sel ? UI_COL_WHITE : UI_COL_INK);
         }
     } else if (st->popup == POPUP_MODES) {
-        const int mx = 26;
-        const int my = 16;
-        const int mw = 204;
-        const int mh = 93;
+        const bool zh = ui_is_zh();
+        const int mx = 16;
+        const int my = 15;
+        const int mw = 224;
+        const int mh = 96;
+        const int vis = MENU_ROWS; /* 6 visible rows x 13px with scrollbar */
 
-        if (!moving) {
+        const int scroll = menuFirst(st->popup_sel);
+        const bool scrolled = moving && scroll != menuFirst(st->old_focus);
+        if (scrolled) {
+            disp->draw_rect(mx + 4, my + 16, mw - 7, 13 * vis, -1, UI_COL_WHITE);
+        } else if (!moving) {
+            disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_SOFTKEY_Y - 1);
             disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
+            disp->resetClip();
             disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
             disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
-            disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, "Modes (SH+HOME)");
-            disp->draw_text_raw(mx + mw - 54, my + 4, 8, UI_COL_PILL_BG, -1, "OK:Toggle");
+            drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1,
+                      ui_tr("Modes (SH+HOME)", "模式设置 (SH+HOME)"));
+            drawUiRight(disp, mx + mw - 6, my + 4, my + 1, UI_COL_PILL_BG, -1,
+                        ui_tr("OK:Toggle", "确定:切换"));
         }
 
-        char contrast_row[28];
-        snprintf(contrast_row, sizeof(contrast_row), "Contrast: %d (L/R)", config_get_contrast());
-        char digits_row[32];
+        char contrast_row[36];
+        snprintf(contrast_row, sizeof(contrast_row),
+                 zh ? "屏幕对比度: %d (左右)" : "Contrast: %d (L/R)", config_get_contrast());
+        char digits_row[40];
         const uint8_t digits = config_get_calc_digits();
-        if (digits) snprintf(digits_row, sizeof(digits_row), "Sig digits: %u (L/R)", (unsigned)digits);
-        else strcpy(digits_row, "Sig digits: CAS (default 12)");
+        if (digits) snprintf(digits_row, sizeof(digits_row),
+                             zh ? "有效位数: %u (左右)" : "Sig digits: %u (L/R)", (unsigned)digits);
+        else copyStrSafe(digits_row, sizeof(digits_row),
+                         zh ? "有效位数: CAS (默认12)" : "Sig digits: CAS (default 12)");
         const char *rows[MODE_ROWS] = {
-            st->deg_mode ? "Angle: Degrees (DEG)" : "Angle: Radians (RAD)",
-            st->approx_mode ? "Format: Decimal (DEC)" : "Format: Exact (EXACT)",
-            st->pretty_mode ? "2D Math Display: ON" : "2D Math Display: OFF",
-            st->natural_mode ? "2D Natural Input: ON" : "2D Natural Input: OFF",
+            st->deg_mode ? (zh ? "角度制: 角度 (DEG)" : "Angle: Degrees (DEG)")
+                         : (zh ? "角度制: 弧度 (RAD)" : "Angle: Radians (RAD)"),
+            st->approx_mode ? (zh ? "输出格式: 小数 (DEC)" : "Format: Decimal (DEC)")
+                            : (zh ? "输出格式: 精确 (EXACT)" : "Format: Exact (EXACT)"),
+            st->pretty_mode ? (zh ? "2D 数学显示: 开" : "2D Math Display: ON")
+                            : (zh ? "2D 数学显示: 关" : "2D Math Display: OFF"),
+            st->natural_mode ? (zh ? "2D 自然输入: 开" : "2D Natural Input: ON")
+                             : (zh ? "2D 自然输入: 关" : "2D Natural Input: OFF"),
             contrast_row,
-            config_get_calc_scientific() ? "Decimal notation: SCI" : "Decimal notation: Auto",
+            config_get_calc_scientific()
+                ? (zh ? "小数记法: 科学 (SCI)" : "Decimal notation: SCI")
+                : (zh ? "小数记法: 自动 (Auto)" : "Decimal notation: Auto"),
             digits_row
         };
-        for (int i = 0; i < MODE_ROWS; i++) {
-            int ry = my + 16 + i * 10;
+        for (int r = 0; r < vis; r++) {
+            int i = scroll + r;
+            if (i >= MODE_ROWS) break;
+            int ry = my + 16 + r * 13;
             bool sel = (i == st->popup_sel);
-            if (moving) {
-                if (!sel && i!=st->old_focus) continue;
-                disp->draw_rect(mx+4,ry,mw-8,10,-1,UI_COL_WHITE);
+            if (moving && !scrolled) {
+                if (!sel && i != st->old_focus) continue;
+                disp->draw_rect(mx + 4, ry, mw - 12, 13, -1, UI_COL_WHITE);
             }
             if (sel) {
-                disp->draw_round_rect(mx + 4, ry, mw - 8, 10, UI_COL_INK, UI_COL_FOCUS_BG);
-            } else if ((i & 1) != 0) {
-                disp->draw_rect(mx + 4, ry, mw - 8, 10, -1, UI_COL_ALT_ROW);
+                disp->draw_round_rect(mx + 4, ry, mw - 12, 13, UI_COL_INK, UI_COL_FOCUS_BG);
+            } else if ((r & 1) != 0) {
+                disp->draw_rect(mx + 4, ry, mw - 12, 13, -1, UI_COL_ALT_ROW);
             }
-            disp->draw_text_clipped(mx + 8, ry + 1, mw - 16, 8,
+            disp->draw_text_clipped(mx + 8, ry, mw - 20, 12,
                                     sel ? UI_COL_WHITE : UI_COL_TEXT, -1, rows[i]);
         }
+        if (!moving || scrolled) {
+            disp->draw_scrollbar(mx + mw - 6, my + 16, vis * 13, MODE_ROWS, vis, (uint32_t)scroll);
+        }
     } else if (st->popup == POPUP_HELP) {
-        static const char *const kHelpPage0[6] = {
+        static const char *const kHelpPage0En[6] = {
             "SYMB: f1..f4  PLOT: Graph  NUM: Table",
             "SH+PLOT: Window   SH+NUM: Table Setup",
             "SH+4: M1-M9     SH+7: L1-L9",
@@ -4836,7 +5121,7 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             "SH+(:Copy  SH+):Paste  SH+F5:EE Menu",
             "HOME: Menu   VIEWS: View   APPS: Calc"
         };
-        static const char *const kHelpPage1[6] = {
+        static const char *const kHelpPage1En[6] = {
             "Plot: UP/DN switch curve/branch",
             "Plot: 1..4 jump Trace to f1..f4",
             "Plot: MATH=Analysis  SH+F6:Bode/RL/Nyq",
@@ -4844,6 +5129,23 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
             "SH+a b/c: *pi/180   SH+,: Free RAM",
             "SH+ALPHA: a-z/A-Z   ON: Cancel/Clear"
         };
+        static const char *const kHelpPage0Zh[6] = {
+            "SYMB:函数  PLOT:绘图  NUM:数表",
+            "SH+PLOT:窗口   SH+NUM:数表设置",
+            "SH+4:矩阵 M1-9  SH+7:列表 L1-9",
+            "SH+VARS:符号盘  SH+MATH:CAS模板",
+            "SH+(:复制 SH+):粘贴 SH+F5:EE公式",
+            "HOME:主页 VIEWS:视图 APPS:计算"
+        };
+        static const char *const kHelpPage1Zh[6] = {
+            "绘图: 上下键切换曲线或分支",
+            "绘图: 按 1..4 跳转追踪 f1..f4",
+            "绘图: MATH 分析  SH+F6 频域图",
+            "SH+1::=  SH+(-):abs  SH++:sum",
+            "SH+a b/c:转弧度  SH+,:剩余内存",
+            "SH+ALPHA:小写锁  ON:取消/清空"
+        };
+        const bool zh = ui_is_zh();
         const int mx = 6;
         const int my = 15;
         const int mw = 244;
@@ -4852,25 +5154,35 @@ static void drawCalcPopup(UI_Display *disp, CalcState *st, bool moving = false) 
         disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
         disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
         disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
-        snprintf(st->scratch, sizeof(st->scratch), "Keymap Help (%d/2)", (st->help_page & 1) + 1);
-        disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, st->scratch);
-        disp->draw_text_raw(mx + mw - 72, my + 4, 8, UI_COL_PILL_BG, -1, "L/R:Page F6:X");
+        snprintf(st->scratch, sizeof(st->scratch),
+                 zh ? "按键帮助 (%d/2)" : "Keymap Help (%d/2)", (st->help_page & 1) + 1);
+        drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1, st->scratch);
+        drawUiRight(disp, mx + mw - 6, my + 4, my + 1, UI_COL_PILL_BG, -1,
+                    zh ? "左右:翻页 F6:关" : "L/R:Page F6:X");
 
-        const char *const *lines = (st->help_page & 1) ? kHelpPage1 : kHelpPage0;
+        const char *const *lines = (st->help_page & 1)
+                                       ? (zh ? kHelpPage1Zh : kHelpPage1En)
+                                       : (zh ? kHelpPage0Zh : kHelpPage0En);
         for (int i = 0; i < 6; i++) {
-            disp->draw_text_clipped(mx + 6, my + 18 + i * 12, mw - 12, 8, UI_COL_TEXT, -1, lines[i]);
+            drawUiClipped(disp, mx + 6, my + 18 + i * 12, my + 16 + i * 12, mw - 12,
+                          UI_COL_TEXT, -1, lines[i]);
         }
     }
     if (gridPopup(st->popup) && (st->grid.confirm || st->grid.pending)) {
         const GridEditor &ed = st->grid;
+        const bool zh = ui_is_zh();
         char name[3];
         ed.data.name(name);
         if (ed.confirm == GRID_PROMPT_OMIT)
-            snprintf(st->scratch, sizeof(st->scratch), "%s[%d] blank. Omit all gaps?", name, ed.r+1);
+            snprintf(st->scratch, sizeof(st->scratch),
+                     zh ? "%s[%d] 为空，跳过全部空位?" : "%s[%d] blank. Omit all gaps?", name, ed.r+1);
         else snprintf(st->scratch, sizeof(st->scratch), ed.confirm ?
-                 (ed.editing ? "Discard changes to %s?" : "Clear %s?") :
-                 (ed.data.cmd == GRID_STATS ? "Stats %s...  ON: Stop" :
-                  ed.data.cmd == GRID_SAVE || ed.data.cmd == GRID_CLEAR ? "Saving %s..." : "Loading %s..."), name);
+                 (ed.editing ? (zh ? "放弃对 %s 的修改?" : "Discard changes to %s?")
+                             : (zh ? "清空 %s?" : "Clear %s?")) :
+                 (ed.data.cmd == GRID_STATS ? (zh ? "统计 %s...  ON:停止" : "Stats %s...  ON: Stop") :
+                  ed.data.cmd == GRID_SAVE || ed.data.cmd == GRID_CLEAR
+                      ? (zh ? "正在保存 %s..." : "Saving %s...")
+                      : (zh ? "正在读取 %s..." : "Loading %s...")), name);
         disp->draw_round_rect(20, 45, 216, 32, UI_COL_INK, UI_COL_WHITE);
         disp->draw_text_centered(23, 55, 210, 12, UI_COL_INK, -1, st->scratch);
         if (ed.confirm == GRID_PROMPT_OMIT) st->grid.omit_shown = true;
@@ -5284,32 +5596,40 @@ drawPlotCanvas(UI_Display *disp, CalcState *st, bool accelerate=true) {
         }
         if (!any_valid && !any_pending && first_err != NULL && st->popup == POPUP_NONE) {
             disp->draw_round_rect(22, 34, 212, 42, UI_COL_INK, UI_COL_WHITE);
-            disp->draw_text_centered(26, 41, 204, 12, UI_COL_INK, -1, first_err);
-            disp->draw_text_centered(26, 58, 204, 8, UI_COL_MUTED, -1, "Press [SYMB] / [F5] to edit");
+            disp->draw_text_centered(26, 41, 204, 12, UI_COL_INK, -1, localizeUiMsg(first_err));
+            drawUiCentered(disp, 26, 58, 57, 204, UI_COL_MUTED, -1,
+                           ui_tr("Press [SYMB] / [F5] to edit", "按 [SYMB] / [F5] 编辑"));
         }
     }
 
     /* Transient toast on Plot (e.g. Root / Min / Max / Intersect / Slope result) */
     if (!st->plot_pending && st->popup == POPUP_NONE &&
         st->toast_until_ms != 0U && (int32_t)(ll_get_time_ms() - st->toast_until_ms) < 0) {
-        int tw = disp->measure_text_px(st->toast_msg, 8) + 14;
+        const bool zt = UI_Display::hasNonAscii(st->toast_msg);
+        int tw = disp->measure_text_px(st->toast_msg, zt ? 12 : 8) + 14;
         if (tw < 92) tw = 92;
-        if (tw > 236) tw = 236;
+        if (tw > 240) tw = 240;
         int tx = (LCD_PIX_W - tw) / 2;
         disp->draw_round_rect(tx, 18, tw, 14, UI_COL_INK, UI_COL_INK);
-        disp->draw_text_centered(tx + 4, 21, tw - 8, 8, UI_COL_WHITE, -1, st->toast_msg);
+        disp->draw_text_centered(tx + 4, zt ? 19 : 21, tw - 8, zt ? 12 : 8, UI_COL_WHITE, -1, st->toast_msg);
     }
 
     /* Busy badge during Giac fallback sampling */
     if (st->plot_pending || (st->engine.isBusy() && st->popup != POPUP_INTEGRAL)) {
-        static const char *const kPlotBusy[3] = {
+        static const char *const kPlotBusyEn[3] = {
             "Plotting.   [ON] Cancel",
             "Plotting..  [ON] Cancel",
             "Plotting... [ON] Cancel"
         };
+        static const char *const kPlotBusyZh[3] = {
+            "绘图中.   按 [ON] 取消",
+            "绘图中..  按 [ON] 取消",
+            "绘图中... 按 [ON] 取消"
+        };
+        const char *pb = (ui_is_zh() ? kPlotBusyZh : kPlotBusyEn)[st->busy_anim % 3U];
         disp->draw_round_rect(35, 21, 186, 16, -1, UI_COL_BORDER);
         disp->draw_round_rect(34, 20, 186, 16, UI_COL_INK, UI_COL_WHITE);
-        disp->draw_text_centered(38, 24, 178, 8, UI_COL_INK, -1, kPlotBusy[st->busy_anim % 3U]);
+        drawUiCentered(disp, 38, 24, 22, 178, UI_COL_INK, -1, pb);
     }
 
     disp->resetClip();
@@ -5511,7 +5831,8 @@ static void drawSysPlotCanvas(UI_Display *disp, CalcState *st) {
             }
         }
 
-        disp->draw_text_raw(3, PLOT_Y0 + 1, 8, UI_COL_MUTED, -1, "RLocus (x:P o:Z)");
+        drawUiRaw(disp, 3, PLOT_Y0 + 1, PLOT_Y0, UI_COL_MUTED, -1,
+                  ui_tr("RLocus (x:P o:Z)", "根轨迹 (x:极 o:零)"));
         if (rl.has_kcrit) {
             snprintf(st->scratch, sizeof(st->scratch), "Kcr=%.3g", rl.k_crit);
             int kw = disp->measure_text_px(st->scratch, 8) + 4;
@@ -5560,7 +5881,8 @@ static void drawSysPlotCanvas(UI_Display *disp, CalcState *st) {
                 disp->draw_rect(tx - 2, ty - 2, 5, 5, UI_COL_INK, UI_COL_WHITE);
             }
         }
-        disp->draw_text_raw(3, PLOT_Y0 + 1, 8, UI_COL_MUTED, -1, "Nyquist (+:(-1,0))");
+        drawUiRaw(disp, 3, PLOT_Y0 + 1, PLOT_Y0, UI_COL_MUTED, -1,
+                  ui_tr("Nyquist (+:(-1,0))", "奈氏图 (+:(-1,0))"));
     }
 
     disp->resetClip();
@@ -5599,12 +5921,13 @@ static void drawSymbView(UI_Display *disp, CalcState *st) {
         const char *badge = "";
         if (st->plot_expr[s][0] != '\0') {
             if (plotSlotPending(st, s)) badge = "...";
-            else if (st->plot_data[s].err_msg[0] != '\0' && !st->plot_data[s].valid) badge = "!Err";
+            else if (st->plot_data[s].err_msg[0] != '\0' && !st->plot_data[s].valid) badge = ui_tr("!Err", "!错");
             else if (st->plot_data[s].is_implicit || strchr(st->plot_expr[s], '=') != NULL) badge = "eq";
         }
-        int bw = badge[0] ? (disp->measure_text_px(badge, 8) + 4) : 0;
+        const bool zb = UI_Display::hasNonAscii(badge);
+        int bw = badge[0] ? (disp->measure_text_px(badge, zb ? 12 : 8) + 4) : 0;
         if (bw > 0) {
-            disp->draw_text_raw(LCD_PIX_W - 6 - bw, ry + 5, 8, UI_COL_MUTED, -1, badge);
+            disp->draw_text_raw(LCD_PIX_W - 6 - bw, ry + (zb ? 3 : 5), zb ? 12 : 8, UI_COL_MUTED, -1, badge);
         }
 
         int expr_x = 50;
@@ -5613,14 +5936,15 @@ static void drawSymbView(UI_Display *disp, CalcState *st) {
             disp->draw_text_clipped(expr_x, ry + 3, expr_w, 12,
                                     en ? UI_COL_INK : UI_COL_MUTED, -1, st->plot_expr[s]);
         } else {
-            disp->draw_text_clipped(expr_x, ry + 5, expr_w, 8, UI_COL_BORDER, -1, "(empty)");
+            drawUiClipped(disp, expr_x, ry + 5, ry + 3, expr_w, UI_COL_BORDER, -1, ui_tr("(empty)", "(空)"));
         }
     }
 
     /* Bottom hint bar inside Symb content area (y=94..107) */
     disp->draw_hline(4, LCD_PIX_W - 5, UI_CONTENT_Y + 80, UI_COL_BORDER);
-    disp->draw_text_centered(4, UI_CONTENT_Y + 83, LCD_PIX_W - 8, 8, UI_COL_MUTED, -1,
-                             "ENTER:Edit  F2:Chk  F4:Win  F5/PLOT:Draw");
+    drawUiCentered(disp, 4, UI_CONTENT_Y + 83, UI_CONTENT_Y + 82, LCD_PIX_W - 8, UI_COL_MUTED, -1,
+                   ui_tr("ENTER:Edit  F2:Chk  F4:Win  F5/PLOT:Draw",
+                         "ENTER:编辑  F2:启用  F4:窗口  F5:绘图"));
 
     /* Inline edit box overlay when editing selected slot */
     if (st->plot_editing_fx) {
@@ -5632,8 +5956,10 @@ static void drawSymbView(UI_Display *disp, CalcState *st) {
         disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
         disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
         disp->draw_rect(mx + 1, my + 1, mw - 2, 13, -1, UI_COL_INK);
-        snprintf(st->scratch, sizeof(st->scratch), "Edit f%d(x) or F(x,y)=0", st->plot_edit_slot + 1);
-        disp->draw_text_raw(mx + 6, my + 4, 8, UI_COL_WHITE, -1, st->scratch);
+        snprintf(st->scratch, sizeof(st->scratch),
+                 ui_tr("Edit f%d(x) or F(x,y)=0", "编辑 f%d(x) 或隐式方程 F(x,y)=0"),
+                 st->plot_edit_slot + 1);
+        drawUiRaw(disp, mx + 6, my + 4, my + 1, UI_COL_WHITE, -1, st->scratch);
 
         drawEditorBox(disp, &st->plot_edit, st->ink,
                       mx + 6, my + 18, mw - 12, 16,
@@ -5641,8 +5967,8 @@ static void drawSymbView(UI_Display *disp, CalcState *st) {
                       true, st->cursor_visible);
 
         disp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1);
-        disp->draw_text_centered(mx + 6, my + 39, mw - 12, 8, UI_COL_MUTED, -1,
-                                 "[ENTER] Save   [F3] y   [F4] =");
+        drawUiCentered(disp, mx + 6, my + 39, my + 38, mw - 12, UI_COL_MUTED, -1,
+                       ui_tr("[ENTER] Save   [F3] y   [F4] =", "[ENTER] 保存   [F3] y   [F4] ="));
     }
 
     disp->resetClip();
@@ -5694,8 +6020,9 @@ static void drawTableDetail(UI_Display *disp, CalcState *st, bool moved) {
     if (!moved) {
         disp->draw_rect(0, UI_CONTENT_Y, LCD_PIX_W, UI_CONTENT_H, -1, UI_COL_WHITE);
         disp->draw_hline(4, LCD_PIX_W-5, UI_CONTENT_Y+81, UI_COL_BORDER);
-        disp->draw_text_centered(0, UI_CONTENT_Y+85, LCD_PIX_W, 8, UI_COL_MUTED, -1,
-                                 "~ interp.  eq implicit  -- out of view");
+        drawUiCentered(disp, 0, UI_CONTENT_Y+85, UI_CONTENT_Y+84, LCD_PIX_W, UI_COL_MUTED, -1,
+                       ui_tr("~ interp.  eq implicit  -- out of view",
+                             "~ 插值   eq 隐函数   -- 视口外"));
     }
     for (int i=0; i<CALC_PLOT_SLOTS+2; ++i) {
         const int slot = i-2, y = UI_CONTENT_Y+1+i*13;
@@ -5755,8 +6082,8 @@ static void drawTableView(UI_Display *disp, CalcState *st, int delta = 0) {
         /* Column header row (y=14..26) */
         disp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + 12, -1, UI_COL_SURFACE);
         disp->draw_hline(0, LCD_PIX_W - 1, UI_CONTENT_Y + 13, UI_COL_BORDER);
-        disp->draw_text_raw(col_x + 4, UI_CONTENT_Y + 3, 8, UI_COL_INK, -1,
-                            st->table_digits ? "x" : "x-Base");
+        drawUiRaw(disp, col_x + 4, UI_CONTENT_Y + 3, UI_CONTENT_Y + 1, UI_COL_INK, -1,
+                  st->table_digits ? "x" : ui_tr("x-Base", "x-基"));
         if (!st->table_digits)
             disp->draw_text_raw(col_x + 46, UI_CONTENT_Y + 3, 8, UI_COL_MUTED, -1, "[NUM]");
 
@@ -5992,9 +6319,10 @@ static void renderScreen(UI_Display *disp, CalcState *st) {
     if ((mask & CALC_DIRTY_HIST) && st->toast_until_ms &&
         (st->popup != POPUP_NONE || st->mode == MODE_SYMB || st->mode == MODE_TABLE)) {
         // Errors must stay visible above modal forms without closing them.
+        const bool zt = UI_Display::hasNonAscii(st->toast_msg);
         disp->resetClip();
-        disp->draw_round_rect(8, 16, LCD_PIX_W - 16, 13, UI_COL_WHITE, UI_COL_INK);
-        disp->draw_text_centered(11, 19, LCD_PIX_W - 22, 8, UI_COL_WHITE, -1, st->toast_msg);
+        disp->draw_round_rect(8, 16, LCD_PIX_W - 16, zt ? 14 : 13, UI_COL_WHITE, UI_COL_INK);
+        disp->draw_text_centered(11, zt ? 17 : 19, LCD_PIX_W - 22, zt ? 12 : 8, UI_COL_WHITE, -1, st->toast_msg);
     }
     disp->endFrame();
 }
@@ -6228,7 +6556,8 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
             uint32_t used_kb = getHeapAllocateSize() / 1024U;
             uint32_t tot_kb = (uint32_t)(getTotalHeapCapacity() / 1024U);
             uint32_t free_kb = (tot_kb > used_kb) ? (tot_kb - used_kb) : 0U;
-            snprintf(st->scratch, sizeof(st->scratch), "RAM free: %lu/%lu KB",
+            snprintf(st->scratch, sizeof(st->scratch),
+                     ui_tr("RAM free: %lu/%lu KB", "剩余内存: %lu/%lu KB"),
                      (unsigned long)free_kb, (unsigned long)tot_kb);
             setToast(st, st->scratch);
             st->dirty_mask |= CALC_DIRTY_TOP;
@@ -6403,7 +6732,8 @@ static bool handleNaturalKey(CalcState *st, uint32_t key, bool allow_auto_ans) {
             uint32_t used_kb = getHeapAllocateSize() / 1024U;
             uint32_t tot_kb = (uint32_t)(getTotalHeapCapacity() / 1024U);
             uint32_t free_kb = (tot_kb > used_kb) ? (tot_kb - used_kb) : 0U;
-            snprintf(st->scratch, sizeof(st->scratch), "RAM free: %lu/%lu KB",
+            snprintf(st->scratch, sizeof(st->scratch),
+                     ui_tr("RAM free: %lu/%lu KB", "剩余内存: %lu/%lu KB"),
                      (unsigned long)free_kb, (unsigned long)tot_kb);
             setToast(st, st->scratch);
             st->dirty_mask |= CALC_DIRTY_TOP;
@@ -6692,13 +7022,18 @@ static bool finishGrid(CalcState *st) {
             ed.stats = ed.report.ySlot ? STAT_FIT : STAT_X;
             st->toast_until_ms = 0;
         } else {
+            const bool zh = ui_is_zh();
             if (g.error == GRID_LENGTH)
-                snprintf(st->scratch, sizeof(st->scratch), "L%d: need same length as L%d", g.cols, g.slot+1);
+                snprintf(st->scratch, sizeof(st->scratch),
+                         zh ? "L%d: 须与 L%d 等长" : "L%d: need same length as L%d", g.cols, g.slot+1);
             else if (g.error == GRID_BAD_SHAPE)
-                snprintf(st->scratch, sizeof(st->scratch), "L%d: need 1-24 numbers", g.cols);
+                snprintf(st->scratch, sizeof(st->scratch),
+                         zh ? "L%d: 需 1-24 个数值" : "L%d: need 1-24 numbers", g.cols);
             else
                 snprintf(st->scratch, sizeof(st->scratch), "L%d[%d]: %s", g.cols, g.rows,
-                         g.error == GRID_PRECISION ? "outside precision" : "need a finite real");
+                         g.error == GRID_PRECISION
+                             ? ui_tr("outside precision", "超出精度")
+                             : ui_tr("need a finite real", "须为有限实数"));
             setToast(st, st->scratch);
         }
         return false;
@@ -6727,7 +7062,7 @@ static bool finishGrid(CalcState *st) {
         useGrid(st, key);
     } else {
         snprintf(st->scratch, sizeof(st->scratch), "%c%d %s", g.matrix ? 'M' : 'L', g.slot+1,
-                 g.cmd == GRID_SAVE ? "saved" : "cleared");
+                 g.cmd == GRID_SAVE ? ui_tr("saved", "已保存") : ui_tr("cleared", "已清空"));
         setToast(st, st->scratch);
     }
     return true;
@@ -7045,8 +7380,8 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
             const char *chosen = sp->editing_tf
                                      ? sp->edit_buf
                                      : calcSysPresetGet(sp->preset_sel)->expr;
-            char err[48];
-            if (!calcSysParseTf(chosen, &sp->tmp_tf, err, sizeof(err))) {
+            char err[64];
+            if (!calcSysParseTf(chosen, &sp->tmp_tf, err, sizeof(err), ui_is_zh())) {
                 setToast(st, err[0] ? err : "Invalid G(s)");
                 st->dirty_mask = CALC_DIRTY_FULL;
                 return;
@@ -8148,7 +8483,8 @@ static void handlePlotKey(CalcState *st, uint32_t key, bool is_repeat) {
         if (plotSlotEnabled(st, s)) {
             selectTrace(st, s, 0);
         } else {
-            snprintf(st->scratch, sizeof(st->scratch), "f%d empty/off (SYMB)", s + 1);
+            snprintf(st->scratch, sizeof(st->scratch),
+                     ui_tr("f%d empty/off (SYMB)", "f%d 为空或未启用"), s + 1);
             setToast(st, st->scratch);
             st->dirty_mask = CALC_DIRTY_FULL;
         }
@@ -9000,8 +9336,9 @@ static void dispatchKey(CalcState *st, uint32_t key, bool is_repeat) {
             CalcEditor *ed=activeEditor(st,&width);
             if (!editorJumpPair(ed,width)) setToast(st,"Pair: no matching bracket");
             else {
-                if (!strncmp(st->toast_msg,"Pair:",5) && st->toast_until_ms) {
+                if (st->toast_kind == CalcState::TOAST_PAIR && st->toast_until_ms) {
                     st->toast_until_ms=0;
+                    st->toast_kind = CalcState::TOAST_NONE;
                     st->dirty_mask|=CALC_DIRTY_HIST;
                 }
                 resetCursorBlink(st);
@@ -9048,11 +9385,11 @@ static void pollEngineResults(CalcState *st) {
             st->ee.solve_pending = false;
             const EeFormulaEntry *e = calcEeGet(st->ee.active_idx);
             if (st->tmp_eval.status == CALC_ERR_ABORTED) {
-                copyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner), "Cancelled");
+                copyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner), localizeUiMsg("Cancelled"));
                 st->ee.solve_ok = false;
             } else if (st->tmp_eval.status != CALC_OK) {
                 const char *err_s = st->tmp_eval.output[0] ? st->tmp_eval.output : "Solve error";
-                copyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner), err_s);
+                copyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner), localizeUiMsg(err_s));
                 st->ee.solve_ok = false;
             } else if (e != NULL) {
                 const char *raw = st->tmp_eval.output[0] ? st->tmp_eval.output : "0";
@@ -9060,7 +9397,7 @@ static void pollEngineResults(CalcState *st) {
                 char refill[36];
                 calcEeFormatResult(e, (int)st->ee.solve_target, raw,
                                    st->ee.result_banner, sizeof(st->ee.result_banner),
-                                   refill, sizeof(refill));
+                                   refill, sizeof(refill), ui_is_zh());
                 if (st->ee.solve_target >= 0 && st->ee.solve_target < e->param_count &&
                     refill[0] != '\0') {
                     copyStrSafe(st->ee.fields[st->ee.solve_target],
@@ -9074,7 +9411,10 @@ static void pollEngineResults(CalcState *st) {
             return;
         }
         st->ee_eval_active = false;
-        if (!strncmp(st->toast_msg,"F<>D:",5)) st->toast_until_ms=0;
+        if (st->toast_kind == CalcState::TOAST_F2D) {
+            st->toast_until_ms = 0;
+            st->toast_kind = CalcState::TOAST_NONE;
+        }
         if (st->hist_focus>=0 || st->popup==POPUP_PRETTY) st->dirty_mask|=CALC_DIRTY_SOFT;
         if (st->tmp_eval.status == CALC_ERR_ABORTED) {
             setToast(st, "Cancelled");
@@ -9155,7 +9495,7 @@ static void pollEngineResults(CalcState *st) {
                 if (!st->plot_data[slot].valid && st->plot_data[slot].err_msg[0] != '\0' &&
                     activePlotCount(st) > 1) {
                     snprintf(st->scratch, sizeof(st->scratch), "f%d: %s",
-                             slot + 1, st->plot_data[slot].err_msg);
+                             slot + 1, localizeUiMsg(st->plot_data[slot].err_msg));
                     setToast(st, st->scratch);
                 }
             } else if (st->plot_pending_deg == st->deg_mode) {
@@ -9222,7 +9562,8 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
     /* Non-fatal malloc: avoids triggering fatal vApplicationMallocFailedHook if heap is tight */
     void *raw = malloc(sizeof(CalcState));
     if (raw == NULL) {
-        UI_Modal::drawCard(disp, "Calculator", "Out of memory", "Returning...");
+        UI_Modal::drawCard(disp, UI_APP_CALC, ui_tr("Out of memory", "内存不足"),
+                           ui_tr("Returning...", "正在返回..."));
         vTaskDelay(pdMS_TO_TICKS(1000));
         return CALC_EXIT_HOME;
     }
@@ -9235,7 +9576,9 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
     st->nat_box_h = calcEditorBoxH(st);
 
     if (!st->engine.start()) {
-        UI_Modal::drawCard(disp, "Calculator", "CAS worker failed to start", "Returning...");
+        UI_Modal::drawCard(disp, UI_APP_CALC,
+                           ui_tr("CAS worker failed to start", "CAS 工作线程启动失败"),
+                           ui_tr("Returning...", "正在返回..."));
         vTaskDelay(pdMS_TO_TICKS(1200));
         st->~CalcState();
         free(st);
@@ -9263,7 +9606,8 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
     while (st->running) {
         SystemUICheckSuspendPoint();
         if (!st->engine.isRunning()) {
-            UI_Modal::drawCard(disp, "Calculator", "CAS unavailable", "Returning...");
+            UI_Modal::drawCard(disp, UI_APP_CALC, ui_tr("CAS unavailable", "CAS 不可用"),
+                               ui_tr("Returning...", "正在返回..."));
             vTaskDelay(pdMS_TO_TICKS(1200));
             break;
         }
@@ -9388,14 +9732,18 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
     /* Clean teardown: stop worker, persist history & config, reset LCD indicators, free heap */
     st->engine.stop();
     if (st->engine.varsUnsavedAfterStop()) {
-        UI_Modal::drawCard(disp, "Calculator", "Variables not saved",
-                           st->engine.varsReadFailed() ? "Read failed - check storage" :
-                                                       "Check M/L size and storage");
+        UI_Modal::drawCard(disp, UI_APP_CALC,
+                           ui_tr("Variables not saved", "变量未能保存"),
+                           st->engine.varsReadFailed()
+                               ? ui_tr("Read failed - check storage", "读取失败，请检查存储")
+                               : ui_tr("Check M/L size and storage", "请检查矩阵/列表大小与存储"));
         vTaskDelay(pdMS_TO_TICKS(1500));
     }
     saveHistory(st);
     if (st->history_dirty) {
-        UI_Modal::drawCard(disp, "Calculator", "History not saved", "Check storage");
+        UI_Modal::drawCard(disp, UI_APP_CALC,
+                           ui_tr("History not saved", "历史未能保存"),
+                           ui_tr("Check storage", "请检查存储"));
         vTaskDelay(pdMS_TO_TICKS(1200));
     }
     config_flush_if_dirty();
