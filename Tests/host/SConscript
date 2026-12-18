@@ -103,6 +103,18 @@ test_calc_ee = build_host_test(
     ],
 )
 
+test_sys_plot = build_host_test(
+    "test_sys_plot",
+    [
+        "Tests/host/test_sys_plot.cpp",
+        "System/Apps/user/calc/CalcSysPlot.cpp",
+        "System/Apps/user/calc/CalcEE.cpp",
+    ],
+    [
+        Dir("#/System/Apps/user/calc"),
+    ],
+)
+
 all_test_bins = [
     test_flash_range,
     test_systemfs,
@@ -110,6 +122,7 @@ all_test_bins = [
     test_uicore,
     test_natural_edit,
     test_calc_ee,
+    test_sys_plot,
 ]
 
 

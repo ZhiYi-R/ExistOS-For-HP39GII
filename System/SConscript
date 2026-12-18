@@ -36,11 +36,12 @@ cjk_font_h = arm_env.Command(
         File("#/Scripts/gen_cjk_font.py"),
         File("#/System/Apps/user/calc/CalcEE.cpp"),
         File("#/System/Apps/user/calc/CalcEEDb.inl"),
+        File("#/System/Apps/user/calc/CalcSysPlot.cpp"),
     ],
     action=Action(
         f'"{UV_BIN}" run -q --project "{Dir("#/Scripts").abspath}" python '
         f'"${{SOURCES[1]}}" --source "${{SOURCES[0]}}" --source "${{SOURCES[2]}}" '
-        f'--source "${{SOURCES[3]}}" --write "$TARGET"',
+        f'--source "${{SOURCES[3]}}" --source "${{SOURCES[4]}}" --write "$TARGET"',
         "  [GEN]     $TARGET",
     ),
 )[0]
@@ -281,6 +282,7 @@ all_sys_srcs = (
         "System/Apps/user/surface/SurfaceApp.cpp",
         "System/Apps/user/calc/CalcCatalog.cpp",
         "System/Apps/user/calc/CalcEE.cpp",
+        "System/Apps/user/calc/CalcSysPlot.cpp",
         "System/Apps/user/calc/CalcPretty.cpp",
         "System/Apps/user/calc/CalcNaturalEdit.cpp",
         "System/Apps/user/calc/CalcStorage.cpp",
