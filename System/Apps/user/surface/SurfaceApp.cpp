@@ -5,6 +5,7 @@
 #include "task.h"
 #include "SystemUI.h"
 #include "UICore.h"
+#include "UI_Language.h"
 #include "sys_llapi.h"
 #include <new>
 
@@ -147,7 +148,10 @@ static void keys(UI_Display *d,const char *a,const char *b,const char *c,
     for (int i=0;i<6;++i) {
         int x=i*256/6;
         if (i) d->draw_vline(x,115,124,UI_COL_BORDER);
-        d->draw_text_centered(x,116,42,8,UI_COL_INK,-1,names[i]);
+        if (names[i] && names[i][0]) {
+            const bool zh = UI_Display::hasNonAscii(names[i]);
+            d->draw_text_centered(x, zh ? 114 : 116, 42, zh ? 12 : 8, UI_COL_INK, -1, names[i]);
+        }
     }
 }
 
@@ -191,7 +195,7 @@ struct Section {
             prev=p;
         }
         if (!any) d->draw_text_centered(4,57,248,12,UI_COL_INK,UI_COL_WHITE,
-                                         "No points. Up/down: move cut");
+                                         ui_tr("No points. Up/down: move cut", "当前截面无有效点，上下键移动"));
     }
 };
 
@@ -223,7 +227,7 @@ struct App {
 
     void plot(const char *text,int radius,int example) {
         if (!mesh.start(text,radius)) {
-            message="Check syntax, nesting or size";
+            message=ui_tr("Check syntax, nesting or size", "请检查语法、嵌套深度或长度");
             return;
         }
         nextDemo=example;
@@ -237,7 +241,7 @@ struct App {
         }
         redraw=true;
         if (r==Mesh::NoSurface) {
-            message="No drawable cells in this range";
+            message=ui_tr("No drawable cells in this range", "当前范围内无有效曲面面片");
             if (!mesh.ready && !editing) beginEdit();
             return;
         }
@@ -250,7 +254,7 @@ struct App {
 
     void insert(const char *s) {
         int n=replace ? 0 : strlen(draft), k=strlen(s);
-        if (n+k>=ExprBytes) { message="Expression full"; return; }
+        if (n+k>=ExprBytes) { message=ui_tr("Expression full", "表达式已满"); return; }
         if (replace) { draft[0]=0; caret=0; replace=false; }
         memmove(draft+caret+k,draft+caret,n-caret+1);
         memcpy(draft+caret,s,k);
@@ -260,7 +264,7 @@ struct App {
     void editKey(int k,bool sh) {
         if (k==KEY_F6 || k==KEY_ON) {
             if (mesh.ready) editing=false;
-            else message="HOME: return to menu";
+            else message=ui_tr("HOME: return to menu", "按 HOME 返回主菜单");
             return;
         }
         if (k==KEY_ENTER || k==KEY_F5 || k==KEY_PLOT) {
@@ -345,7 +349,7 @@ struct App {
                 shift=false; redraw=true;
                 mesh.cancel();
                 if (!mesh.ready && !editing) beginEdit();
-                message="Cancelled";
+                message=ui_tr("Cancelled", "已取消");
             }
             return -1;
         }
@@ -428,12 +432,18 @@ struct App {
         if (n>shown) d->draw_text_raw(244,22,12,color,-1,">");
         d->draw_text_raw(39,22,12,color,-1,screen);
         if (!replace) d->draw_vline(39+6*(caret-firstChar),21,35,UI_COL_INK);
-        d->draw_text_raw(7,46,8,UI_COL_TEXT,-1,replace ? "Type to replace; left/right to edit"
-                                                    : "Arrows: move   UP/DOWN: start/end");
-        d->draw_text_raw(7,59,8,UI_COL_MUTED,-1,"Use x*y, x^2, sin(x), sqrt(x+y)");
-        d->draw_text_raw(7,72,8,UI_COL_MUTED,-1,"SH+LN: exp   SH+F3: abs   a b/c: pi");
-        d->draw_text_raw(7,85,8,UI_COL_MUTED,-1,"Use radians. ENTER: plot   ON: back");
-        keys(d,"x","y",shift ? "abs" : "sqrt","Clear","Draw","Back");
+        const bool zh = ui_is_zh();
+        const uint8_t hf = zh ? 12 : 8;
+        const char *h0 = replace ? ui_tr("Type to replace; left/right to edit", "输入即替换；按左右键进入微调")
+                                 : ui_tr("Arrows: move   UP/DOWN: start/end", "左右:移动光标  上下:跳至首尾");
+        d->draw_text_clipped(7, zh ? 44 : 46, 246, hf, UI_COL_TEXT, -1, h0);
+        d->draw_text_clipped(7, zh ? 57 : 59, 246, hf, UI_COL_MUTED, -1,
+                             ui_tr("Use x*y, x^2, sin(x), sqrt(x+y)", "示例: x*y, x^2, sin(x), sqrt(x+y)"));
+        d->draw_text_clipped(7, 72, 246, 8, UI_COL_MUTED, -1, "SH+LN: exp   SH+F3: abs   a b/c: pi");
+        d->draw_text_clipped(7, zh ? 83 : 85, 246, hf, UI_COL_MUTED, -1,
+                             ui_tr("Use radians. ENTER: plot   ON: back", "弧度制  ENTER:绘图  ON:返回"));
+        keys(d, "x", "y", shift ? "abs" : "sqrt",
+             ui_tr("Clear", "清空"), ui_tr("Draw", "绘图"), ui_tr("Back", "返回"));
     }
 
     void restoreMarker(UI_Display *d) {
@@ -481,13 +491,13 @@ struct App {
             }
             d->resetClip();
         }
-        char xs[32],ys[32],zs[32],buf[48];
+        char xs[32],ys[32],zs[32],buf[64];
         calc_decimal::format(xs,x,4);
         calc_decimal::format(ys,y,4);
         if (valid) calc_decimal::format(zs,z,6);
         int n=0;
-        const char *parts[]={"x=",xs," y=",ys," z=",valid ? zs : "undefined",
-                             valid && !marker ? " off" : ""};
+        const char *parts[]={"x=",xs," y=",ys," z=",valid ? zs : ui_tr("undefined", "无定义"),
+                             valid && !marker ? ui_tr(" off", " 超界") : ""};
         for (const char *s : parts) {
             while (*s && n<int(sizeof(buf))-1) buf[n++]=*s++;
         }
@@ -498,11 +508,12 @@ struct App {
             d->endFrame();
             d->beginFrame();
         }
-        if (!partial || !*readout || n>=int(sizeof(readout)) || !d->updateLabel8(4,101,readout,buf)) {
+        const bool zb = UI_Display::hasNonAscii(buf);
+        if (zb || !partial || !*readout || n>=int(sizeof(readout)) || !d->updateLabel8(4,101,readout,buf)) {
             if (partial) d->draw_rect(0,100,256,12,-1,UI_COL_WHITE);
-            d->draw_text_clipped(4,101,248,8,UI_COL_INK,-1,buf);
+            d->draw_text_clipped(4, zb ? 100 : 101, 248, zb ? 12 : 8, UI_COL_INK, -1, buf);
         }
-        if (n<int(sizeof(readout))) memcpy(readout,buf,n+1);
+        if (!zb && n<int(sizeof(readout))) memcpy(readout,buf,n+1);
         else readout[0]=0;
         if (partial) d->endFrame();
     }
@@ -518,8 +529,14 @@ struct App {
     }
 
     void graphKeys(UI_Display *d) {
-        keys(d,"Edit","Demo",wire ? "Shade" : "Mesh","Range",shift ? "Slice" : trace ? "Orbit" : "Trace",
-             trace ? "Back" : "Home");
+        const bool zh = ui_is_zh();
+        keys(d,
+             zh ? "编辑" : "Edit",
+             zh ? "演示" : "Demo",
+             wire ? (zh ? "着色" : "Shade") : (zh ? "网格" : "Mesh"),
+             zh ? "量程" : "Range",
+             shift ? (zh ? "切片" : "Slice") : trace ? (zh ? "旋转" : "Orbit") : (zh ? "追踪" : "Trace"),
+             trace ? (zh ? "返回" : "Back") : (zh ? "主页" : "Home"));
     }
 
     void draw(UI_Display *d) {
@@ -559,19 +576,22 @@ struct App {
         d->draw_rect(0,0,256,14,-1,UI_COL_INK);
         d->draw_text_raw(5,3,8,UI_COL_WHITE,-1,"3D");
         d->draw_text_raw(197,3,8,UI_COL_SURFACE,-1,shift ? "SH  RAD" : "RAD MATH?");
+        const bool zh = ui_is_zh();
         if (mesh.busy) {
             d->draw_text_clipped(25,3,175,8,UI_COL_WHITE,-1,mesh.next.text);
-            d->draw_text_centered(0,34,256,12,UI_COL_INK,-1,"Building 25 x 25 surface");
+            d->draw_text_centered(0,34,256,12,UI_COL_INK,-1,
+                                  zh ? "正在生成 25x25 曲面" : "Building 25 x 25 surface");
             d->draw_progress_bar(34,53,188,9,100*mesh.row/Side);
-            d->draw_text_centered(0,73,256,8,UI_COL_MUTED,-1,"ON / F6: cancel");
-            keys(d,"","","","","","Cancel");
+            d->draw_text_centered(0, zh ? 71 : 73, 256, zh ? 12 : 8, UI_COL_MUTED, -1,
+                                  zh ? "按 ON / F6 取消" : "ON / F6: cancel");
+            keys(d,"","","","","", zh ? "取消" : "Cancel");
         } else if (help) {
-            const char *rows[]={"Orbit: arrows   Zoom: +/-   BS: reset",
+            static const char *const rows_en[]={"Orbit: arrows   Zoom: +/-   BS: reset",
                 "4/6: turn 90 deg   2/8: low/high tilt",
                 "F5: trace (LEFT/RIGHT x, UP/DOWN y)", "F4: XY +/-1, 2, 4, 8, 16; Z auto",
                 "F1: edit   F2: demo   F3: mesh/shade", "Type * for x*y. Angles in radians.",
                 "ON: back   HOME: menu   APPS: Calc", "PLOT: slice through the traced point"};
-            const char *cuts[]={"F1 X-Z: fix y     F2 Y-Z: fix x",
+            static const char *const cuts_en[]={"F1 X-Z: fix y     F2 Y-Z: fix x",
                 "Left/right: trace    Up/down: move cut",
                 "F3/F4: first/last   BS: go to (0,0)",
                 "25 samples; Z scale matches surface",
@@ -579,20 +599,51 @@ struct App {
                 "F5 / ENTER: show this point in 3D",
                 "F6: back   HOME: menu   APPS: Calc",
                 "MATH / VIEWS: help   Any key: close"};
-            d->draw_text_raw(25,3,8,UI_COL_WHITE,-1,section ? "Slice controls" : "Surface controls");
-            for (int i=0;i<8;++i) d->draw_text_raw(7,18+i*12,8,UI_COL_TEXT,-1,section ? cuts[i] : rows[i]);
+            static const char *const rows_zh[]={
+                "方向键:旋转  +/-:缩放  BS:复位",
+                "4/6:水平转90度  2/8:最小/大俯仰",
+                "F5:追踪顶点 (左右改x 上下改y)",
+                "F4:量程 +/-1,2,4,8,16  Z轴自动",
+                "F1:编辑  F2:演示  F3:网格/着色",
+                "乘法请写 * (如 x*y)，固定弧度制",
+                "ON:返回  HOME:主页  APPS:计算",
+                "PLOT / SH+F5: 2D 截面切片"
+            };
+            static const char *const cuts_zh[]={
+                "F1 X-Z:固定 y   F2 Y-Z:固定 x",
+                "左右:沿截面追踪   上下:移动切片",
+                "F3/F4:首/末点   BS:回到 (0,0)",
+                "25点采样，Z轴比例与3D曲面一致",
+                "顶部倒三角表示该点无定义",
+                "F5 / ENTER: 携带坐标返回3D追踪",
+                "F6:退出  HOME:主页  APPS:计算",
+                "MATH / VIEWS:帮助   按任意键关闭"
+            };
+            const char *htitle = section ? (zh ? "截面切片操作" : "Slice controls")
+                                         : (zh ? "3D 曲面操作" : "Surface controls");
+            d->draw_text_raw(25, zh ? 1 : 3, zh ? 12 : 8, UI_COL_WHITE, -1, htitle);
+            const char *const *lines = section ? (zh ? cuts_zh : cuts_en) : (zh ? rows_zh : rows_en);
+            for (int i=0;i<8;++i) {
+                d->draw_text_clipped(7, (zh ? 15 : 18) + i*12, 246, zh ? 12 : 8, UI_COL_TEXT, -1, lines[i]);
+            }
         } else if (section) {
             const int fixed=alongY ? col : row;
             char value[32];
             calc_decimal::format(value,Mesh::axis(fixed,mesh.span),4);
-            d->draw_text_raw(25,3,8,UI_COL_WHITE,-1,alongY ? "Y-Z slice   x=" : "X-Z slice   y=");
-            d->draw_text_raw(109,3,8,UI_COL_WHITE,-1,value);
+            const char *slbl = alongY ? (zh ? "Y-Z 切片 x=" : "Y-Z slice   x=")
+                                      : (zh ? "X-Z 切片 y=" : "X-Z slice   y=");
+            const uint8_t sf = zh ? 12 : 8;
+            d->draw_text_raw(25, zh ? 1 : 3, sf, UI_COL_WHITE, -1, slbl);
+            d->draw_text_raw(25 + d->measure_text_px(slbl, sf), 3, 8, UI_COL_WHITE, -1, value);
             d->draw_text_centered(4,16,248,8,UI_COL_MUTED,-1,limits);
             Section{mesh,fixed,alongY}.paint(d);
             drawTrace(d,false);
-            keys(d,alongY ? "X-Z" : "[X-Z]",alongY ? "[Y-Z]" : "Y-Z","First","Last","Trace","Back");
+            keys(d, alongY ? "X-Z" : "[X-Z]", alongY ? "[Y-Z]" : "Y-Z",
+                 zh ? "首点" : "First", zh ? "末点" : "Last",
+                 zh ? "追踪" : "Trace", zh ? "返回" : "Back");
         } else if (editing) {
-            d->draw_text_raw(25,3,8,UI_COL_WHITE,-1,"Edit surface");
+            d->draw_text_raw(25, zh ? 1 : 3, zh ? 12 : 8, UI_COL_WHITE, -1,
+                             zh ? "编辑 3D 曲面" : "Edit surface");
             drawEdit(d);
         } else if (mesh.ready) {
             d->draw_text_raw(25,3,8,UI_COL_SURFACE,-1,"z=");
@@ -602,8 +653,9 @@ struct App {
             graphKeys(d);
         }
         if (message) {
+            const bool zm = UI_Display::hasNonAscii(message);
             d->draw_rect(0,98,256,14,-1,UI_COL_INK);
-            d->draw_text_clipped(5,101,246,8,UI_COL_WHITE,-1,message);
+            d->draw_text_clipped(5, zm ? 99 : 101, 246, zm ? 12 : 8, UI_COL_WHITE, -1, message);
         }
         d->endFrame();
     }
@@ -617,7 +669,9 @@ int RunSurfaceApp(UI_Display *display) {
     if (!display || !display->hasBuffer()) return SURFACE_HOME;
     void *raw=malloc(sizeof(surface::App));
     if (!raw) {
-        UI_Modal::drawCard(display,"3D Plot","Out of memory","Returning...");
+        UI_Modal::drawCard(display, UI_APP_3D,
+                           ui_tr("Out of memory", "内存不足"),
+                           ui_tr("Returning...", "正在返回..."));
         vTaskDelay(pdMS_TO_TICKS(900));
         return SURFACE_HOME;
     }

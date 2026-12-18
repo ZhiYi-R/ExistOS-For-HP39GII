@@ -38,6 +38,7 @@ CJK_UI_SOURCES = [
     File("#/System/Apps/user/calc/CalcEE.cpp"),
     File("#/System/Apps/user/calc/CalcEEDb.inl"),
     File("#/System/Apps/user/calc/CalcSysPlot.cpp"),
+    File("#/System/Apps/user/surface/SurfaceApp.cpp"),
 ]
 cjk_src_flags = " ".join(f'--source "${{SOURCES[{i + 1}]}}"' for i in range(len(CJK_UI_SOURCES)))
 cjk_font_h = arm_env.Command(
